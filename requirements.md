@@ -101,7 +101,9 @@ Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 ## new_game
 
 A New game button below the board restarts with the initial position and
-white to move, and clears the saved game so a reload starts fresh too.
+white to move, using the mode dropdown (player-vs-player or which color
+the human plays against the computer), and clears the saved game so a
+reload starts fresh too. When the human plays Black, the computer opens.
 
 Covered by: tests/controller.test.ts, tests/view.test.ts.
 
@@ -112,6 +114,15 @@ view. An Auto turn checkbox next to it re-orients to the side to move after
 every move. The orientation choice is saved and restored with the game.
 
 Covered by: tests/controller.test.ts, tests/view.test.ts.
+
+## computer_opponent
+
+The player can face the computer as White or Black, or two players can
+share the board. The mode dropdown chooses player-vs-player or which
+color the human plays; the computer replies to every human move with a
+random legal move after a short delay.
+
+Covered by: tests/model.test.ts, tests/controller.test.ts.
 
 ## board_coordinates
 

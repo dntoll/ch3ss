@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { createInitialBoard } from "../src/model.ts";
 import {
   checkForUpdate,
+  chooseRandomMove,
   createGame,
   fetchVersion,
   handleSquareClick,
   loadGame,
+  maybeComputerMove,
+  newGame,
   saveGame,
   startGame,
   updateCastlingRights,
@@ -547,6 +550,12 @@ function nameOf(file: number, row: number): string {
   return `${"abcdefgh"[file]}${8 - row}`;
 }
 
+function makeSelect(initial: string): ElementLike {
+  const el: ElementLike = makeSquare();
+  el.value = initial;
+  return el;
+}
+
 // REQ: captured_pieces
 describe("captured panel wiring", () => {
   it("shows captures and scores after exd5", () => {
@@ -756,6 +765,132 @@ describe("control hints wiring", () => {
     });
     const restored = loadGame(storage);
     assert.equal(restored?.hints, false);
+  });
+});
+
+// REQ: computer_opponent
+describe("computer opponent", () => {
+  it("creates games with the chosen mode and side", () => {
+    const pvp = newGame("two-player", "white");
+    assert.equal(pvp.mode, "two-player");
+    assert.equal(pvp.humanColor, "white");
+    const asBlack = newGame("vs-computer", "black");
+    assert.equal(asBlack.mode, "vs-computer");
+    assert.equal(asBlack.humanColor, "black");
+    assert.equal(asBlack.turn, "white");
+    assert.equal(asBlack.status, "playing");
+  });
+
+  it("ignores human clicks on the computer's turn", () => {
+    let game = newGame("vs-computer", "white");
+    game = handleSquareClick(game, 4, 6);
+    game = handleSquareClick(game, 4, 4); // e4, now black (computer) to move
+    assert.equal(handleSquareClick(game, 4, 1), game); // clicking e7 does nothing
+  });
+
+  it("replies with a legal move", () => {
+    let game = newGame("vs-computer", "white");
+    game = handleSquareClick(game, 4, 6);
+    game = handleSquareClick(game, 4, 4); // e4
+    const reply = maybeComputerMove(game, () => 0);
+    assert.equal(reply.turn, "white");
+    assert.equal(reply.status, "playing");
+    assert.notDeepEqual(reply.board, game.board);
+    assert.equal(reply.board.flat().filter((s) => s !== null).length, 32);
+  });
+
+  it("picks among moves using the injected random source", () => {
+    assert.equal(chooseRandomMove([], Math.random), null);
+    const two = [
+      { fromFile: 4, fromRow: 6, toFile: 4, toRow: 5 },
+      { fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 },
+    ];
+    assert.deepEqual(chooseRandomMove(two, () => 0), two[0]);
+    assert.deepEqual(chooseRandomMove(two, () => 0.999), two[1]);
+  });
+
+  it("does nothing when the game is over or not its turn", () => {
+    const mated = { ...createGame(), status: "checkmate" as const, mode: "vs-computer" as const, turn: "black" as const };
+    assert.equal(maybeComputerMove(mated), mated);
+    const humanTurn = newGame("vs-computer", "white");
+    assert.equal(maybeComputerMove(humanTurn), humanTurn);
+  });
+});
+
+// REQ: computer_opponent, new_game
+describe("mode selection", () => {
+  it("syncs the mode dropdown with new and restored games", () => {
+    const select = makeSelect("two-player");
+    startGame(makeContainer(), makeDoc(), { modeElement: select });
+    assert.equal(select.value, "two-player");
+    const storage = memoryStorage();
+    saveGame(newGame("vs-computer", "black"), storage);
+    const restored = makeSelect("two-player");
+    startGame(makeContainer(), makeDoc(), { storage, modeElement: restored });
+    assert.equal(restored.value, "black");
+  });
+
+  it("starts the chosen side and the computer opens for black", async () => {
+    const container = makeContainer();
+    const select = makeSelect("two-player");
+    const button = makeSquare();
+    const stop = startGame(container, makeDoc(), {
+      newGameElement: button,
+      modeElement: select,
+      computerDelayMs: 5,
+    });
+    try {
+      select.value = "black"; // the player picks a side, then starts
+      button.click(); // new game vs computer as black
+      assert.equal(select.value, "black");
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      squareByName(container, "e7").click(); // black to move, human to play
+      assert.match(squareByName(container, "e7").className, /selected/);
+    } finally {
+      stop();
+    }
+  });
+
+  it("replies automatically after a human move", async () => {
+    const storage = memoryStorage();
+    let game = newGame("vs-computer", "white");
+    game = handleSquareClick(game, 4, 6);
+    game = handleSquareClick(game, 4, 4); // e4
+    const before = JSON.stringify(game.board);
+    saveGame(game, storage);
+    const stop = startGame(makeContainer(), makeDoc(), { storage, computerDelayMs: 5 });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const restored = loadGame(storage);
+      assert.equal(restored?.turn, "white");
+      assert.notEqual(JSON.stringify(restored?.board), before);
+    } finally {
+      stop();
+    }
+  });
+
+  it("persists mode and side, defaulting older saves", () => {
+    const storage = memoryStorage();
+    saveGame(newGame("vs-computer", "black"), storage);
+    const restored = loadGame(storage);
+    assert.equal(restored?.mode, "vs-computer");
+    assert.equal(restored?.humanColor, "black");
+    storage.store["chess-game-v2"] = JSON.stringify({
+      board: createInitialBoard(),
+      turn: "white",
+      enPassantTarget: null,
+      castlingRights: {
+        whiteKingside: true,
+        whiteQueenside: true,
+        blackKingside: true,
+        blackQueenside: true,
+      },
+      orientation: "white",
+      autoFlip: false,
+      hints: false,
+    });
+    assert.equal(loadGame(storage)?.mode, "two-player");
+    assert.equal(loadGame(storage)?.humanColor, "white");
   });
 });
 

@@ -446,13 +446,14 @@ describe("page layout", () => {
     const flipAt = html.indexOf('id="flip-board"');
     const autoFlipAt = html.indexOf('id="auto-flip"');
     const hintsAt = html.indexOf('id="hints"');
+    const modeAt = html.indexOf('id="game-mode"');
     const newGameAt = html.indexOf('id="new-game"');
     const versionAt = html.indexOf('id="client-version"');
     assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1);
-    assert.ok(flipAt !== -1 && autoFlipAt !== -1 && hintsAt !== -1 && newGameAt !== -1 && versionAt !== -1);
+    assert.ok(flipAt !== -1 && autoFlipAt !== -1 && hintsAt !== -1 && modeAt !== -1 && newGameAt !== -1 && versionAt !== -1);
     assert.ok(html.includes("checking for updates"));
     assert.ok(statusAt < boardAt && boardAt < capturedAt);
-    assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < hintsAt && hintsAt < newGameAt);
+    assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < hintsAt && hintsAt < modeAt && modeAt < newGameAt);
     assert.ok(newGameAt < versionAt);
   });
 

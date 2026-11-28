@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   BOARD_SIZE,
+  allLegalMoves,
   applyMove,
   capturedSummary,
   controlCounts,
@@ -386,6 +387,27 @@ describe("castling", () => {
     assert.deepEqual(queenside[7][3], { type: "rook", color: "white" });
     assert.equal(queenside[7][0], null);
     assert.equal(queenside[7][4], null);
+  });
+});
+
+// REQ: computer_opponent
+describe("all legal moves", () => {
+  it("lists every white opening move", () => {
+    const moves = allLegalMoves(createInitialBoard(), "white");
+    assert.equal(moves.length, 20);
+    for (const move of moves) {
+      assert.ok(move.fromRow === 6 || move.fromRow === 7);
+    }
+  });
+
+  it("returns no moves for the checkmated side", () => {
+    let board = createInitialBoard();
+    board = applyMove(board, 5, 6, 5, 5); // f2-f3
+    board = applyMove(board, 4, 1, 4, 3); // e7-e5
+    board = applyMove(board, 6, 6, 6, 4); // g2-g4
+    board = applyMove(board, 3, 0, 7, 4); // Qd8-h4#
+    assert.deepEqual(allLegalMoves(board, "white"), []);
+    assert.ok(allLegalMoves(board, "black").length > 0);
   });
 });
 

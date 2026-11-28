@@ -11,7 +11,7 @@ function getStorage() {
         return undefined;
     }
 }
-// REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board
+// REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, computer_opponent
 startGame(container, document, {
     statusElement: document.getElementById("status"),
     capturedElement: document.getElementById("captured"),
@@ -19,6 +19,7 @@ startGame(container, document, {
     flipElement: document.getElementById("flip-board"),
     autoFlipElement: document.getElementById("auto-flip"),
     hintsElement: document.getElementById("hints"),
+    modeElement: document.getElementById("game-mode"),
     storage: getStorage(),
     versionElement: document.getElementById("client-version"),
     pollIntervalMs: 5000,

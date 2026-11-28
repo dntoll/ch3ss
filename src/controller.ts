@@ -1,4 +1,5 @@
 import {
+  allLegalMoves,
   applyMove,
   capturedSummary,
   controlCounts,
@@ -8,9 +9,11 @@ import {
   initialCastlingRights,
   legalMoves,
 } from "./model.ts";
-import type { Board, CastlingRights, Color, GameOutcome, Position } from "./model.ts";
+import type { Board, CastlingRights, Color, GameOutcome, Move, Position } from "./model.ts";
 import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { DocumentLike, ElementLike } from "./view.ts";
+
+export type GameMode = "two-player" | "vs-computer";
 
 export interface GameState {
   readonly board: Board;
@@ -25,6 +28,8 @@ export interface GameState {
   readonly orientation: Color;
   readonly autoFlip: boolean;
   readonly hints: boolean;
+  readonly mode: GameMode;
+  readonly humanColor: Color;
 }
 
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints
@@ -42,7 +47,14 @@ export function createGame(): GameState {
     orientation: "white",
     autoFlip: false,
     hints: false,
+    mode: "two-player",
+    humanColor: "white",
   };
+}
+
+// REQ: computer_opponent
+export function newGame(mode: GameMode, humanColor: Color): GameState {
+  return { ...createGame(), mode, humanColor };
 }
 
 function rookHomeRight(file: number, row: number): keyof CastlingRights | null {
@@ -91,9 +103,70 @@ function isLegalTarget(targets: readonly Position[], file: number, row: number):
   return targets.some((move) => move.file === file && move.row === row);
 }
 
-// REQ: select_piece, move_piece_ui, en_passant, game_end
+// REQ: piece_moves, en_passant, game_end
+function advanceAfterMove(
+  state: GameState,
+  fromFile: number,
+  fromRow: number,
+  toFile: number,
+  toRow: number,
+): GameState {
+  const moved = state.board[fromRow][fromFile];
+  const doubleStep = moved?.type === "pawn" && Math.abs(toRow - fromRow) === 2;
+  const rights = updateCastlingRights(state.castlingRights, state.board, fromFile, fromRow, toFile, toRow);
+  const board = applyMove(
+    state.board,
+    fromFile,
+    fromRow,
+    toFile,
+    toRow,
+    state.enPassantTarget,
+    state.castlingRights,
+  );
+  const turn = state.turn === "white" ? "black" : "white";
+  const enPassantTarget = doubleStep ? { file: toFile, row: (fromRow + toRow) / 2 } : null;
+  const outcome = gameStatus(board, turn, enPassantTarget, rights);
+  return {
+    board,
+    turn,
+    selected: null,
+    legalTargets: [],
+    enPassantTarget,
+    castlingRights: rights,
+    status: outcome.outcome,
+    winner: outcome.outcome === "checkmate" ? state.turn : null,
+    inCheck: outcome.inCheck,
+    orientation: state.autoFlip ? turn : state.orientation,
+    autoFlip: state.autoFlip,
+    hints: state.hints,
+    mode: state.mode,
+    humanColor: state.humanColor,
+  };
+}
+
+// REQ: computer_opponent
+export function chooseRandomMove(moves: readonly Move[], random: () => number = Math.random): Move | null {
+  if (moves.length === 0) return null;
+  return moves[Math.floor(random() * moves.length) % moves.length];
+}
+
+// REQ: computer_opponent
+export function maybeComputerMove(state: GameState, random: () => number = Math.random): GameState {
+  if (state.mode !== "vs-computer" || state.turn === state.humanColor || state.status !== "playing") {
+    return state;
+  }
+  const move = chooseRandomMove(
+    allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights),
+    random,
+  );
+  if (move === null) return state;
+  return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
+}
+
+// REQ: select_piece, move_piece_ui, en_passant, game_end, computer_opponent
 export function handleSquareClick(state: GameState, file: number, row: number): GameState {
   if (state.status !== "playing") return state;
+  if (state.mode === "vs-computer" && state.turn !== state.humanColor) return state;
   const clicked = { file, row };
   const piece = state.board[row]?.[file] ?? null;
   const targets = (atFile: number, atRow: number): Position[] =>
@@ -105,42 +178,7 @@ export function handleSquareClick(state: GameState, file: number, row: number): 
     }
     if (isLegalTarget(state.legalTargets, file, row)) {
       const from = state.selected;
-      const moved = state.board[from.row][from.file];
-      const doubleStep = moved?.type === "pawn" && Math.abs(row - from.row) === 2;
-      const rights = updateCastlingRights(
-        state.castlingRights,
-        state.board,
-        from.file,
-        from.row,
-        file,
-        row,
-      );
-      const board = applyMove(
-        state.board,
-        from.file,
-        from.row,
-        file,
-        row,
-        state.enPassantTarget,
-        state.castlingRights,
-      );
-      const turn = state.turn === "white" ? "black" : "white";
-      const enPassantTarget = doubleStep ? { file, row: (from.row + row) / 2 } : null;
-      const outcome = gameStatus(board, turn, enPassantTarget, rights);
-      return {
-        board,
-        turn,
-        selected: null,
-        legalTargets: [],
-        enPassantTarget,
-        castlingRights: rights,
-        status: outcome.outcome,
-        winner: outcome.outcome === "checkmate" ? state.turn : null,
-        inCheck: outcome.inCheck,
-        orientation: state.autoFlip ? turn : state.orientation,
-        autoFlip: state.autoFlip,
-        hints: state.hints,
-      };
+      return advanceAfterMove(state, from.file, from.row, file, row);
     }
     if (piece !== null && piece.color === state.turn) {
       return { ...state, selected: clicked, legalTargets: targets(file, row) };
@@ -184,6 +222,8 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         orientation: state.orientation,
         autoFlip: state.autoFlip,
         hints: state.hints,
+        mode: state.mode,
+        humanColor: state.humanColor,
       }),
     );
   } catch {
@@ -241,7 +281,7 @@ function isValidSave(
   return true;
 }
 
-// REQ: session_persistence, game_end, flip_board, control_hints
+// REQ: session_persistence, game_end, flip_board, control_hints, computer_opponent
 export function loadGame(storage: StorageLike): GameState | null {
   let raw: string | null;
   try {
@@ -254,10 +294,12 @@ export function loadGame(storage: StorageLike): GameState | null {
     const data: unknown = JSON.parse(raw);
     if (!isValidSave(data)) return null;
     const save = data as Record<string, unknown>;
-    // Orientation, auto-flip, and hints postdate older saves: default them.
+    // Orientation, auto-flip, hints, mode, and side postdate older saves: default them.
     const orientation = save.orientation === "black" ? "black" : "white";
     const autoFlip = save.autoFlip === true;
     const hints = save.hints === true;
+    const mode = save.mode === "vs-computer" ? "vs-computer" : "two-player";
+    const humanColor = save.humanColor === "black" ? "black" : "white";
     const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
     return {
       board: data.board,
@@ -272,6 +314,8 @@ export function loadGame(storage: StorageLike): GameState | null {
       orientation,
       autoFlip,
       hints,
+      mode,
+      humanColor,
     };
   } catch {
     return null;
@@ -338,17 +382,37 @@ export interface StartGameOptions {
   readonly flipElement?: ElementLike | null;
   readonly autoFlipElement?: ElementLike | null;
   readonly hintsElement?: ElementLike | null;
+  readonly modeElement?: ElementLike | null;
   readonly versionElement?: ElementLike | null;
+  readonly computerDelayMs?: number;
   readonly pollIntervalMs?: number;
   readonly getVersion?: () => Promise<string>;
   readonly onNewVersion?: () => void;
 }
 
-// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board
+// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, control_hints, computer_opponent
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
   let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
+  let computerTimer: ReturnType<typeof setTimeout> | undefined;
   const persist = (): void => {
     if (options?.storage) saveGame(state, options.storage);
+  };
+  const scheduleComputerMove = (): void => {
+    if (computerTimer !== undefined) {
+      clearTimeout(computerTimer);
+      computerTimer = undefined;
+    }
+    if (state.mode === "vs-computer" && state.turn !== state.humanColor && state.status === "playing") {
+      computerTimer = setTimeout(
+        () => {
+          computerTimer = undefined;
+          state = maybeComputerMove(state);
+          persist();
+          render();
+        },
+        options?.computerDelayMs ?? 400,
+      );
+    }
   };
   const render = (): void => {
     const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;
@@ -368,6 +432,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         state = handleSquareClick(state, file, row);
         persist();
         render();
+        scheduleComputerMove();
       },
     });
     if (options?.statusElement) {
@@ -389,6 +454,11 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     }
     if (options?.hintsElement) {
       options.hintsElement.checked = state.hints;
+    }
+  };
+  const syncModeElement = (): void => {
+    if (options?.modeElement) {
+      options.modeElement.value = state.mode === "two-player" ? "two-player" : state.humanColor;
     }
   };
   // REQ: control_hints
@@ -426,23 +496,40 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     });
   }
   render();
-  // REQ: new_game
+  syncModeElement();
+  // REQ: new_game, computer_opponent
   if (options?.newGameElement) {
     const button = options.newGameElement;
     button.addEventListener("click", () => {
-      state = createGame();
+      const selection = options.modeElement?.value;
+      const humanColor: Color = selection === "black" ? "black" : "white";
+      const mode: GameMode = selection === "two-player" || selection === undefined ? "two-player" : "vs-computer";
+      state = newGame(mode, humanColor);
       if (options?.storage) clearSave(options.storage);
       render();
+      syncModeElement();
+      scheduleComputerMove();
     });
   }
+  scheduleComputerMove();
+  const stop = (): void => {
+    if (computerTimer !== undefined) {
+      clearTimeout(computerTimer);
+      computerTimer = undefined;
+    }
+  };
   if (options?.getVersion && options?.onNewVersion && options?.pollIntervalMs) {
     const versionElement = options.versionElement ?? null;
-    return watchForUpdates({
+    const stopWatching = watchForUpdates({
       getVersion: options.getVersion,
       onNewVersion: options.onNewVersion,
       onVersion: versionElement ? (version) => renderVersion(versionElement, version) : undefined,
       pollIntervalMs: options.pollIntervalMs,
     });
+    return () => {
+      stop();
+      stopWatching();
+    };
   }
-  return () => {};
+  return stop;
 }

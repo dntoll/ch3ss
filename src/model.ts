@@ -427,6 +427,33 @@ export function applyMove(
   return applyUnchecked(board, fromFile, fromRow, toFile, toRow, enPassantTarget);
 }
 
+// REQ: computer_opponent
+export interface Move {
+  readonly fromFile: number;
+  readonly fromRow: number;
+  readonly toFile: number;
+  readonly toRow: number;
+}
+
+// REQ: computer_opponent
+export function allLegalMoves(
+  board: Board,
+  turn: Color,
+  enPassantTarget?: Position | null,
+  castlingRights?: CastlingRights | null,
+): Move[] {
+  const moves: Move[] = [];
+  for (let row = 0; row < BOARD_SIZE; row++) {
+    for (let file = 0; file < BOARD_SIZE; file++) {
+      if (board[row][file]?.color !== turn) continue;
+      for (const target of legalMoves(board, file, row, enPassantTarget, castlingRights)) {
+        moves.push({ fromFile: file, fromRow: row, toFile: target.file, toRow: target.row });
+      }
+    }
+  }
+  return moves;
+}
+
 // REQ: game_end
 export type GameOutcome = "playing" | "checkmate" | "stalemate";
 
@@ -437,13 +464,8 @@ export function gameStatus(
   castlingRights?: CastlingRights | null,
 ): { outcome: GameOutcome; inCheck: boolean } {
   const inCheck = isInCheck(board, turn);
-  for (let row = 0; row < BOARD_SIZE; row++) {
-    for (let file = 0; file < BOARD_SIZE; file++) {
-      if (board[row][file]?.color !== turn) continue;
-      if (legalMoves(board, file, row, enPassantTarget, castlingRights).length > 0) {
-        return { outcome: "playing", inCheck };
-      }
-    }
+  if (allLegalMoves(board, turn, enPassantTarget, castlingRights).length > 0) {
+    return { outcome: "playing", inCheck };
   }
   return { outcome: inCheck ? "checkmate" : "stalemate", inCheck };
 }

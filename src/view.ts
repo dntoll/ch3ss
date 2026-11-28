@@ -14,6 +14,7 @@ export interface ElementLike {
   textContent: string | null;
   innerHTML: string;
   checked?: boolean;
+  value?: string;
   appendChild(child: unknown): void;
   setAttribute(name: string, value: string): void;
   addEventListener(type: string, listener: () => void): void;

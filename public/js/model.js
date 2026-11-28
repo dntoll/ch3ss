@@ -342,16 +342,24 @@ export function applyMove(board, fromFile, fromRow, toFile, toRow, enPassantTarg
         throw new Error("Illegal move");
     return applyUnchecked(board, fromFile, fromRow, toFile, toRow, enPassantTarget);
 }
-export function gameStatus(board, turn, enPassantTarget, castlingRights) {
-    const inCheck = isInCheck(board, turn);
+// REQ: computer_opponent
+export function allLegalMoves(board, turn, enPassantTarget, castlingRights) {
+    const moves = [];
     for (let row = 0; row < BOARD_SIZE; row++) {
         for (let file = 0; file < BOARD_SIZE; file++) {
             if (board[row][file]?.color !== turn)
                 continue;
-            if (legalMoves(board, file, row, enPassantTarget, castlingRights).length > 0) {
-                return { outcome: "playing", inCheck };
+            for (const target of legalMoves(board, file, row, enPassantTarget, castlingRights)) {
+                moves.push({ fromFile: file, fromRow: row, toFile: target.file, toRow: target.row });
             }
         }
+    }
+    return moves;
+}
+export function gameStatus(board, turn, enPassantTarget, castlingRights) {
+    const inCheck = isInCheck(board, turn);
+    if (allLegalMoves(board, turn, enPassantTarget, castlingRights).length > 0) {
+        return { outcome: "playing", inCheck };
     }
     return { outcome: inCheck ? "checkmate" : "stalemate", inCheck };
 }
