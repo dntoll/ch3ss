@@ -1,6 +1,6 @@
-import { applyMove, createInitialBoard, legalMoves } from "./model.js";
-import { renderBoard } from "./view.js";
-// REQ: select_piece, move_piece_ui, en_passant
+import { applyMove, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
+import { renderBoard, renderStatus, statusText } from "./view.js";
+// REQ: select_piece, move_piece_ui, en_passant, game_end
 export function createGame() {
     return {
         board: createInitialBoard(),
@@ -8,57 +8,106 @@ export function createGame() {
         selected: null,
         legalTargets: [],
         enPassantTarget: null,
+        castlingRights: initialCastlingRights(),
+        status: "playing",
+        winner: null,
+        inCheck: false,
+    };
+}
+function rookHomeRight(file, row) {
+    if (row === 7 && file === 0)
+        return "whiteQueenside";
+    if (row === 7 && file === 7)
+        return "whiteKingside";
+    if (row === 0 && file === 0)
+        return "blackQueenside";
+    if (row === 0 && file === 7)
+        return "blackKingside";
+    return null;
+}
+// REQ: piece_moves
+export function updateCastlingRights(rights, board, fromFile, fromRow, toFile, toRow) {
+    const moved = board[fromRow][fromFile];
+    const captured = board[toRow][toFile];
+    const lost = new Set();
+    if (moved?.type === "king") {
+        if (moved.color === "white") {
+            lost.add("whiteKingside");
+            lost.add("whiteQueenside");
+        }
+        else {
+            lost.add("blackKingside");
+            lost.add("blackQueenside");
+        }
+    }
+    const movedRook = moved?.type === "rook" ? rookHomeRight(fromFile, fromRow) : null;
+    if (movedRook !== null)
+        lost.add(movedRook);
+    const capturedRook = captured?.type === "rook" ? rookHomeRight(toFile, toRow) : null;
+    if (capturedRook !== null)
+        lost.add(capturedRook);
+    if (lost.size === 0)
+        return rights;
+    return {
+        whiteKingside: rights.whiteKingside && !lost.has("whiteKingside"),
+        whiteQueenside: rights.whiteQueenside && !lost.has("whiteQueenside"),
+        blackKingside: rights.blackKingside && !lost.has("blackKingside"),
+        blackQueenside: rights.blackQueenside && !lost.has("blackQueenside"),
     };
 }
 function isLegalTarget(targets, file, row) {
     return targets.some((move) => move.file === file && move.row === row);
 }
-// REQ: select_piece, move_piece_ui, en_passant
+// REQ: select_piece, move_piece_ui, en_passant, game_end
 export function handleSquareClick(state, file, row) {
+    if (state.status !== "playing")
+        return state;
     const clicked = { file, row };
     const piece = state.board[row]?.[file] ?? null;
+    const targets = (atFile, atRow) => legalMoves(state.board, atFile, atRow, state.enPassantTarget, state.castlingRights);
     if (state.selected !== null) {
         if (state.selected.file === file && state.selected.row === row) {
             return { ...state, selected: null, legalTargets: [] };
         }
         if (isLegalTarget(state.legalTargets, file, row)) {
-            const moved = state.board[state.selected.row][state.selected.file];
-            const doubleStep = moved?.type === "pawn" && Math.abs(row - state.selected.row) === 2;
+            const from = state.selected;
+            const moved = state.board[from.row][from.file];
+            const doubleStep = moved?.type === "pawn" && Math.abs(row - from.row) === 2;
+            const rights = updateCastlingRights(state.castlingRights, state.board, from.file, from.row, file, row);
+            const board = applyMove(state.board, from.file, from.row, file, row, state.enPassantTarget, state.castlingRights);
+            const turn = state.turn === "white" ? "black" : "white";
+            const enPassantTarget = doubleStep ? { file, row: (from.row + row) / 2 } : null;
+            const outcome = gameStatus(board, turn, enPassantTarget, rights);
             return {
-                board: applyMove(state.board, state.selected.file, state.selected.row, file, row, state.enPassantTarget),
-                turn: state.turn === "white" ? "black" : "white",
+                board,
+                turn,
                 selected: null,
                 legalTargets: [],
-                enPassantTarget: doubleStep
-                    ? { file, row: (state.selected.row + row) / 2 }
-                    : null,
+                enPassantTarget,
+                castlingRights: rights,
+                status: outcome.outcome,
+                winner: outcome.outcome === "checkmate" ? state.turn : null,
+                inCheck: outcome.inCheck,
             };
         }
         if (piece !== null && piece.color === state.turn) {
-            return {
-                ...state,
-                selected: clicked,
-                legalTargets: legalMoves(state.board, file, row, state.enPassantTarget),
-            };
+            return { ...state, selected: clicked, legalTargets: targets(file, row) };
         }
         return { ...state, selected: null, legalTargets: [] };
     }
     if (piece !== null && piece.color === state.turn) {
-        return {
-            ...state,
-            selected: clicked,
-            legalTargets: legalMoves(state.board, file, row, state.enPassantTarget),
-        };
+        return { ...state, selected: clicked, legalTargets: targets(file, row) };
     }
     return state;
 }
-const SAVE_KEY = "chess-game-v1";
+const SAVE_KEY = "chess-game-v2";
 export function saveGame(state, storage) {
     try {
         storage.setItem(SAVE_KEY, JSON.stringify({
             board: state.board,
             turn: state.turn,
             enPassantTarget: state.enPassantTarget,
+            castlingRights: state.castlingRights,
         }));
     }
     catch {
@@ -77,13 +126,21 @@ function isValidPosition(value) {
         row >= 0 &&
         row < 8);
 }
+function isValidCastlingRights(value) {
+    if (typeof value !== "object" || value === null)
+        return false;
+    const rights = value;
+    return ["whiteKingside", "whiteQueenside", "blackKingside", "blackQueenside"].every((key) => typeof rights[key] === "boolean");
+}
 function isValidSave(data) {
     if (typeof data !== "object" || data === null)
         return false;
-    const { board, turn, enPassantTarget } = data;
+    const { board, turn, enPassantTarget, castlingRights } = data;
     if (turn !== "white" && turn !== "black")
         return false;
     if (enPassantTarget !== null && !isValidPosition(enPassantTarget))
+        return false;
+    if (!isValidCastlingRights(castlingRights))
         return false;
     if (!Array.isArray(board) || board.length !== 8)
         return false;
@@ -104,7 +161,7 @@ function isValidSave(data) {
     }
     return true;
 }
-// REQ: session_persistence
+// REQ: session_persistence, game_end
 export function loadGame(storage) {
     let raw;
     try {
@@ -119,12 +176,17 @@ export function loadGame(storage) {
         const data = JSON.parse(raw);
         if (!isValidSave(data))
             return null;
+        const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
         return {
             board: data.board,
             turn: data.turn,
             selected: null,
             legalTargets: [],
             enPassantTarget: data.enPassantTarget,
+            castlingRights: data.castlingRights,
+            status: outcome.outcome,
+            winner: outcome.outcome === "checkmate" ? (data.turn === "white" ? "black" : "white") : null,
+            inCheck: outcome.inCheck,
         };
     }
     catch {
@@ -165,7 +227,7 @@ export function watchForUpdates(options) {
         clearInterval(timer);
     };
 }
-// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload
+// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end
 export function startGame(container, doc, options) {
     let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
     const persist = () => {
@@ -173,15 +235,25 @@ export function startGame(container, doc, options) {
             saveGame(state, options.storage);
     };
     const render = () => {
+        const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;
         renderBoard(state.board, container, doc, {
             selected: state.selected,
             legalTargets: state.legalTargets,
+            check: checkedKing,
             onSquareClick(file, row) {
                 state = handleSquareClick(state, file, row);
                 persist();
                 render();
             },
         });
+        if (options?.statusElement) {
+            renderStatus(options.statusElement, statusText({
+                outcome: state.status,
+                winner: state.winner,
+                turn: state.turn,
+                inCheck: state.inCheck,
+            }));
+        }
     };
     render();
     if (options?.getVersion && options?.onNewVersion && options?.pollIntervalMs) {

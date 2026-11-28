@@ -14,8 +14,9 @@ function getStorage(): StorageLike | undefined {
   }
 }
 
-// REQ: session_persistence, auto_reload
+// REQ: session_persistence, auto_reload, game_end
 startGame(container, document, {
+  statusElement: document.getElementById("status"),
   storage: getStorage(),
   pollIntervalMs: 5000,
   getVersion: async () => {

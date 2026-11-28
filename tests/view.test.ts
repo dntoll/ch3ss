@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInitialBoard } from "../src/model.ts";
-import { glyphFor, isLightSquare, renderBoard } from "../src/view.ts";
+import { glyphFor, isLightSquare, renderBoard, renderStatus, statusText } from "../src/view.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 
 interface FakeEl extends ElementLike {
@@ -162,6 +162,48 @@ describe("piece size", () => {
     const match = css.match(/\.piece\s*\{([^}]*)\}/);
     assert.ok(match, "styles.css defines a .piece rule");
     assert.match(match[1], /font-size\s*:\s*clamp\(\s*30px\s*,\s*7\.5vmin\s*,\s*55px\s*\)/);
+  });
+});
+
+// REQ: game_end
+describe("game status display", () => {
+  it("announces checkmate, stalemate, check, and turns", () => {
+    assert.equal(
+      statusText({ outcome: "checkmate", winner: "black", turn: "white", inCheck: true }),
+      "Checkmate! Black wins.",
+    );
+    assert.equal(
+      statusText({ outcome: "stalemate", winner: null, turn: "black", inCheck: false }),
+      "Stalemate — draw.",
+    );
+    assert.equal(
+      statusText({ outcome: "playing", winner: null, turn: "white", inCheck: true }),
+      "White to move — check!",
+    );
+    assert.equal(
+      statusText({ outcome: "playing", winner: null, turn: "black", inCheck: false }),
+      "Black to move.",
+    );
+  });
+
+  it("writes the status into the element", () => {
+    const el = makeFakeElement();
+    renderStatus(el, "White to move.");
+    assert.equal(el.textContent, "White to move.");
+  });
+
+  it("marks the checked king's square", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, { check: { file: 4, row: 7 } });
+    const bySquare = new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
+    assert.match(bySquare.get("e1")!.className, /check/);
+    assert.doesNotMatch(bySquare.get("e2")!.className, /check/);
+  });
+
+  it("styles the checked square and the status line", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /\.square\.check\s*\{[^}]*outline/);
+    assert.match(css, /#status\s*\{[^}]*\}/);
   });
 });
 

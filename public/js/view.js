@@ -28,7 +28,22 @@ function isSelected(selected, file, row) {
 function isLegalTarget(targets, file, row) {
     return targets?.some((move) => move.file === file && move.row === row) ?? false;
 }
-// REQ: select_piece, move_piece_ui, piece_identification, square_shading
+// REQ: game_end
+export function statusText(game) {
+    if (game.outcome === "checkmate") {
+        const winner = game.winner === "white" ? "White" : "Black";
+        return `Checkmate! ${winner} wins.`;
+    }
+    if (game.outcome === "stalemate")
+        return "Stalemate — draw.";
+    const mover = game.turn === "white" ? "White" : "Black";
+    return game.inCheck ? `${mover} to move — check!` : `${mover} to move.`;
+}
+// REQ: game_end
+export function renderStatus(element, text) {
+    element.textContent = text;
+}
+// REQ: select_piece, move_piece_ui, piece_identification, square_shading, game_end
 export function renderBoard(board, container, doc, options) {
     container.innerHTML = "";
     for (let row = 0; row < BOARD_SIZE; row++) {
@@ -39,6 +54,8 @@ export function renderBoard(board, container, doc, options) {
                 classes.push("selected");
             if (isLegalTarget(options?.legalTargets, file, row))
                 classes.push("legal-move");
+            if (isSelected(options?.check, file, row))
+                classes.push("check");
             square.className = classes.join(" ");
             square.setAttribute("data-square", squareName(file, row));
             const piece = board[row][file];

@@ -4,6 +4,9 @@ import {
   BOARD_SIZE,
   applyMove,
   createInitialBoard,
+  gameStatus,
+  initialCastlingRights,
+  isInCheck,
   legalMoves,
 } from "../src/model.ts";
 import type { Board } from "../src/model.ts";
@@ -161,10 +164,12 @@ describe("king moves", () => {
     board[4][4] = { type: "king", color: "white" };
     board[3][3] = { type: "pawn", color: "white" };
     board[3][4] = { type: "pawn", color: "black" };
+    // The black pawn on e5 also attacks d4 and f4, so the king cannot
+    // step there either.
     const moves = sortedMoves(legalMoves(board, 4, 4));
     assert.ok(!moves.includes("3,3"));
     assert.ok(moves.includes("4,3"));
-    assert.equal(moves.length, 7);
+    assert.deepEqual(moves, ["3,5", "4,3", "4,5", "5,3", "5,5"]);
   });
 });
 
@@ -248,6 +253,170 @@ describe("en passant", () => {
     board[3][4] = { type: "pawn", color: "white" }; // e5
     board[3][3] = { type: "pawn", color: "black" }; // d5
     assert.throws(() => applyMove(board, 4, 3, 3, 2));
+  });
+});
+
+// REQ: game_end
+describe("check", () => {
+  it("spots a queen giving check along the file", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // e1
+    board[6][4] = { type: "queen", color: "black" }; // e2
+    assert.equal(isInCheck(board, "white"), true);
+    assert.equal(isInCheck(board, "black"), false);
+  });
+
+  it("spots knight and pawn checks", () => {
+    const knightBoard = emptyBoard();
+    knightBoard[7][4] = { type: "king", color: "white" }; // e1
+    knightBoard[5][3] = { type: "knight", color: "black" }; // d3 attacks e1
+    assert.equal(isInCheck(knightBoard, "white"), true);
+    const pawnBoard = emptyBoard();
+    pawnBoard[7][4] = { type: "king", color: "white" }; // e1
+    pawnBoard[6][3] = { type: "pawn", color: "black" }; // d2 attacks e1
+    assert.equal(isInCheck(pawnBoard, "white"), true);
+  });
+
+  it("is not check when a piece blocks the line", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // e1
+    board[0][4] = { type: "queen", color: "black" }; // e8
+    board[6][4] = { type: "pawn", color: "white" }; // e2 blocks
+    assert.equal(isInCheck(board, "white"), false);
+    board[6][4] = null;
+    assert.equal(isInCheck(board, "white"), true);
+  });
+});
+
+// REQ: piece_moves
+describe("king safety", () => {
+  it("pins a piece to the king: the rook holds the file or moves away", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // e1
+    board[6][4] = { type: "rook", color: "white" }; // e2
+    board[0][4] = { type: "rook", color: "black" }; // e8
+    assert.deepEqual(sortedMoves(legalMoves(board, 4, 6)), [
+      "4,0",
+      "4,1",
+      "4,2",
+      "4,3",
+      "4,4",
+      "4,5",
+    ]);
+  });
+
+  it("forbids the king from stepping into check", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // e1
+    board[0][4] = { type: "rook", color: "black" }; // e8 covers the e-file
+    assert.deepEqual(sortedMoves(legalMoves(board, 4, 7)), ["3,6", "3,7", "5,6", "5,7"]);
+  });
+
+  it("lets the king take an undefended checker", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // e1
+    board[6][4] = { type: "rook", color: "black" }; // e2 gives check
+    assert.deepEqual(sortedMoves(legalMoves(board, 4, 7)), ["3,7", "4,6", "5,7"]);
+  });
+});
+
+// REQ: piece_moves
+describe("castling", () => {
+  function castlingBoard(): Board {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // e1
+    board[7][7] = { type: "rook", color: "white" }; // h1
+    board[7][0] = { type: "rook", color: "white" }; // a1
+    board[0][4] = { type: "king", color: "black" }; // e8
+    return board;
+  }
+
+  it("offers both sides when the path is clear", () => {
+    const moves = sortedMoves(legalMoves(castlingBoard(), 4, 7, null, initialCastlingRights()));
+    assert.ok(moves.includes("6,7")); // O-O lands on g1
+    assert.ok(moves.includes("2,7")); // O-O-O lands on c1
+  });
+
+  it("needs the squares between king and rook to be empty", () => {
+    const board = castlingBoard();
+    board[7][5] = { type: "bishop", color: "white" }; // f1 blocks kingside
+    board[7][3] = { type: "queen", color: "white" }; // d1 blocks queenside
+    const moves = sortedMoves(legalMoves(board, 4, 7, null, initialCastlingRights()));
+    assert.ok(!moves.includes("6,7"));
+    assert.ok(!moves.includes("2,7"));
+  });
+
+  it("refuses while in check or crossing an attacked square", () => {
+    const transit = castlingBoard();
+    transit[0][5] = { type: "rook", color: "black" }; // Rf8 attacks f1
+    const transitMoves = sortedMoves(legalMoves(transit, 4, 7, null, initialCastlingRights()));
+    assert.ok(!transitMoves.includes("6,7"));
+    assert.ok(transitMoves.includes("2,7"));
+    const checked = castlingBoard();
+    checked[6][4] = { type: "queen", color: "black" }; // Qe2 gives check
+    const checkedMoves = sortedMoves(legalMoves(checked, 4, 7, null, initialCastlingRights()));
+    assert.ok(!checkedMoves.includes("6,7"));
+    assert.ok(!checkedMoves.includes("2,7"));
+  });
+
+  it("needs an unmoved rook still on its corner", () => {
+    const board = castlingBoard();
+    board[7][7] = null; // h1 rook was captured
+    const moves = sortedMoves(legalMoves(board, 4, 7, null, initialCastlingRights()));
+    assert.ok(!moves.includes("6,7"));
+    assert.ok(moves.includes("2,7"));
+    const lost = { ...initialCastlingRights(), whiteKingside: false };
+    const lostMoves = sortedMoves(legalMoves(castlingBoard(), 4, 7, null, lost));
+    assert.ok(!lostMoves.includes("6,7"));
+    assert.ok(lostMoves.includes("2,7"));
+  });
+
+  it("moves the rook next to the king", () => {
+    const rights = initialCastlingRights();
+    const kingside = applyMove(castlingBoard(), 4, 7, 6, 7, null, rights);
+    assert.deepEqual(kingside[7][6], { type: "king", color: "white" });
+    assert.deepEqual(kingside[7][5], { type: "rook", color: "white" });
+    assert.equal(kingside[7][7], null);
+    assert.equal(kingside[7][4], null);
+    const queenside = applyMove(castlingBoard(), 4, 7, 2, 7, null, rights);
+    assert.deepEqual(queenside[7][2], { type: "king", color: "white" });
+    assert.deepEqual(queenside[7][3], { type: "rook", color: "white" });
+    assert.equal(queenside[7][0], null);
+    assert.equal(queenside[7][4], null);
+  });
+});
+
+// REQ: game_end
+describe("game outcome", () => {
+  it("reports a fresh game as playing with no check", () => {
+    assert.deepEqual(gameStatus(createInitialBoard(), "white"), {
+      outcome: "playing",
+      inCheck: false,
+    });
+  });
+
+  it("detects fool's mate", () => {
+    let board = createInitialBoard();
+    board = applyMove(board, 5, 6, 5, 5); // f2-f3
+    board = applyMove(board, 4, 1, 4, 3); // e7-e5
+    board = applyMove(board, 6, 6, 6, 4); // g2-g4
+    board = applyMove(board, 3, 0, 7, 4); // Qd8-h4#
+    assert.deepEqual(gameStatus(board, "white"), { outcome: "checkmate", inCheck: true });
+  });
+
+  it("detects stalemate", () => {
+    const board = emptyBoard();
+    board[0][7] = { type: "king", color: "black" }; // h8
+    board[1][5] = { type: "queen", color: "white" }; // f7
+    board[2][4] = { type: "king", color: "white" }; // e6
+    assert.deepEqual(gameStatus(board, "black"), { outcome: "stalemate", inCheck: false });
+  });
+
+  it("reports check with an escape as still playing", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // e1
+    board[6][4] = { type: "queen", color: "black" }; // e2, undefended
+    assert.deepEqual(gameStatus(board, "white"), { outcome: "playing", inCheck: true });
   });
 });
 

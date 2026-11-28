@@ -113,6 +113,65 @@ function stepMoves(board: Board, file: number, row: number, offsets: readonly (r
   return moves;
 }
 
+function opposite(color: Color): Color {
+  return color === "white" ? "black" : "white";
+}
+
+// REQ: game_end
+export function isSquareAttacked(board: Board, file: number, row: number, byColor: Color): boolean {
+  const pawnRow = row + (byColor === "white" ? 1 : -1);
+  for (const dx of [-1, 1]) {
+    const attacker = isOnBoard(file + dx, pawnRow) ? board[pawnRow][file + dx] : null;
+    if (attacker?.type === "pawn" && attacker.color === byColor) return true;
+  }
+  for (const [dx, dy] of [...KNIGHT_OFFSETS]) {
+    const attacker = isOnBoard(file + dx, row + dy) ? board[row + dy][file + dx] : null;
+    if (attacker?.type === "knight" && attacker.color === byColor) return true;
+  }
+  for (const [dx, dy] of [...KING_OFFSETS]) {
+    const attacker = isOnBoard(file + dx, row + dy) ? board[row + dy][file + dx] : null;
+    if (attacker?.type === "king" && attacker.color === byColor) return true;
+  }
+  const rays: { directions: readonly (readonly [number, number])[]; types: readonly PieceType[] }[] = [
+    { directions: ROOK_DIRECTIONS, types: ["rook", "queen"] },
+    { directions: BISHOP_DIRECTIONS, types: ["bishop", "queen"] },
+  ];
+  for (const { directions, types } of rays) {
+    for (const [dx, dy] of directions) {
+      let f = file + dx;
+      let r = row + dy;
+      while (isOnBoard(f, r)) {
+        const blocker = board[r][f];
+        if (blocker !== null) {
+          if (blocker.color === byColor && (types as readonly string[]).includes(blocker.type)) return true;
+          break;
+        }
+        f += dx;
+        r += dy;
+      }
+    }
+  }
+  return false;
+}
+
+// REQ: game_end
+export function findKing(board: Board, color: Color): Position | null {
+  for (let row = 0; row < BOARD_SIZE; row++) {
+    for (let file = 0; file < BOARD_SIZE; file++) {
+      const piece = board[row][file];
+      if (piece?.type === "king" && piece.color === color) return { file, row };
+    }
+  }
+  return null;
+}
+
+// REQ: game_end
+export function isInCheck(board: Board, color: Color): boolean {
+  const king = findKing(board, color);
+  if (king === null) return false;
+  return isSquareAttacked(board, king.file, king.row, opposite(color));
+}
+
 function pawnMoves(
   board: Board,
   file: number,
@@ -153,13 +212,70 @@ function pawnMoves(
 }
 
 // REQ: piece_moves
-export function legalMoves(
+export interface CastlingRights {
+  readonly whiteKingside: boolean;
+  readonly whiteQueenside: boolean;
+  readonly blackKingside: boolean;
+  readonly blackQueenside: boolean;
+}
+
+// REQ: piece_moves
+export function initialCastlingRights(): CastlingRights {
+  return { whiteKingside: true, whiteQueenside: true, blackKingside: true, blackQueenside: true };
+}
+
+function kingMoves(
+  board: Board,
+  file: number,
+  row: number,
+  castlingRights?: CastlingRights | null,
+): Position[] {
+  const moves = stepMoves(board, file, row, KING_OFFSETS);
+  const piece = board[row][file];
+  if (piece === null || castlingRights == null) return moves;
+  const homeRow = piece.color === "white" ? BOARD_SIZE - 1 : 0;
+  if (row !== homeRow || file !== 4) return moves;
+  const enemy = opposite(piece.color);
+  if (isSquareAttacked(board, 4, homeRow, enemy)) return moves;
+  const kingside = piece.color === "white" ? castlingRights.whiteKingside : castlingRights.blackKingside;
+  const queenside =
+    piece.color === "white" ? castlingRights.whiteQueenside : castlingRights.blackQueenside;
+  const cornerRook = (cornerFile: number): boolean => {
+    const corner = board[homeRow][cornerFile];
+    return corner?.type === "rook" && corner.color === piece.color;
+  };
+  // REQ: piece_moves
+  if (
+    kingside &&
+    cornerRook(7) &&
+    board[homeRow][5] === null &&
+    board[homeRow][6] === null &&
+    !isSquareAttacked(board, 5, homeRow, enemy) &&
+    !isSquareAttacked(board, 6, homeRow, enemy)
+  ) {
+    moves.push({ file: 6, row: homeRow });
+  }
+  if (
+    queenside &&
+    cornerRook(0) &&
+    board[homeRow][1] === null &&
+    board[homeRow][2] === null &&
+    board[homeRow][3] === null &&
+    !isSquareAttacked(board, 3, homeRow, enemy) &&
+    !isSquareAttacked(board, 2, homeRow, enemy)
+  ) {
+    moves.push({ file: 2, row: homeRow });
+  }
+  return moves;
+}
+
+function pseudoMoves(
   board: Board,
   file: number,
   row: number,
   enPassantTarget?: Position | null,
+  castlingRights?: CastlingRights | null,
 ): Position[] {
-  if (!isOnBoard(file, row)) return [];
   const piece = board[row][file];
   if (piece === null) return [];
   switch (piece.type) {
@@ -174,8 +290,60 @@ export function legalMoves(
     case "queen":
       return slideMoves(board, file, row, QUEEN_DIRECTIONS);
     case "king":
-      return stepMoves(board, file, row, KING_OFFSETS);
+      return kingMoves(board, file, row, castlingRights);
   }
+}
+
+function applyUnchecked(
+  board: Board,
+  fromFile: number,
+  fromRow: number,
+  toFile: number,
+  toRow: number,
+  enPassantTarget?: Position | null,
+): Board {
+  const piece = board[fromRow][fromFile];
+  const next: Board = board.map((rank) => rank.slice());
+  const moved: Piece =
+    piece?.type === "pawn" && (toRow === 0 || toRow === BOARD_SIZE - 1)
+      ? { type: "queen", color: piece.color }
+      : (piece as Piece);
+  next[toRow][toFile] = moved;
+  next[fromRow][fromFile] = null;
+  // REQ: en_passant - the captured pawn sits beside the landing square.
+  if (
+    piece?.type === "pawn" &&
+    enPassantTarget?.file === toFile &&
+    enPassantTarget?.row === toRow
+  ) {
+    next[fromRow][toFile] = null;
+  }
+  // REQ: piece_moves - castling carries the rook along.
+  if (piece?.type === "king" && Math.abs(toFile - fromFile) === 2) {
+    const rookFrom = toFile > fromFile ? 7 : 0;
+    const rookTo = toFile > fromFile ? 5 : 3;
+    next[fromRow][rookTo] = next[fromRow][rookFrom];
+    next[fromRow][rookFrom] = null;
+  }
+  return next;
+}
+
+// REQ: piece_moves - pseudo-legal moves minus any that leave the mover's
+// king in check.
+export function legalMoves(
+  board: Board,
+  file: number,
+  row: number,
+  enPassantTarget?: Position | null,
+  castlingRights?: CastlingRights | null,
+): Position[] {
+  if (!isOnBoard(file, row)) return [];
+  const piece = board[row][file];
+  if (piece === null) return [];
+  return pseudoMoves(board, file, row, enPassantTarget, castlingRights).filter((move) => {
+    const next = applyUnchecked(board, file, row, move.file, move.row, enPassantTarget);
+    return !isInCheck(next, piece.color);
+  });
 }
 
 // REQ: piece_moves, en_passant
@@ -186,29 +354,36 @@ export function applyMove(
   toFile: number,
   toRow: number,
   enPassantTarget?: Position | null,
+  castlingRights?: CastlingRights | null,
 ): Board {
   const piece = isOnBoard(fromFile, fromRow) ? board[fromRow][fromFile] : null;
   if (piece === null) throw new Error("No piece on the source square");
-  const legal = legalMoves(board, fromFile, fromRow, enPassantTarget).some(
+  const legal = legalMoves(board, fromFile, fromRow, enPassantTarget, castlingRights).some(
     (m) => m.file === toFile && m.row === toRow,
   );
   if (!legal) throw new Error("Illegal move");
-  const next: Board = board.map((rank) => rank.slice());
-  const moved: Piece =
-    piece.type === "pawn" && (toRow === 0 || toRow === BOARD_SIZE - 1)
-      ? { type: "queen", color: piece.color }
-      : piece;
-  next[toRow][toFile] = moved;
-  next[fromRow][fromFile] = null;
-  // REQ: en_passant - the captured pawn sits beside the landing square.
-  if (
-    piece.type === "pawn" &&
-    enPassantTarget?.file === toFile &&
-    enPassantTarget?.row === toRow
-  ) {
-    next[fromRow][toFile] = null;
+  return applyUnchecked(board, fromFile, fromRow, toFile, toRow, enPassantTarget);
+}
+
+// REQ: game_end
+export type GameOutcome = "playing" | "checkmate" | "stalemate";
+
+export function gameStatus(
+  board: Board,
+  turn: Color,
+  enPassantTarget?: Position | null,
+  castlingRights?: CastlingRights | null,
+): { outcome: GameOutcome; inCheck: boolean } {
+  const inCheck = isInCheck(board, turn);
+  for (let row = 0; row < BOARD_SIZE; row++) {
+    for (let file = 0; file < BOARD_SIZE; file++) {
+      if (board[row][file]?.color !== turn) continue;
+      if (legalMoves(board, file, row, enPassantTarget, castlingRights).length > 0) {
+        return { outcome: "playing", inCheck };
+      }
+    }
   }
-  return next;
+  return { outcome: inCheck ? "checkmate" : "stalemate", inCheck };
 }
 
 // REQ: starting_position

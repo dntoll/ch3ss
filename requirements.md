@@ -59,14 +59,27 @@ an `aspect-ratio: 1 / 1`.
 ## piece_moves
 
 The model knows how each piece moves: pawns step forward, double-step from
-their starting rank when both squares are free, and capture one square
-diagonally; knights jump; bishops, rooks, and queens slide until blocked;
-kings step one square. Moves stay on the board, never pass through pieces,
-never capture their own color, and capture the enemy by landing on it. A
-pawn reaching the far rank promotes to a queen. Castling, check, checkmate,
-and stalemate are out of scope.
+their starting rank when both squares are free, capture one square
+diagonally, and capture en passant (see en_passant); knights jump; bishops,
+rooks, and queens slide until blocked; kings step one square and castle
+with an unmoved kingside or queenside rook when the squares between are
+empty, the king is not in check, and none of its transit squares are
+attacked. Moves stay on the board, never pass through pieces, never capture
+their own color, capture the enemy by landing on it, and never leave the
+mover's king in check. A pawn reaching the far rank promotes to a queen.
+Fifty-move rule, threefold repetition, insufficient-material draws, and
+promotion choice are out of scope.
 
 Covered by: tests/model.test.ts.
+
+## game_end
+
+The model detects check and whether any legal move exists: check with no
+escape is checkmate (the other side wins), and no legal move without check
+is stalemate (a draw). The page announces the result, marks the checked
+king, and ignores further moves.
+
+Covered by: tests/model.test.ts, tests/controller.test.ts, tests/view.test.ts.
 
 ## en_passant
 

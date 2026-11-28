@@ -7,6 +7,7 @@ import {
   loadGame,
   saveGame,
   startGame,
+  updateCastlingRights,
   watchForUpdates,
 } from "../src/controller.ts";
 import type { GameState } from "../src/controller.ts";
@@ -214,22 +215,23 @@ describe("en passant through clicks", () => {
   });
 });
 
+function memoryStorage(): {
+  store: Record<string, string>;
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+} {
+  const store: Record<string, string> = {};
+  return {
+    store,
+    getItem: (key: string) => (key in store ? store[key] : null),
+    setItem: (key: string, value: string) => {
+      store[key] = value;
+    },
+  };
+}
+
 // REQ: session_persistence
 describe("saving and restoring the game", () => {
-  function memoryStorage(): {
-    store: Record<string, string>;
-    getItem(key: string): string | null;
-    setItem(key: string, value: string): void;
-  } {
-    const store: Record<string, string> = {};
-    return {
-      store,
-      getItem: (key: string) => (key in store ? store[key] : null),
-      setItem: (key: string, value: string) => {
-        store[key] = value;
-      },
-    };
-  }
 
   it("round-trips the position through storage", () => {
     let game = handleSquareClick(createGame(), 4, 6);
@@ -240,19 +242,29 @@ describe("saving and restoring the game", () => {
     assert.deepEqual(restored?.board, game.board);
     assert.equal(restored?.turn, "black");
     assert.deepEqual(restored?.enPassantTarget, { file: 4, row: 5 });
+    assert.deepEqual(restored?.castlingRights, game.castlingRights);
     assert.equal(restored?.selected, null);
     assert.deepEqual(restored?.legalTargets, []);
+    assert.equal(restored?.status, "playing");
   });
 
   it("starts fresh when nothing or garbage is stored", () => {
     const empty = memoryStorage();
     assert.equal(loadGame(empty), null);
     const corrupt = memoryStorage();
-    corrupt.store["chess-game-v1"] = "not json{";
+    corrupt.store["chess-game-v2"] = "not json{";
     assert.equal(loadGame(corrupt), null);
     const wrongShape = memoryStorage();
-    wrongShape.store["chess-game-v1"] = JSON.stringify({ turn: "purple" });
+    wrongShape.store["chess-game-v2"] = JSON.stringify({ turn: "purple" });
     assert.equal(loadGame(wrongShape), null);
+    const badRights = memoryStorage();
+    const game = handleSquareClick(handleSquareClick(createGame(), 4, 6), 4, 4);
+    saveGame(game, badRights);
+    badRights.store["chess-game-v2"] = JSON.stringify({
+      ...JSON.parse(badRights.store["chess-game-v2"]),
+      castlingRights: { whiteKingside: "yes" },
+    });
+    assert.equal(loadGame(badRights), null);
   });
 
   it("restores the saved position when the game starts", () => {
@@ -326,6 +338,139 @@ describe("detecting a new client version", () => {
     }
   });
 });
+
+// REQ: piece_moves
+describe("castling rights", () => {
+  it("starts with full rights and a live game", () => {
+    const game = createGame();
+    assert.deepEqual(game.castlingRights, {
+      whiteKingside: true,
+      whiteQueenside: true,
+      blackKingside: true,
+      blackQueenside: true,
+    });
+    assert.equal(game.status, "playing");
+    assert.equal(game.winner, null);
+    assert.equal(game.inCheck, false);
+  });
+
+  it("clears both rights when the king moves", () => {
+    const rights = updateCastlingRights(
+      createGame().castlingRights,
+      createGame().board,
+      4,
+      7,
+      4,
+      6,
+    );
+    assert.deepEqual(rights, {
+      whiteKingside: false,
+      whiteQueenside: false,
+      blackKingside: true,
+      blackQueenside: true,
+    });
+  });
+
+  it("clears one side when a corner rook moves or is captured", () => {
+    const game = createGame();
+    const moved = updateCastlingRights(game.castlingRights, game.board, 0, 7, 0, 5);
+    assert.equal(moved.whiteQueenside, false);
+    assert.equal(moved.whiteKingside, true);
+    const board = createGame().board.map((rank) => rank.slice());
+    board[6][0] = { type: "rook", color: "black" };
+    const captured = updateCastlingRights(game.castlingRights, board, 0, 6, 0, 7);
+    assert.equal(captured.whiteQueenside, false);
+    assert.equal(captured.whiteKingside, true);
+  });
+
+  it("keeps rights on unrelated moves", () => {
+    const game = createGame();
+    const rights = updateCastlingRights(game.castlingRights, game.board, 4, 6, 4, 4);
+    assert.equal(rights, game.castlingRights);
+  });
+});
+
+// REQ: game_end
+describe("ending the game", () => {
+  function play(moves: [number, number, number, number][]): GameState {
+    let game = createGame();
+    for (const [fromFile, fromRow, toFile, toRow] of moves) {
+      game = handleSquareClick(game, fromFile, fromRow);
+      game = handleSquareClick(game, toFile, toRow);
+    }
+    return game;
+  }
+
+  function makeStatusElement(): ElementLike {
+    return {
+      className: "",
+      textContent: null,
+      innerHTML: "",
+      appendChild() {},
+      setAttribute() {},
+      addEventListener() {},
+    };
+  }
+
+  it("castles kingside through clicks and clears the rights", () => {
+    const game = play([
+      [6, 7, 5, 5], // Ng1-f3
+      [4, 1, 4, 3], // e7-e5
+      [4, 6, 4, 5], // e2-e3
+      [1, 0, 2, 2], // Nb8-c6
+      [5, 7, 2, 4], // Bf1-c4
+      [6, 0, 5, 2], // Ng8-f6
+      [4, 7, 6, 7], // O-O
+    ]);
+    assert.deepEqual(game.board[7][6], { type: "king", color: "white" });
+    assert.deepEqual(game.board[7][5], { type: "rook", color: "white" });
+    assert.equal(game.castlingRights.whiteKingside, false);
+    assert.equal(game.castlingRights.whiteQueenside, false);
+    assert.equal(game.status, "playing");
+    assert.equal(game.turn, "black");
+  });
+
+  it("ends fool's mate, announces black, and ignores further moves", () => {
+    const status = makeStatusElement();
+    const container = makeContainer();
+    startGame(container, makeDoc(), { statusElement: status });
+    for (const [fromFile, fromRow, toFile, toRow] of [
+      [5, 6, 5, 5], // f2-f3
+      [4, 1, 4, 3], // e7-e5
+      [6, 6, 6, 4], // g2-g4
+      [3, 0, 7, 4], // Qd8-h4#
+    ]) {
+      squareByName(container, nameOf(fromFile, fromRow)).click();
+      squareByName(container, nameOf(toFile, toRow)).click();
+    }
+    assert.match(status.textContent ?? "", /Black/);
+    const before = container.squares.map((sq) => sq.className).join("|");
+    squareByName(container, "e2").click();
+    squareByName(container, "e4").click();
+    const after = container.squares.map((sq) => sq.className).join("|");
+    assert.equal(after, before);
+  });
+
+  it("reloads a finished game with its outcome intact", () => {
+    let game = play([
+      [5, 6, 5, 5],
+      [4, 1, 4, 3],
+      [6, 6, 6, 4],
+      [3, 0, 7, 4],
+    ]);
+    assert.equal(game.status, "checkmate");
+    const storage = memoryStorage();
+    saveGame(game, storage);
+    const restored = loadGame(storage);
+    assert.equal(restored?.status, "checkmate");
+    assert.equal(restored?.winner, "black");
+    assert.equal(restored?.inCheck, true);
+  });
+});
+
+function nameOf(file: number, row: number): string {
+  return `${"abcdefgh"[file]}${8 - row}`;
+}
 
 // REQ: select_piece, move_piece_ui
 describe("startGame", () => {

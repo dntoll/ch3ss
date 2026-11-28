@@ -1,5 +1,5 @@
 import { BOARD_SIZE } from "./model.ts";
-import type { Board, Piece, Position } from "./model.ts";
+import type { Board, Color, GameOutcome, Piece, Position } from "./model.ts";
 
 export interface ElementLike {
   className: string;
@@ -17,6 +17,7 @@ export interface DocumentLike {
 export interface RenderOptions {
   readonly selected?: Position | null;
   readonly legalTargets?: readonly Position[];
+  readonly check?: Position | null;
   readonly onSquareClick?: (file: number, row: number) => void;
 }
 
@@ -61,7 +62,30 @@ function isLegalTarget(
   return targets?.some((move) => move.file === file && move.row === row) ?? false;
 }
 
-// REQ: select_piece, move_piece_ui, piece_identification, square_shading
+export interface GameDisplay {
+  readonly outcome: GameOutcome;
+  readonly winner: Color | null;
+  readonly turn: Color;
+  readonly inCheck: boolean;
+}
+
+// REQ: game_end
+export function statusText(game: GameDisplay): string {
+  if (game.outcome === "checkmate") {
+    const winner = game.winner === "white" ? "White" : "Black";
+    return `Checkmate! ${winner} wins.`;
+  }
+  if (game.outcome === "stalemate") return "Stalemate — draw.";
+  const mover = game.turn === "white" ? "White" : "Black";
+  return game.inCheck ? `${mover} to move — check!` : `${mover} to move.`;
+}
+
+// REQ: game_end
+export function renderStatus(element: ElementLike, text: string): void {
+  element.textContent = text;
+}
+
+// REQ: select_piece, move_piece_ui, piece_identification, square_shading, game_end
 export function renderBoard(
   board: Board,
   container: ElementLike,
@@ -75,6 +99,7 @@ export function renderBoard(
       const classes = [`square ${isLightSquare(file, row) ? "light" : "dark"}`];
       if (isSelected(options?.selected, file, row)) classes.push("selected");
       if (isLegalTarget(options?.legalTargets, file, row)) classes.push("legal-move");
+      if (isSelected(options?.check, file, row)) classes.push("check");
       square.className = classes.join(" ");
       square.setAttribute("data-square", squareName(file, row));
       const piece = board[row][file];
