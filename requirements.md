@@ -90,9 +90,10 @@ Covered by: tests/view.test.ts, tests/controller.test.ts.
 
 ## captured_pieces
 
-Below the board the interface lists the pieces each side has captured, with
-material scores (pawn 1, knight and bishop 3, rook 5, queen 9) and the
-current lead.
+Below the board the interface lists the pieces each side has captured,
+grouped alike with a slight overlap on a light tray so both colors stay
+visible, with material scores (pawn 1, knight and bishop 3, rook 5,
+queen 9) and the current lead.
 
 Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 

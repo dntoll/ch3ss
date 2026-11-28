@@ -361,6 +361,12 @@ describe("page layout", () => {
     assert.match(css, /\.captured[^{]*\{[^}]*\}/);
   });
 
+  it("shows captures on a light tray with overlapping groups", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /\.captured\s*\{[^}]*background/);
+    assert.match(css, /\.captured\s+\.piece\s*\+\s*\.piece\s*\{[^}]*margin-left\s*:\s*-/);
+  });
+
   it("styles the new game button", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     assert.match(css, /#new-game\s*\{[^}]*cursor\s*:\s*pointer/);
