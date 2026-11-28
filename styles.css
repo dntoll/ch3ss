@@ -11,6 +11,7 @@ body {
   grid-template-columns: repeat(8, 1fr);
   width: min(92vmin, 512px);
   aspect-ratio: 1 / 1;
+  position: relative;
 }
 
 /* REQ: square_tiles */
@@ -93,6 +94,117 @@ body {
 .square.selected {
   outline: 3px solid #f6c945;
   outline-offset: -3px;
+}
+
+/* REQ: hint_layers - hanging pieces and overloaded defenders. */
+.square.hanging {
+  outline: 3px dashed #e5484d;
+  outline-offset: -3px;
+}
+
+/* REQ: hint_layers */
+.square.overloaded {
+  outline: 3px dotted #f6c945;
+  outline-offset: -3px;
+}
+
+/* REQ: diff_preview - control swings and new threats of the hovered move. */
+.square.diff-gain {
+  outline: 3px solid #2ea043;
+  outline-offset: -3px;
+}
+
+/* REQ: diff_preview */
+.square.diff-lost {
+  outline: 3px solid #cf222e;
+  outline-offset: -3px;
+}
+
+/* REQ: diff_preview - inset so it composes with gain/lost outlines. */
+.square.diff-threat {
+  box-shadow: inset 0 0 0 3px #8250df;
+}
+
+/* REQ: hint_layers - arrow overlay for pins, threats, and diff lines. */
+.arrow-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* REQ: hint_layers */
+.arrow {
+  position: absolute;
+  top: var(--y1);
+  left: var(--x1);
+  width: var(--len);
+  height: 0;
+  border-top: 3px solid #e5484d;
+  transform: rotate(var(--angle));
+  transform-origin: 0 50%;
+  opacity: 0.85;
+}
+
+/* REQ: hint_layers */
+.arrow::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: -8px;
+  border: 6px solid transparent;
+  border-left: 9px solid #e5484d;
+}
+
+/* REQ: hint_layers */
+.arrow.pin-absolute {
+  border-top-color: #e5484d;
+}
+
+/* REQ: hint_layers */
+.arrow.pin-absolute::after {
+  border-left-color: #e5484d;
+}
+
+/* REQ: hint_layers */
+.arrow.pin-relative {
+  border-top-color: #e88900;
+  border-top-style: dashed;
+}
+
+/* REQ: hint_layers */
+.arrow.pin-relative::after {
+  border-left-color: #e88900;
+}
+
+/* REQ: hint_layers */
+.arrow.threat {
+  border-top-color: #8250df;
+}
+
+/* REQ: hint_layers */
+.arrow.threat::after {
+  border-left-color: #8250df;
+}
+
+/* REQ: diff_preview */
+.arrow.line-opened {
+  border-top-color: #2ea043;
+}
+
+/* REQ: diff_preview */
+.arrow.line-opened::after {
+  border-left-color: #2ea043;
+}
+
+/* REQ: diff_preview */
+.arrow.line-closed {
+  border-top-color: #cf222e;
+  border-top-style: dashed;
+}
+
+/* REQ: diff_preview */
+.arrow.line-closed::after {
+  border-left-color: #cf222e;
 }
 
 /* REQ: move_piece_ui */

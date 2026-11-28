@@ -1,7 +1,15 @@
-import { allLegalMoves, applyMove, capturedSummary, castlingRookMove, controlCounts, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
+import { allLegalMoves, applyMove, capturedSummary, castlingRookMove, controlCounts, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, toFen, } from "./model.js";
 import { engineChooseMove, parseEngineLevel } from "./engine.js";
+import { controlOf } from "./analysis/control.js";
+import { diffMove } from "./analysis/diff.js";
+import { findHanging } from "./analysis/hanging.js";
+import { findOverloaded } from "./analysis/overload.js";
+import { findPins } from "./analysis/pins.js";
+import { toSan } from "./analysis/san.js";
+import { algebraic } from "./analysis/squares.js";
+import { findThreats } from "./analysis/threats.js";
 import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.js";
-// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent
+// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent, smart_hints, hint_layers
 export function createGame() {
     return {
         board: createInitialBoard(),
@@ -16,6 +24,12 @@ export function createGame() {
         orientation: "white",
         autoFlip: false,
         hints: false,
+        smartHints: true,
+        showPins: true,
+        showHanging: true,
+        showThreats: false,
+        showOverload: false,
+        hoverDiff: null,
         mode: "two-player",
         humanColor: "white",
         aiLevel: 3,
@@ -100,6 +114,12 @@ function advanceAfterMove(state, fromFile, fromRow, toFile, toRow) {
         orientation: state.autoFlip ? turn : state.orientation,
         autoFlip: state.autoFlip,
         hints: state.hints,
+        smartHints: state.smartHints,
+        showPins: state.showPins,
+        showHanging: state.showHanging,
+        showThreats: state.showThreats,
+        showOverload: state.showOverload,
+        hoverDiff: null,
         mode: state.mode,
         humanColor: state.humanColor,
         aiLevel: state.aiLevel,
@@ -132,6 +152,85 @@ export function maybeComputerMove(state, choose = engineChooseMove, random = Mat
         return state;
     return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
 }
+// REQ: hint_layers - the enemy's best captures as arrows, matched from
+// threat SANs back to moves. Capped so the board stays readable.
+export function threatArrows(board, side, enPassantTarget, castlingRights, limit = 3) {
+    const threats = findThreats(board, side, enPassantTarget, castlingRights);
+    const bySan = new Map();
+    for (const move of allLegalMoves(board, side, enPassantTarget, castlingRights)) {
+        bySan.set(toSan(board, move, enPassantTarget, castlingRights), move);
+    }
+    const out = [];
+    for (const capture of [...threats.captures].sort((a, b) => b.see - a.see).slice(0, limit)) {
+        const move = bySan.get(capture.san);
+        if (move === undefined)
+            continue;
+        out.push({
+            from: algebraic(move.fromFile, move.fromRow),
+            to: algebraic(move.toFile, move.toRow),
+            san: capture.san,
+            see: capture.see,
+        });
+    }
+    return out;
+}
+function lineEndpoints(line) {
+    const squares = line.split("-");
+    return { from: squares[0], to: squares[squares.length - 1] };
+}
+// REQ: diff_preview - preview a candidate move hovered while its piece is
+// selected. Returns the state untouched when the hover changes nothing, so
+// callers can skip the re-render.
+export function hoverCandidate(state, file, row) {
+    if (state.selected === null || state.status !== "playing") {
+        return state.hoverDiff === null ? state : { ...state, hoverDiff: null };
+    }
+    const matching = state.legalTargets.some((move) => move.file === file && move.row === row);
+    if (!matching) {
+        return state.hoverDiff === null ? state : { ...state, hoverDiff: null };
+    }
+    const from = algebraic(state.selected.file, state.selected.row);
+    const to = algebraic(file, row);
+    if (state.hoverDiff?.move === `${from}${to}`)
+        return state;
+    const mover = state.turn;
+    const victim = mover === "white" ? "black" : "white";
+    const fen = toFen(state.board, mover, state.castlingRights, state.enPassantTarget);
+    const facts = diffMove(fen, from, to);
+    const gain = facts.controlSwing.filter((s) => s.after === mover && s.before !== mover).map((s) => s.square);
+    const lost = new Set([
+        ...facts.controlSwing.filter((s) => s.before === mover && s.after !== mover).map((s) => s.square),
+        ...facts.droppedDefenses,
+        ...facts.becameHanging,
+    ]);
+    const next = applyMove(state.board, state.selected.file, state.selected.row, file, row, state.enPassantTarget, state.castlingRights);
+    const moved = state.board[state.selected.row][state.selected.file];
+    const doubled = moved?.type === "pawn" && Math.abs(row - state.selected.row) === 2;
+    const nextEp = doubled ? { file, row: (state.selected.row + row) / 2 } : null;
+    const nextRights = updateCastlingRights(state.castlingRights, state.board, state.selected.file, state.selected.row, file, row);
+    const sanToSquare = new Map();
+    for (const move of allLegalMoves(next, victim, nextEp, nextRights)) {
+        sanToSquare.set(toSan(next, move, nextEp, nextRights), algebraic(move.toFile, move.toRow));
+    }
+    const threatSans = [
+        ...facts.newThreats.checks,
+        ...facts.newThreats.captures.map((c) => c.san),
+        ...facts.newThreats.mateIn1,
+        ...facts.newThreats.mateIn2,
+    ];
+    const threats = [...new Set(threatSans.map((san) => sanToSquare.get(san)).filter((s) => s !== undefined))];
+    return {
+        ...state,
+        hoverDiff: {
+            move: `${from}${to}`,
+            gain,
+            lost: [...lost],
+            threats,
+            opened: facts.linesOpened.map(lineEndpoints),
+            closed: facts.linesClosed.map(lineEndpoints),
+        },
+    };
+}
 // REQ: select_piece, move_piece_ui, en_passant, game_end, computer_opponent
 export function handleSquareClick(state, file, row) {
     if (state.status !== "playing")
@@ -143,16 +242,16 @@ export function handleSquareClick(state, file, row) {
     const targets = (atFile, atRow) => legalMoves(state.board, atFile, atRow, state.enPassantTarget, state.castlingRights);
     if (state.selected !== null) {
         if (state.selected.file === file && state.selected.row === row) {
-            return { ...state, selected: null, legalTargets: [] };
+            return { ...state, selected: null, legalTargets: [], hoverDiff: null };
         }
         if (isLegalTarget(state.legalTargets, file, row)) {
             const from = state.selected;
             return advanceAfterMove(state, from.file, from.row, file, row);
         }
         if (piece !== null && piece.color === state.turn) {
-            return { ...state, selected: clicked, legalTargets: targets(file, row) };
+            return { ...state, selected: clicked, legalTargets: targets(file, row), hoverDiff: null };
         }
-        return { ...state, selected: null, legalTargets: [] };
+        return { ...state, selected: null, legalTargets: [], hoverDiff: null };
     }
     if (piece !== null && piece.color === state.turn) {
         return { ...state, selected: clicked, legalTargets: targets(file, row) };
@@ -179,6 +278,11 @@ export function saveGame(state, storage) {
             orientation: state.orientation,
             autoFlip: state.autoFlip,
             hints: state.hints,
+            smartHints: state.smartHints,
+            showPins: state.showPins,
+            showHanging: state.showHanging,
+            showThreats: state.showThreats,
+            showOverload: state.showOverload,
             mode: state.mode,
             humanColor: state.humanColor,
             aiLevel: state.aiLevel,
@@ -251,10 +355,16 @@ export function loadGame(storage) {
         if (!isValidSave(data))
             return null;
         const save = data;
-        // Orientation, auto-flip, hints, mode, side, and level postdate older saves: default them.
+        // Orientation, auto-flip, hints, layers, mode, side, and level postdate
+        // older saves: default them (layers to their default-on/off values).
         const orientation = save.orientation === "black" ? "black" : "white";
         const autoFlip = save.autoFlip === true;
         const hints = save.hints === true;
+        const smartHints = save.smartHints !== false;
+        const showPins = save.showPins !== false;
+        const showHanging = save.showHanging !== false;
+        const showThreats = save.showThreats === true;
+        const showOverload = save.showOverload === true;
         const mode = save.mode === "vs-computer" ? "vs-computer" : "two-player";
         const humanColor = save.humanColor === "black" ? "black" : "white";
         const aiLevel = parseEngineLevel(save.aiLevel);
@@ -272,6 +382,12 @@ export function loadGame(storage) {
             orientation,
             autoFlip,
             hints,
+            smartHints,
+            showPins,
+            showHanging,
+            showThreats,
+            showOverload,
+            hoverDiff: null,
             mode,
             humanColor,
             aiLevel,
@@ -324,6 +440,26 @@ export function watchForUpdates(options) {
         clearInterval(timer);
     };
 }
+// REQ: smart_hints - perspective-mapped attacker counts from the
+// analysis module (pin- and king-aware).
+export function smartControlCounts(board, perspective) {
+    const own = Array.from({ length: 8 }, () => Array(8).fill(0));
+    const enemy = Array.from({ length: 8 }, () => Array(8).fill(0));
+    for (let row = 0; row < 8; row++) {
+        for (let file = 0; file < 8; file++) {
+            const square = controlOf(board, file, row);
+            own[row][file] = perspective === "white" ? square.white : square.black;
+            enemy[row][file] = perspective === "white" ? square.black : square.white;
+        }
+    }
+    return { own, enemy };
+}
+function rawControlCounts(board, perspective) {
+    const counts = controlCounts(board);
+    return perspective === "white"
+        ? { own: counts.white, enemy: counts.black }
+        : { own: counts.black, enemy: counts.white };
+}
 // REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, control_hints, computer_opponent
 export function startGame(container, doc, options) {
     let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
@@ -350,27 +486,78 @@ export function startGame(container, doc, options) {
     };
     const render = () => {
         const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;
-        const counts = state.hints ? controlCounts(state.board) : null;
-        // REQ: control_hints - hints always use the human's point of view
-        // against the computer, even on the computer's turn.
+        // REQ: control_hints, smart_hints - hints always use the human's point
+        // of view against the computer, even on the computer's turn.
         const perspective = state.mode === "vs-computer" ? state.humanColor : state.turn;
+        const enemy = perspective === "white" ? "black" : "white";
+        // REQ: smart_hints - effective analysis counts by default, raw
+        // geometric counts behind the smart toggle.
+        const counts = !state.hints
+            ? null
+            : state.smartHints
+                ? smartControlCounts(state.board, perspective)
+                : rawControlCounts(state.board, perspective);
+        // REQ: hint_layers - pins, hanging pieces, and best-capture arrows.
+        // Only the enabled layers render; diff arrows join while hovering.
+        const arrows = [];
+        if (state.hints && state.showPins) {
+            for (const color of ["white", "black"]) {
+                for (const pin of findPins(state.board, color)) {
+                    arrows.push({
+                        from: algebraic(pin.pinner.file, pin.pinner.row),
+                        to: algebraic(pin.target.file, pin.target.row),
+                        kind: pin.absolute ? "pin-absolute" : "pin-relative",
+                    });
+                }
+            }
+        }
+        if (state.hints && state.showThreats) {
+            for (const threat of threatArrows(state.board, enemy, state.enPassantTarget, state.castlingRights)) {
+                arrows.push({ from: threat.from, to: threat.to, kind: "threat" });
+            }
+        }
+        if (state.hoverDiff !== null) {
+            for (const line of state.hoverDiff.opened) {
+                arrows.push({ from: line.from, to: line.to, kind: "line-opened" });
+            }
+            for (const line of state.hoverDiff.closed) {
+                arrows.push({ from: line.from, to: line.to, kind: "line-closed" });
+            }
+        }
         renderBoard(state.board, container, doc, {
             selected: state.selected,
             legalTargets: state.legalTargets,
             check: checkedKing,
             orientation: state.orientation,
             animation: state.animation,
-            control: counts === null
+            control: counts,
+            arrows,
+            hanging: state.hints && state.showHanging
+                ? findHanging(state.board, perspective).map((s) => algebraic(s.file, s.row))
+                : [],
+            overloaded: state.hints && state.showOverload
+                ? findOverloaded(state.board, perspective).map((o) => o.piece)
+                : [],
+            diff: state.hoverDiff === null
                 ? null
-                : perspective === "white"
-                    ? { own: counts.white, enemy: counts.black }
-                    : { own: counts.black, enemy: counts.white },
+                : {
+                    gain: [...state.hoverDiff.gain],
+                    lost: [...state.hoverDiff.lost],
+                    threats: [...state.hoverDiff.threats],
+                },
             onSquareClick(file, row) {
-                state = handleSquareClick(state, file, row);
+                state = { ...handleSquareClick(state, file, row), hoverDiff: null };
                 persist();
                 render();
                 state = { ...state, animation: null };
                 scheduleComputerMove();
+            },
+            onSquareHover(file, row) {
+                const next = hoverCandidate(state, file, row);
+                if (next !== state) {
+                    state = next;
+                    render();
+                }
             },
         });
         if (options?.statusElement) {
@@ -390,6 +577,21 @@ export function startGame(container, doc, options) {
         if (options?.hintsElement) {
             options.hintsElement.checked = state.hints;
         }
+        if (options?.smartHintsElement) {
+            options.smartHintsElement.checked = state.smartHints;
+        }
+        if (options?.pinsElement) {
+            options.pinsElement.checked = state.showPins;
+        }
+        if (options?.hangingElement) {
+            options.hangingElement.checked = state.showHanging;
+        }
+        if (options?.threatsElement) {
+            options.threatsElement.checked = state.showThreats;
+        }
+        if (options?.overloadElement) {
+            options.overloadElement.checked = state.showOverload;
+        }
     };
     const syncModeElement = () => {
         if (options?.modeElement) {
@@ -406,6 +608,24 @@ export function startGame(container, doc, options) {
         const checkbox = options.hintsElement;
         checkbox.addEventListener("change", () => {
             state = { ...state, hints: checkbox.checked === true };
+            persist();
+            render();
+        });
+    }
+    // REQ: smart_hints, hint_layers - one toggle per smart layer.
+    const layerToggles = [
+        [options?.smartHintsElement, (on) => ({ smartHints: on })],
+        [options?.pinsElement, (on) => ({ showPins: on })],
+        [options?.hangingElement, (on) => ({ showHanging: on })],
+        [options?.threatsElement, (on) => ({ showThreats: on })],
+        [options?.overloadElement, (on) => ({ showOverload: on })],
+    ];
+    for (const [element, patch] of layerToggles) {
+        if (element === null || element === undefined)
+            continue;
+        const checkbox = element;
+        checkbox.addEventListener("change", () => {
+            state = { ...state, ...patch(checkbox.checked === true) };
             persist();
             render();
         });

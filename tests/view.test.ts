@@ -19,7 +19,9 @@ interface FakeEl extends ElementLike {
   attrs: Record<string, string>;
   listeners: Record<string, (() => void)[]>;
   animations: { keyframes: { transform?: string }[]; options?: { duration?: number; easing?: string } }[];
+  styles: Record<string, string>;
   click(): void;
+  hover(): void;
 }
 
 function makeFakeElement(): FakeEl {
@@ -31,6 +33,12 @@ function makeFakeElement(): FakeEl {
     attrs: {},
     listeners: {},
     animations: [],
+    styles: {},
+    style: {
+      setProperty(name: string, value: string) {
+        el.styles[name] = value;
+      },
+    },
     appendChild(child: ElementLike) {
       el.children.push(child as FakeEl);
     },
@@ -48,6 +56,9 @@ function makeFakeElement(): FakeEl {
     },
     click() {
       for (const listener of el.listeners["click"] ?? []) listener();
+    },
+    hover() {
+      for (const listener of el.listeners["mouseenter"] ?? []) listener();
     },
   };
   return el;
@@ -607,5 +618,91 @@ describe("square tiles", () => {
     const match = css.match(/\.square\s*\{([^}]*)\}/);
     assert.ok(match, "styles.css defines a .square rule");
     assert.match(match[1], /aspect-ratio\s*:\s*1\s*\/\s*1/);
+  });
+});
+
+// REQ: hint_layers
+describe("smart hint layers", () => {
+  function rowsOf(container: FakeEl): Map<string, FakeEl> {
+    return new Map(container.children.filter((sq) => sq.attrs["data-square"] !== undefined).map((sq) => [sq.attrs["data-square"], sq]));
+  }
+
+  function arrowsOf(container: FakeEl): FakeEl[] {
+    const layer = container.children.find((child) => child.className.includes("arrow-layer"));
+    assert.ok(layer, "arrow overlay rendered");
+    return layer.children;
+  }
+
+  it("draws absolute pin arrows from pinner to target", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      arrows: [{ from: "c4", to: "g8", kind: "pin-absolute" }],
+    });
+    const arrows = arrowsOf(container);
+    assert.equal(arrows.length, 1);
+    assert.match(arrows[0].className, /pin-absolute/);
+    assert.equal(arrows[0].attrs["data-from"], "c4");
+    assert.equal(arrows[0].attrs["data-to"], "g8");
+    for (const prop of ["--x1", "--y1", "--len", "--angle"]) {
+      assert.ok(arrows[0].styles[prop], `arrow sets ${prop}`);
+    }
+  });
+
+  it("mirrors arrow geometry when the board is flipped", () => {
+    const plain = makeFakeElement();
+    renderBoard(createInitialBoard(), plain, fakeDoc, {
+      arrows: [{ from: "c4", to: "g8", kind: "pin-absolute" }],
+    });
+    const flipped = makeFakeElement();
+    renderBoard(createInitialBoard(), flipped, fakeDoc, {
+      orientation: "black",
+      arrows: [{ from: "c4", to: "g8", kind: "pin-absolute" }],
+    });
+    const a = arrowsOf(plain)[0].styles;
+    const b = arrowsOf(flipped)[0].styles;
+    assert.notDeepEqual(a, b);
+  });
+
+  it("marks hanging and overloaded squares", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      hanging: ["d4"],
+      overloaded: ["d2"],
+    });
+    const squares = rowsOf(container);
+    assert.match(squares.get("d4")!.className, /hanging/);
+    assert.match(squares.get("d2")!.className, /overloaded/);
+    assert.doesNotMatch(squares.get("e4")!.className, /hanging|overloaded/);
+  });
+
+  it("marks diff gains, losses, and new threat squares", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      diff: { gain: ["e5"], lost: ["d4"], threats: ["d4"] },
+    });
+    const squares = rowsOf(container);
+    assert.match(squares.get("e5")!.className, /diff-gain/);
+    assert.match(squares.get("d4")!.className, /diff-lost/);
+    assert.match(squares.get("d4")!.className, /diff-threat/);
+  });
+
+  it("styles the layer markers", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    for (const rule of [".arrow-layer", ".arrow.pin-absolute", ".hanging", ".overloaded", ".diff-gain", ".diff-lost", ".diff-threat"]) {
+      assert.ok(css.includes(rule), `styles.css mentions ${rule}`);
+    }
+    assert.match(css, /#board\s*\{[^}]*position\s*:\s*relative/);
+  });
+
+  it("reports square hovers with file and row", () => {
+    const container = makeFakeElement();
+    const seen: [number, number][] = [];
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      onSquareHover(file, row) {
+        seen.push([file, row]);
+      },
+    });
+    rowsOf(container).get("g5")!.hover();
+    assert.deepEqual(seen, [[6, 3]]);
   });
 });

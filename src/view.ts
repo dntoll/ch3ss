@@ -1,4 +1,4 @@
-import { BOARD_SIZE, FILES } from "./model.ts";
+import { BOARD_SIZE, FILES, isOnBoard } from "./model.ts";
 import type {
   Board,
   CapturedSummary,
@@ -10,12 +10,17 @@ import type {
   Position,
 } from "./model.ts";
 
+export interface StyleLike {
+  setProperty(name: string, value: string): void;
+}
+
 export interface ElementLike {
   className: string;
   textContent: string | null;
   innerHTML: string;
   checked?: boolean;
   value?: string;
+  style?: StyleLike;
   appendChild(child: unknown): void;
   setAttribute(name: string, value: string): void;
   addEventListener(type: string, listener: () => void): void;
@@ -32,6 +37,29 @@ export interface ControlHints {
   readonly enemy: number[][];
 }
 
+// REQ: hint_layers - overlay arrows: pin lines (pinner to target),
+// the enemy's best captures, and lines a hovered move opens or closes.
+export type BoardArrowKind =
+  | "pin-absolute"
+  | "pin-relative"
+  | "threat"
+  | "line-opened"
+  | "line-closed";
+
+export interface BoardArrow {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: BoardArrowKind;
+}
+
+// REQ: diff_preview - squares a hovered candidate move would flip toward
+// the mover (gain), away (lost), or newly threaten.
+export interface DiffMarks {
+  readonly gain: readonly string[];
+  readonly lost: readonly string[];
+  readonly threats: readonly string[];
+}
+
 export interface RenderOptions {
   readonly selected?: Position | null;
   readonly legalTargets?: readonly Position[];
@@ -39,7 +67,20 @@ export interface RenderOptions {
   readonly orientation?: Color;
   readonly control?: ControlHints | null;
   readonly animation?: readonly Move[] | null;
+  readonly arrows?: readonly BoardArrow[];
+  readonly hanging?: readonly string[];
+  readonly overloaded?: readonly string[];
+  readonly diff?: DiffMarks | null;
   readonly onSquareClick?: (file: number, row: number) => void;
+  readonly onSquareHover?: (file: number, row: number) => void;
+}
+
+function parseSquareName(name: string): Position | null {
+  if (name.length !== 2) return null;
+  const file = FILES.indexOf(name[0]);
+  const row = BOARD_SIZE - Number(name[1]);
+  if (!isOnBoard(file, row)) return null;
+  return { file, row };
 }
 
 const GLYPHS: Record<Piece["type"], Record<Piece["color"], string>> = {
@@ -174,6 +215,11 @@ export function renderBoard(
   for (const flight of options?.animation ?? []) {
     flights.set(`${flight.toFile},${flight.toRow}`, flight);
   }
+  const hanging = new Set(options?.hanging ?? []);
+  const overloaded = new Set(options?.overloaded ?? []);
+  const diffGain = new Set(options?.diff?.gain ?? []);
+  const diffLost = new Set(options?.diff?.lost ?? []);
+  const diffThreats = new Set(options?.diff?.threats ?? []);
   const squareRect = container.getBoundingClientRect?.();
   const squareWidth = squareRect === undefined || squareRect === null ? null : squareRect.width / BOARD_SIZE;
   const squareHeight = squareRect === undefined || squareRect === null ? null : squareRect.height / BOARD_SIZE;
@@ -186,6 +232,14 @@ export function renderBoard(
       if (isSelected(options?.selected, file, row)) classes.push("selected");
       if (isLegalTarget(options?.legalTargets, file, row)) classes.push("legal-move");
       if (isSelected(options?.check, file, row)) classes.push("check");
+      const name = squareName(file, row);
+      // REQ: hint_layers - hanging pieces and overloaded defenders.
+      if (hanging.has(name)) classes.push("hanging");
+      if (overloaded.has(name)) classes.push("overloaded");
+      // REQ: diff_preview - where the hovered candidate flips control.
+      if (diffGain.has(name)) classes.push("diff-gain");
+      if (diffLost.has(name)) classes.push("diff-lost");
+      if (diffThreats.has(name)) classes.push("diff-threat");
       // REQ: control_hints - green where you attack, red where the
       // opponent attacks, split where both do, with attacker counts.
       const ownControl = options?.control?.own[row]?.[file] ?? 0;
@@ -245,7 +299,42 @@ export function renderBoard(
         const clickedRow = row;
         square.addEventListener("click", () => options.onSquareClick!(clickedFile, clickedRow));
       }
+      if (options?.onSquareHover !== undefined) {
+        const hoveredFile = file;
+        const hoveredRow = row;
+        square.addEventListener("mouseenter", () => options.onSquareHover!(hoveredFile, hoveredRow));
+      }
       container.appendChild(square);
     }
   }
+  // REQ: hint_layers - arrows on top of the squares, positioned in percent
+  // so flips mirror them for free.
+  const arrows = options?.arrows ?? [];
+  if (arrows.length > 0) {
+    const layer = doc.createElement("div");
+    layer.className = "arrow-layer";
+    for (const arrow of arrows) {
+      const from = parseSquareName(arrow.from);
+      const to = parseSquareName(arrow.to);
+      if (from === null || to === null) continue;
+      const line = doc.createElement("div");
+      line.className = `arrow ${arrow.kind}`;
+      line.setAttribute("data-from", arrow.from);
+      line.setAttribute("data-to", arrow.to);
+      const [x1, y1] = centerPercent(from.file, from.row, flipped);
+      const [x2, y2] = centerPercent(to.file, to.row, flipped);
+      line.style?.setProperty("--x1", `${x1}%`);
+      line.style?.setProperty("--y1", `${y1}%`);
+      line.style?.setProperty("--len", `${Math.hypot(x2 - x1, y2 - y1)}%`);
+      line.style?.setProperty("--angle", `${(Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI}deg`);
+      layer.appendChild(line);
+    }
+    container.appendChild(layer);
+  }
+}
+
+function centerPercent(file: number, row: number, flipped: boolean): [number, number] {
+  const displayFile = flipped ? BOARD_SIZE - 1 - file : file;
+  const displayRow = flipped ? BOARD_SIZE - 1 - row : row;
+  return [((displayFile + 0.5) / BOARD_SIZE) * 100, ((displayRow + 0.5) / BOARD_SIZE) * 100];
 }

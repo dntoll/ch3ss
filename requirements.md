@@ -168,6 +168,35 @@ dark squares apart.
 
 Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 
+## smart_hints
+
+With Hints on, the tiles show effective attacker counts from the analysis
+module (pinned pieces excluded off their pin line, kings barred from
+defended squares) instead of raw geometric counts. A Smart toggle
+(default on) switches between the two; off restores the classic raw view.
+
+Covered by: tests/view.test.ts, tests/controller.test.ts.
+
+## hint_layers
+
+Separate toggleable layers mark pin lines (arrows from pinner to target,
+solid for absolute pins, dashed for relative ones), hanging pieces, the
+enemy's best captures (up to three arrows), and overloaded defenders.
+Pins and hanging pieces show by default; threats and overload stay off so
+at most the counts plus two layers compete for attention.
+
+Covered by: tests/view.test.ts, tests/controller.test.ts.
+
+## diff_preview
+
+Hovering a legal target while a piece is selected previews that candidate
+move: squares flipping control toward the mover are outlined green,
+squares losing a defender (or flipping away) in red, newly threatened
+squares glow, and opened/closed lines draw as green/red arrows. Moving to
+another square updates the preview, and any click clears it.
+
+Covered by: tests/view.test.ts, tests/controller.test.ts.
+
 ## move_animation
 
 A moved piece glides from its origin to its destination square in about

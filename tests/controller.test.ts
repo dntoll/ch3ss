@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createInitialBoard } from "../src/model.ts";
+import { parseFen } from "../src/analysis/fen.ts";
 import {
   checkForUpdate,
   chooseRandomMove,
@@ -43,7 +44,9 @@ interface FakeSquare extends ElementLike {
   attrs: Record<string, string>;
   listeners: Record<string, (() => void)[]>;
   animations: { keyframes: { transform?: string }[]; options?: { duration?: number; easing?: string } }[];
+  styles: Record<string, string>;
   click(): void;
+  hover(): void;
 }
 
 interface FakeContainer extends ElementLike {
@@ -54,6 +57,7 @@ function makeSquare(): FakeSquare {
   const listeners: Record<string, (() => void)[]> = {};
   const children: FakeSquare[] = [];
   const attrs: Record<string, string> = {};
+  const styles: Record<string, string> = {};
   const animations: FakeSquare["animations"] = [];
   const el: FakeSquare = {
     className: "",
@@ -63,6 +67,12 @@ function makeSquare(): FakeSquare {
     attrs,
     listeners,
     animations,
+    styles,
+    style: {
+      setProperty(name: string, value: string) {
+        styles[name] = value;
+      },
+    },
     appendChild(child: ElementLike) {
       children.push(child as FakeSquare);
     },
@@ -77,6 +87,9 @@ function makeSquare(): FakeSquare {
     },
     click() {
       for (const listener of listeners["click"] ?? []) listener();
+    },
+    hover() {
+      for (const listener of listeners["mouseenter"] ?? []) listener();
     },
   };
   return el;
@@ -1096,5 +1109,205 @@ describe("startGame", () => {
     const bySquare = new Map(container.squares.map((sq) => [sq.attrs["data-square"], sq]));
     assert.equal(bySquare.get("e4")!.children[0].attrs["data-piece"], "white-pawn");
     assert.doesNotMatch(bySquare.get("e2")!.className, /selected/);
+  });
+});
+
+// REQ: smart_hints, hint_layers, diff_preview
+describe("smart hints", () => {
+  const MANDATORY = "1rbr2k1/1ppqp3/p3n1pb/P3Pp1p/2QP1P2/B4NP1/3N3P/R4RK1 w - - 0 1";
+  const HANGING = "k7/8/8/3q4/3P4/8/8/4K3 w - - 0 1";
+  const OVERLOAD = "k7/8/8/8/2b3b1/1P3P2/3N4/6K1 w - - 0 1";
+
+  function countTexts(container: FakeContainer, name: string): string[] {
+    return squareByName(container, name)
+      .children.filter((child) => child.className.startsWith("control-count"))
+      .map((child) => child.textContent ?? "")
+      .sort();
+  }
+
+  function storageFor(fen: string): ReturnType<typeof memoryStorage> {
+    const storage = memoryStorage();
+    const pos = parseFen(fen);
+    storage.store["chess-game-v2"] = JSON.stringify({
+      board: pos.board,
+      turn: pos.turn,
+      enPassantTarget: pos.enPassantTarget,
+      castlingRights: pos.castlingRights,
+      orientation: "white",
+      autoFlip: false,
+      hints: true,
+      mode: "two-player",
+      humanColor: "white",
+      aiLevel: 3,
+    });
+    return storage;
+  }
+
+  function arrowsOf(container: FakeContainer): { from: string; to: string; kind: string }[] {
+    const layer = container.squares.find((sq) => sq.className.includes("arrow-layer"));
+    if (layer === undefined) return [];
+    return layer.children.map((a) => ({
+      from: a.attrs["data-from"],
+      to: a.attrs["data-to"],
+      kind: a.className,
+    }));
+  }
+
+  it("layers default to pins and hanging on, threats and overload off", () => {
+    const game = createGame();
+    assert.equal(game.smartHints, true);
+    assert.equal(game.showPins, true);
+    assert.equal(game.showHanging, true);
+    assert.equal(game.showThreats, false);
+    assert.equal(game.showOverload, false);
+    assert.equal(game.hoverDiff, null);
+  });
+
+  it("shows effective counts that drop the pinned knight", () => {
+    const container = makeContainer();
+    startGame(container, makeDoc(), { storage: storageFor(MANDATORY) });
+    assert.deepEqual(countTexts(container, "d4"), ["(2/1)"]);
+  });
+
+  it("restores raw counts behind the smart toggle", () => {
+    const container = makeContainer();
+    const smart = makeCheckbox();
+    const stop = startGame(container, makeDoc(), { storage: storageFor(MANDATORY), smartHintsElement: smart });
+    try {
+      assert.deepEqual(countTexts(container, "d4"), ["(2/1)"]);
+      smart.setChecked(false);
+      assert.deepEqual(countTexts(container, "d4"), ["(2/2)"]);
+      smart.setChecked(true);
+      assert.deepEqual(countTexts(container, "d4"), ["(2/1)"]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("draws the absolute pin arrow by default", () => {
+    const container = makeContainer();
+    startGame(container, makeDoc(), { storage: storageFor(MANDATORY) });
+    const arrows = arrowsOf(container);
+    assert.ok(
+      arrows.some((a) => a.from === "c4" && a.to === "g8" && a.kind.includes("pin-absolute")),
+      `expected c4-g8 pin arrow, got ${JSON.stringify(arrows)}`,
+    );
+  });
+
+  it("hides pins when the pins layer is off", () => {
+    const container = makeContainer();
+    const pins = makeCheckbox();
+    const stop = startGame(container, makeDoc(), { storage: storageFor(MANDATORY), pinsElement: pins });
+    try {
+      assert.ok(arrowsOf(container).length > 0);
+      pins.setChecked(false);
+      assert.deepEqual(arrowsOf(container), []);
+    } finally {
+      stop();
+    }
+  });
+
+  it("marks hanging pieces and stays quiet without them", () => {
+    const hanging = makeContainer();
+    startGame(hanging, makeDoc(), { storage: storageFor(HANGING) });
+    assert.match(squareByName(hanging, "d4").className, /hanging/);
+    const calm = makeContainer();
+    startGame(calm, makeDoc(), { storage: storageFor(OVERLOAD) });
+    assert.doesNotMatch(squareByName(calm, "b3").className, /hanging/);
+  });
+
+  it("shows the enemy's best capture when threats are on", () => {
+    const container = makeContainer();
+    const threats = makeCheckbox();
+    const stop = startGame(container, makeDoc(), { storage: storageFor(HANGING), threatsElement: threats });
+    try {
+      assert.deepEqual(arrowsOf(container), []);
+      threats.setChecked(true);
+      const arrows = arrowsOf(container);
+      assert.ok(
+        arrows.some((a) => a.from === "d5" && a.to === "d4" && a.kind.includes("threat")),
+        `expected d5-d4 threat arrow, got ${JSON.stringify(arrows)}`,
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it("marks overloaded defenders only when that layer is on", () => {
+    const container = makeContainer();
+    const overload = makeCheckbox();
+    const stop = startGame(container, makeDoc(), { storage: storageFor(OVERLOAD), overloadElement: overload });
+    try {
+      assert.doesNotMatch(squareByName(container, "d2").className, /overloaded/);
+      overload.setChecked(true);
+      assert.match(squareByName(container, "d2").className, /overloaded/);
+    } finally {
+      stop();
+    }
+  });
+
+  it("previews the hovered candidate move and clears it", () => {
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), { storage: storageFor(MANDATORY) });
+    try {
+      squareByName(container, "f3").click(); // select the knight
+      squareByName(container, "g5").hover(); // hover Ng5
+      assert.match(squareByName(container, "d4").className, /diff-lost/);
+      assert.match(squareByName(container, "d4").className, /diff-threat/);
+      const arrows = arrowsOf(container);
+      assert.ok(
+        arrows.some((a) => a.from === "h6" && a.to === "d2" && a.kind.includes("line-closed")),
+        `expected closed h6-d2 line, got ${JSON.stringify(arrows)}`,
+      );
+      assert.ok(
+        arrows.some((a) => a.from === "f1" && a.to === "f5" && a.kind.includes("line-opened")),
+        `expected opened f1-f5 line, got ${JSON.stringify(arrows)}`,
+      );
+      squareByName(container, "a3").hover(); // not a target: preview clears
+      assert.doesNotMatch(squareByName(container, "d4").className, /diff-/);
+    } finally {
+      stop();
+    }
+  });
+
+  it("persists the smart switches and defaults old saves", () => {
+    const storage = memoryStorage();
+    const container = makeContainer();
+    const smart = makeCheckbox();
+    const threats = makeCheckbox();
+    const stop = startGame(container, makeDoc(), { storage, smartHintsElement: smart, threatsElement: threats });
+    try {
+      smart.setChecked(false);
+      threats.setChecked(true);
+    } finally {
+      stop();
+    }
+    const saved = JSON.parse(storage.store["chess-game-v2"]);
+    assert.equal(saved.smartHints, false);
+    assert.equal(saved.showThreats, true);
+    const fresh = makeContainer();
+    const freshSmart = makeCheckbox();
+    const freshThreats = makeCheckbox();
+    const stop2 = startGame(fresh, makeDoc(), { storage, smartHintsElement: freshSmart, threatsElement: freshThreats });
+    try {
+      assert.equal(freshSmart.checked, false);
+      assert.equal(freshThreats.checked, true);
+    } finally {
+      stop2();
+    }
+    const legacy = memoryStorage();
+    legacy.store["chess-game-v2"] = JSON.stringify({
+      board: createInitialBoard(),
+      turn: "white",
+      enPassantTarget: null,
+      castlingRights: {
+        whiteKingside: true,
+        whiteQueenside: true,
+        blackKingside: true,
+        blackQueenside: true,
+      },
+    });
+    assert.equal(loadGame(legacy)?.smartHints, true);
+    assert.equal(loadGame(legacy)?.showThreats, false);
   });
 });
