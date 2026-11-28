@@ -1,6 +1,7 @@
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 
 const PORT = 3000;
 const HOST = "0.0.0.0";
@@ -12,7 +13,7 @@ const MIME = {
 };
 
 // REQ: static_server_only - pure static file server: no game logic lives
-// here. Only these paths exist.
+// here. Only these paths plus the /version endpoint exist.
 function resolveFile(url) {
   if (url === "/" || url === "/index.html") return "index.html";
   if (url === "/styles.css") return "styles.css";
@@ -21,10 +22,29 @@ function resolveFile(url) {
   return null;
 }
 
-const server = http.createServer((req, res) => {
+// REQ: auto_reload - hash of every served client file, so any client
+// change produces a new version.
+function computeVersion() {
+  const entries = ["index.html", "styles.css"];
+  for (const entry of fs.readdirSync(path.join(__dirname, "public", "js"))) {
+    if (entry.endsWith(".js")) entries.push(path.join("public", "js", entry));
+  }
+  const hash = crypto.createHash("sha256");
+  for (const relative of entries) {
+    hash.update(fs.readFileSync(path.join(__dirname, relative)));
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+function requestHandler(req, res) {
   if (req.method !== "GET") {
     res.writeHead(405, { "Content-Type": "text/plain" });
     res.end("Method not allowed\n");
+    return;
+  }
+  if (req.url === "/version") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ version: computeVersion() }));
     return;
   }
   const relative = resolveFile(req.url);
@@ -43,12 +63,16 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)] });
     res.end(data);
   });
-});
+}
+
+function createServer() {
+  return http.createServer(requestHandler);
+}
 
 if (require.main === module) {
-  server.listen(PORT, HOST, () => {
+  createServer().listen(PORT, HOST, () => {
     console.log(`Listening on http://${HOST}:${PORT}`);
   });
 }
 
-module.exports = { resolveFile };
+module.exports = { computeVersion, createServer, requestHandler, resolveFile };

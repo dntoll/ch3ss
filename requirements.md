@@ -97,6 +97,23 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 ## static_server_only
 
 The server only serves static files (the page, styles, compiled client
-scripts). It holds no game logic and serves nothing else.
+scripts) plus a `/version` endpoint reporting the current client version.
+It holds no game logic.
 
 Covered by: tests/server.test.js.
+
+## session_persistence
+
+The game position (board, side to move, en passant target) is saved in the
+browser after every move and restored on page load, so reloading never loses
+the game in progress. A missing or corrupt save starts a fresh game.
+
+Covered by: tests/controller.test.ts.
+
+## auto_reload
+
+The client polls the server version and reloads the page when a new client
+version is available. Because the game is persisted, the reload resumes the
+position in progress.
+
+Covered by: tests/controller.test.ts, tests/server.test.js.

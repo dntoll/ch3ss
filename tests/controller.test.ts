@@ -1,6 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createGame, handleSquareClick, startGame } from "../src/controller.ts";
+import {
+  checkForUpdate,
+  createGame,
+  handleSquareClick,
+  loadGame,
+  saveGame,
+  startGame,
+  watchForUpdates,
+} from "../src/controller.ts";
 import type { GameState } from "../src/controller.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 
@@ -203,6 +211,119 @@ describe("en passant through clicks", () => {
     assert.equal(game.board[3][4], null);
     assert.equal(game.enPassantTarget, null);
     assert.equal(game.turn, "black");
+  });
+});
+
+// REQ: session_persistence
+describe("saving and restoring the game", () => {
+  function memoryStorage(): {
+    store: Record<string, string>;
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+  } {
+    const store: Record<string, string> = {};
+    return {
+      store,
+      getItem: (key: string) => (key in store ? store[key] : null),
+      setItem: (key: string, value: string) => {
+        store[key] = value;
+      },
+    };
+  }
+
+  it("round-trips the position through storage", () => {
+    let game = handleSquareClick(createGame(), 4, 6);
+    game = handleSquareClick(game, 4, 4); // e2-e4
+    const storage = memoryStorage();
+    saveGame(game, storage);
+    const restored = loadGame(storage);
+    assert.deepEqual(restored?.board, game.board);
+    assert.equal(restored?.turn, "black");
+    assert.deepEqual(restored?.enPassantTarget, { file: 4, row: 5 });
+    assert.equal(restored?.selected, null);
+    assert.deepEqual(restored?.legalTargets, []);
+  });
+
+  it("starts fresh when nothing or garbage is stored", () => {
+    const empty = memoryStorage();
+    assert.equal(loadGame(empty), null);
+    const corrupt = memoryStorage();
+    corrupt.store["chess-game-v1"] = "not json{";
+    assert.equal(loadGame(corrupt), null);
+    const wrongShape = memoryStorage();
+    wrongShape.store["chess-game-v1"] = JSON.stringify({ turn: "purple" });
+    assert.equal(loadGame(wrongShape), null);
+  });
+
+  it("restores the saved position when the game starts", () => {
+    let game = handleSquareClick(createGame(), 4, 6);
+    game = handleSquareClick(game, 4, 4); // e2-e4
+    const storage = memoryStorage();
+    saveGame(game, storage);
+    const container = makeContainer();
+    startGame(container, makeDoc(), { storage });
+    const bySquare = new Map(container.squares.map((sq) => [sq.attrs["data-square"], sq]));
+    assert.equal(bySquare.get("e4")!.children[0].attrs["data-piece"], "white-pawn");
+    assert.equal(bySquare.get("e2")!.children.length, 0);
+  });
+
+  it("persists every move so a reload resumes the game", () => {
+    const storage = memoryStorage();
+    const container = makeContainer();
+    startGame(container, makeDoc(), { storage });
+    squareByName(container, "e2").click();
+    squareByName(container, "e4").click();
+    const restored = loadGame(storage);
+    assert.deepEqual(restored?.board[4][4], { type: "pawn", color: "white" });
+    assert.equal(restored?.turn, "black");
+  });
+});
+
+// REQ: auto_reload
+describe("detecting a new client version", () => {
+  it("reports a change only when the version differs", async () => {
+    assert.deepEqual(await checkForUpdate("aaa", async () => "bbb"), {
+      changed: true,
+      latest: "bbb",
+    });
+    assert.deepEqual(await checkForUpdate("aaa", async () => "aaa"), {
+      changed: false,
+      latest: "aaa",
+    });
+    assert.deepEqual(await checkForUpdate(null, async () => "aaa"), {
+      changed: false,
+      latest: "aaa",
+    });
+  });
+
+  it("treats a failed version fetch as no change", async () => {
+    assert.deepEqual(
+      await checkForUpdate("aaa", async () => {
+        throw new Error("offline");
+      }),
+      { changed: false, latest: null },
+    );
+  });
+
+  it("reloads once the polled version changes", async () => {
+    let version = "aaa";
+    let reloaded = 0;
+    const stop = watchForUpdates({
+      getVersion: async () => version,
+      onNewVersion: () => {
+        reloaded += 1;
+      },
+      pollIntervalMs: 5,
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      assert.equal(reloaded, 0);
+      version = "bbb";
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      assert.equal(reloaded, 1);
+    } finally {
+      stop();
+    }
   });
 });
 

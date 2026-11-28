@@ -2,7 +2,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { resolveFile } = require("../server.js");
+const { computeVersion, requestHandler, resolveFile } = require("../server.js");
 
 describe("static file whitelist", () => {
   it("serves the page, styles, and compiled client scripts", () => {
@@ -30,3 +30,40 @@ describe("static file whitelist", () => {
     }
   });
 });
+
+// REQ: auto_reload
+describe("client version", () => {
+  it("computes a stable version string for the served client", () => {
+    assert.match(computeVersion(), /^[0-9a-f]{16}$/);
+    assert.equal(computeVersion(), computeVersion());
+  });
+
+  it("serves the version as JSON and still 404s unknown paths", async () => {
+    const version = await handle({ method: "GET", url: "/version" });
+    assert.equal(version.status, 200);
+    assert.match(version.headers["Content-Type"], /application\/json/);
+    assert.equal(JSON.parse(version.body).version, computeVersion());
+    assert.equal((await handle({ method: "GET", url: "/nope" })).status, 404);
+  });
+});
+
+// The sandbox blocks listening sockets, so the handler is exercised directly
+// with fake request/response objects instead of HTTP.
+function handle(req) {
+  return new Promise((resolve) => {
+    const res = {
+      status: null,
+      headers: null,
+      body: "",
+      writeHead(status, headers) {
+        res.status = status;
+        res.headers = headers;
+      },
+      end(data) {
+        res.body += data ?? "";
+        resolve(res);
+      },
+    };
+    requestHandler(req, res);
+  });
+}
