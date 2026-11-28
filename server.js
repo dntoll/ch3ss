@@ -10,6 +10,8 @@ const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".txt": "text/plain; charset=utf-8",
 };
 
 // REQ: static_server_only - pure static file server: no game logic lives
@@ -21,6 +23,18 @@ function resolveFile(url) {
   if (match) {
     const normalized = path.normalize(path.join("public", "js", match[1]));
     const root = path.join("public", "js") + path.sep;
+    if (!normalized.startsWith(root)) return null;
+    return normalized;
+  }
+  // REQ: stockfish_engine - the bundled single-threaded Stockfish build.
+  // Filenames carry the release version, so updating the engine changes
+  // the worker URL (and with it the client version hash). The wasm itself
+  // is intentionally not hashed into /version: it is ~2 MB and would make
+  // every version poll reread it from disk.
+  const engine = /^\/stockfish\/([A-Za-z0-9_.-]+\.(?:js|wasm|txt))$/.exec(url);
+  if (engine) {
+    const normalized = path.normalize(path.join("public", "stockfish", engine[1]));
+    const root = path.join("public", "stockfish") + path.sep;
     if (!normalized.startsWith(root)) return null;
     return normalized;
   }

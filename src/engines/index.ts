@@ -14,4 +14,6 @@ export type { EnginePort, EngineWorkerRequest, EngineWorkerResponse } from "./pr
 export { isEngineWorkerResponse } from "./protocol.ts";
 export { PortEngine, wrapBrowserWorker } from "./runner.ts";
 export { JsChessEngine } from "./js_engine.ts";
+export { StockfishEngine, engineEvaluationFromAnalysis, levelToStockfish, mateToCp, wrapUciWorker } from "./stockfish_engine.ts";
+export type { StockfishOptions, UciPort } from "./stockfish_engine.ts";
 export { parseLan, toLan } from "./moves.ts";

@@ -8,10 +8,16 @@ license text ships next to the file.
 ## Stockfish — GPL-3.0-only
 
 - What: chess engine used as opponent and analysis safety net (Fas 2).
-- Source: <https://github.com/official-stockfish/Stockfish>
-- License: GNU General Public License v3.0 (`GPL-3.0-only`), confirmed via
-  the repository's GitHub license field. The full `Copying.txt` ships with
-  the WASM binary once it is bundled.
+- Upstream engine: <https://github.com/official-stockfish/Stockfish>
+- Bundled build: nmrugg/stockfish.js release v19.0.1, single-threaded lite:
+  `public/stockfish/stockfish-19-lite-single.js` (28 230 B glue,
+  "Stockfish.js 19", GPLv3 header, Chess.com LLC) +
+  `public/stockfish/stockfish-19-lite-single.wasm` (1 845 971 B, embedded
+  net nn-61e7af4bb97d by Chris Bao). Total download ~1,87 MB, no COOP/COEP
+  headers needed (no SharedArrayBuffer). Served as `application/wasm`.
+- License: GNU General Public License v3.0 (`GPL-3.0-only`); full text in
+  `public/stockfish/COPYING.txt` (from upstream `Copying.txt`) and served
+  at `/stockfish/COPYING.txt`.
 - Consequence: distributing the app with the Stockfish binary is
   distribution of GPL software — offer the corresponding source.
 

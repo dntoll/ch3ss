@@ -318,3 +318,20 @@ js-chess-engine opponent is kept as one implementation of the interface.
 Covered by: tests/engines.test.ts (protocol guard, id/FEN stamping,
 stale-answer discard, stop/dispose, a real worker-thread round-trip, and
 the js-chess-engine adapter returning legal moves).
+
+## stockfish_engine
+
+Stockfish plays and analyses behind the Engine interface over UCI, running
+in a Web Worker off the UI thread. The bundled build is the single-threaded
+lite release (nmrugg/stockfish.js v19.0.1: 28 kB glue + 1 845 971 B wasm,
+embedded net nn-61e7af4bb97d), so no COOP/COEP headers are needed. Levels
+map game levels to Skill Level with short thinking time and support
+UCI_LimitStrength/UCI_Elo; unchanged options are not resent. Analysis
+reports centipawn score (mate as mate + mapped cp) with MultiPV lines and
+fills the stockfish fields via withEngineEval. The server exposes the
+bundle plus COPYING.txt under /stockfish/ as application/wasm. Searches
+are serialized per engine, stop() aborts the run, and stale bestmove lines
+are discarded. Verified by: tests/stockfish.test.ts — scripted-UCI unit
+tests (handshake, levels, elo, stale discard, stop/dispose, MultiPV and
+mate parsing, withEngineEval mapping, static routes) plus live tests
+against the bundled binary (mate in 1, winning queen capture).
