@@ -171,7 +171,7 @@ describe("move highlight styles", () => {
 describe("piece size", () => {
   it("renders pieces 25% larger than the base size", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
-    const match = css.match(/\.piece\s*\{([^}]*)\}/);
+    const match = css.match(/^\.piece\s*\{([^}]*)\}/m);
     assert.ok(match, "styles.css defines a .piece rule");
     assert.match(match[1], /font-size\s*:\s*clamp\(\s*30px\s*,\s*7\.5vmin\s*,\s*55px\s*\)/);
   });
