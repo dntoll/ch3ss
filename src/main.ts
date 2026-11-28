@@ -1,4 +1,4 @@
-import { startGame } from "./controller.ts";
+import { fetchVersion, startGame } from "./controller.ts";
 import type { StorageLike } from "./controller.ts";
 
 const container = document.getElementById("board");
@@ -21,10 +21,6 @@ startGame(container, document, {
   newGameElement: document.getElementById("new-game"),
   storage: getStorage(),
   pollIntervalMs: 5000,
-  getVersion: async () => {
-    const response = await fetch("/version");
-    const data = (await response.json()) as { version: string };
-    return data.version;
-  },
+  getVersion: () => fetchVersion(),
   onNewVersion: () => location.reload(),
 });

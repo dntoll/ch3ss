@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   checkForUpdate,
   createGame,
+  fetchVersion,
   handleSquareClick,
   loadGame,
   saveGame,
@@ -292,6 +293,25 @@ describe("saving and restoring the game", () => {
     const restored = loadGame(storage);
     assert.deepEqual(restored?.board[4][4], { type: "pawn", color: "white" });
     assert.equal(restored?.turn, "black");
+  });
+});
+
+// REQ: auto_reload
+describe("fetching the client version", () => {
+  it("polls uncached so a new version is always seen", async () => {
+    const seen: (RequestInit | undefined)[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      seen.push(init);
+      assert.equal(url, "/version");
+      return { json: async () => ({ version: "abc123" }) };
+    }) as typeof fetch;
+    try {
+      assert.equal(await fetchVersion(), "abc123");
+      assert.deepEqual(seen, [{ cache: "no-store" }]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
 

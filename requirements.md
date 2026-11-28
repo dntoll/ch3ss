@@ -147,8 +147,8 @@ Covered by: tests/controller.test.ts.
 
 ## auto_reload
 
-The client polls the server version and reloads the page when a new client
-version is available. Because the game is persisted, the reload resumes the
-position in progress.
+The client polls the server version uncached and reloads the page when a
+new client version is available. Because the game is persisted, the reload
+resumes the position in progress.
 
 Covered by: tests/controller.test.ts, tests/server.test.js.

@@ -1,4 +1,4 @@
-import { startGame } from "./controller.js";
+import { fetchVersion, startGame } from "./controller.js";
 const container = document.getElementById("board");
 if (container === null) {
     throw new Error("Missing #board element");
@@ -18,10 +18,6 @@ startGame(container, document, {
     newGameElement: document.getElementById("new-game"),
     storage: getStorage(),
     pollIntervalMs: 5000,
-    getVersion: async () => {
-        const response = await fetch("/version");
-        const data = (await response.json());
-        return data.version;
-    },
+    getVersion: () => fetchVersion(),
     onNewVersion: () => location.reload(),
 });

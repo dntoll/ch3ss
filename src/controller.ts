@@ -258,6 +258,13 @@ export function loadGame(storage: StorageLike): GameState | null {
 }
 
 // REQ: auto_reload
+export async function fetchVersion(versionUrl = "/version"): Promise<string> {
+  const response = await fetch(versionUrl, { cache: "no-store" });
+  const data = (await response.json()) as { version: string };
+  return data.version;
+}
+
+// REQ: auto_reload
 export async function checkForUpdate(
   currentVersion: string | null,
   getVersion: () => Promise<string>,

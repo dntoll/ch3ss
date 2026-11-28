@@ -203,6 +203,12 @@ export function loadGame(storage) {
     }
 }
 // REQ: auto_reload
+export async function fetchVersion(versionUrl = "/version") {
+    const response = await fetch(versionUrl, { cache: "no-store" });
+    const data = (await response.json());
+    return data.version;
+}
+// REQ: auto_reload
 export async function checkForUpdate(currentVersion, getVersion) {
     try {
         const latest = await getVersion();
