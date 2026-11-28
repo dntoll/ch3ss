@@ -2,7 +2,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { computeVersion, requestHandler, resolveFile } = require("../server.js");
+const { clientFiles, computeVersion, requestHandler, resolveFile } = require("../server.js");
 
 describe("static file whitelist", () => {
   it("serves the page, styles, and compiled client scripts", () => {
@@ -11,6 +11,13 @@ describe("static file whitelist", () => {
     assert.equal(resolveFile("/styles.css"), "styles.css");
     assert.equal(resolveFile("/js/main.js"), path.join("public", "js", "main.js"));
     assert.equal(resolveFile("/js/view.js"), path.join("public", "js", "view.js"));
+  });
+
+  it("serves compiled scripts in subdirectories", () => {
+    assert.equal(
+      resolveFile("/js/analysis/control.js"),
+      path.join("public", "js", "analysis", "control.js"),
+    );
   });
 
   it("rejects everything else, including traversal attempts", () => {
@@ -24,6 +31,8 @@ describe("static file whitelist", () => {
       "/js/app.ts",
       "/js/../server.js",
       "/js/..%2Fserver.js",
+      "/js/analysis/../../server.js",
+      "/js/analysis/%2e%2e/server.js",
       "/../server.js",
     ]) {
       assert.equal(resolveFile(url), null, url);
@@ -36,6 +45,13 @@ describe("client version", () => {
   it("computes a stable version string for the served client", () => {
     assert.match(computeVersion(), /^[0-9a-f]{16}$/);
     assert.equal(computeVersion(), computeVersion());
+  });
+
+  it("hashes nested client scripts into the version", () => {
+    assert.ok(
+      clientFiles().includes(path.join("public", "js", "analysis", "control.js")),
+      "analysis bundle is versioned",
+    );
   });
 
   it("serves the version as JSON and still 404s unknown paths", async () => {

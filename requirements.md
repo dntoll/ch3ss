@@ -217,8 +217,9 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 ## static_server_only
 
 The server only serves static files (the page, styles, compiled client
-scripts) plus a `/version` endpoint reporting the current client version.
-It holds no game logic.
+scripts including nested bundles such as the analysis module) plus a
+`/version` endpoint reporting the current client version. It holds no
+game logic.
 
 Covered by: tests/server.test.js.
 

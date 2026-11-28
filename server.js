@@ -17,20 +17,38 @@ const MIME = {
 function resolveFile(url) {
   if (url === "/" || url === "/index.html") return "index.html";
   if (url === "/styles.css") return "styles.css";
-  const match = /^\/js\/([A-Za-z0-9_.-]+\.js)$/.exec(url);
-  if (match) return path.join("public", "js", match[1]);
+  const match = /^\/js\/([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.js)$/.exec(url);
+  if (match) {
+    const normalized = path.normalize(path.join("public", "js", match[1]));
+    const root = path.join("public", "js") + path.sep;
+    if (!normalized.startsWith(root)) return null;
+    return normalized;
+  }
   return null;
 }
 
-// REQ: auto_reload - hash of every served client file, so any client
-// change produces a new version.
+// REQ: auto_reload - every served client file, including nested bundles,
+// so any client change produces a new version.
+function clientFiles() {
+  const out = ["index.html", "styles.css"];
+  const walk = (dir, prefix) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name < b.name ? -1 : 1,
+    )) {
+      if (entry.isDirectory()) {
+        walk(path.join(dir, entry.name), path.join(prefix, entry.name));
+      } else if (entry.name.endsWith(".js")) {
+        out.push(path.join(prefix, entry.name));
+      }
+    }
+  };
+  walk(path.join(__dirname, "public", "js"), path.join("public", "js"));
+  return out;
+}
+
 function computeVersion() {
-  const entries = ["index.html", "styles.css"];
-  for (const entry of fs.readdirSync(path.join(__dirname, "public", "js"))) {
-    if (entry.endsWith(".js")) entries.push(path.join("public", "js", entry));
-  }
   const hash = crypto.createHash("sha256");
-  for (const relative of entries) {
+  for (const relative of clientFiles()) {
     hash.update(fs.readFileSync(path.join(__dirname, relative)));
   }
   return hash.digest("hex").slice(0, 16);
@@ -76,4 +94,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { computeVersion, createServer, requestHandler, resolveFile };
+module.exports = { clientFiles, computeVersion, createServer, requestHandler, resolveFile };
