@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   describeEval,
   maiaFrequencyWord,
@@ -113,6 +115,15 @@ describe("stockfish verdicts in plain words", () => {
       cp: 99800,
       pv: ["h5f7"],
     });
+  });
+});
+
+// REQ: engine_hints
+describe("engine hint styling", () => {
+  it("renders hint rows in a light color on the dark background", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /#engine-hints\s*{[^}]*color:\s*#f7f7f7/);
+    assert.match(css, /#about\s*{[^}]*color:\s*#f7f7f7/);
   });
 });
 

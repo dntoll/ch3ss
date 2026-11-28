@@ -293,6 +293,19 @@ describe("engine hint refresh", () => {
     assert.equal(await refreshEngineHints(over, { stockfish: stockfishEngine({ cp: 1, mate: null }) }), over);
   });
 
+  it("never replays the move animation when hints resolve", async () => {
+    const on: GameState = {
+      ...createGame(),
+      showStockfishHints: true,
+      animation: [{ fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 }],
+    };
+    const next = await refreshEngineHints(on, {
+      stockfish: stockfishEngine({ cp: 30, mate: null }),
+    });
+    assert.equal(next.animation, null);
+    assert.ok(next.stockfishHint !== null);
+  });
+
   it("grades the last move in plain words on the second refresh", async () => {
     const on: GameState = { ...createGame(), showStockfishHints: true };
     const first = await refreshEngineHints(on, {

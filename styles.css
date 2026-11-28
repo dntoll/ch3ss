@@ -321,6 +321,41 @@ body {
   cursor: pointer;
 }
 
+/* REQ: engine_hints - light text on the dark page, same as the status line. */
+#engine-hints {
+  width: min(92vmin, 512px);
+  margin-top: 8px;
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  text-align: center;
+}
+
+/* REQ: engine_hints */
+.engine-hint {
+  color: #f7f7f7;
+  min-height: 1.5em;
+}
+
+/* REQ: engine_licenses - the About section lists engines with license
+   and link; light text on the dark page like the other panels. */
+#about {
+  width: min(92vmin, 512px);
+  margin-top: 12px;
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+#about a {
+  color: #9ecbff;
+}
+
+#about h2 {
+  font-size: 15px;
+  text-align: center;
+}
+
 /* REQ: auto_reload */
 #client-version {
   margin-top: 8px;

@@ -269,7 +269,9 @@ export async function refreshEngineHints(state, deps) {
             // Keep the previous hint strings when the engine fails.
         }
     }
-    return { ...state, stockfishHint, maiaHint, hintFen: fen, hintEval };
+    // A hint answer always arrives after the move animation played: never
+    // replay it when the rows render.
+    return { ...state, stockfishHint, maiaHint, hintFen: fen, hintEval, animation: null };
 }
 // REQ: hint_layers - the enemy's best captures as arrows, matched from
 // threat SANs back to moves. Capped so the board stays readable.
@@ -624,8 +626,8 @@ export function startGame(container, doc, options) {
                 state = next;
                 persist();
                 render();
-                refreshHints();
                 state = { ...state, animation: null };
+                refreshHints();
             });
         }, options?.computerDelayMs ?? 400);
     };
@@ -649,6 +651,7 @@ export function startGame(container, doc, options) {
                 persist();
                 render();
                 state = { ...state, animation: null };
+                refreshHints();
             }, options?.computerDelayMs ?? 400);
         }
     };
