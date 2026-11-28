@@ -33,13 +33,22 @@ license text ships next to the file.
 ## Maia-3 weights (5M) — AGPL-3.0-only
 
 - What: smallest Maia-3 checkpoint, run in the browser via
-  onnxruntime-web (Fas 3).
+  onnxruntime-web (Fas 3). Shipped as `public/maia/maia3-5m.onnx`
+  (21 348 949 B, opset 17), exported by us from the official PyTorch
+  checkpoint with the official `CSSLab/maia3` code (no third-party
+  re-export); RMSNorm expressed with mathematically identical primitive
+  ops for opset-17 compatibility (verified: 1.7e-5 max abs diff vs
+  torch). The export script is not shipped; rerun from the release
+  checkpoint when the model changes.
 - Sources: <https://github.com/CSSLab/maia3> and
   <https://huggingface.co/UofTCSSLab/Maia3-5M>
-  (also mirrored as `MaiaChess/maia3`).
-- License: `AGPL-3.0-only` (same license the `maia3` repository and model
-  cards name for code and weights). Re-verify the model card at download
-  time; the weights are open (no non-commercial restriction found).
+  (also mirrored as `MaiaChess/maia3`). Official vocabulary cross-checked
+  against `maia-platform-frontend/src/lib/engine/data/all_moves_maia3.json`.
+- License: `AGPL-3.0-only`. The model card points to the repo for the
+  code/weights license ("see repo for code/weights license"); the `maia3`
+  repository is AGPL-3.0 and its model cards (e.g. `UofTCSSLab/Maia3-79M`)
+  name AGPLv3 for the weights. The weights are open (no non-commercial
+  restriction found).
 - Consequence: AGPL §13 covers network use — serving the app with the
   model requires offering the corresponding source. Keep the model file
   unmodified and clearly attributed.
@@ -56,7 +65,13 @@ license text ships next to the file.
 
 - What: runs the Maia-3 model in the browser (Fas 3).
 - Source: <https://github.com/microsoft/onnxruntime>
-  (npm package `onnxruntime-web`).
+  (npm package `onnxruntime-web@1.31.1`, pinned exact).
+- Served runtime: `public/maia/ort/ort-wasm-simd-threaded.{mjs,wasm}`
+  (14 848 852 B wasm) copied from the npm package at build time.
+  Only threaded WASM builds ship upstream, so the app serves
+  COOP/COEP headers and runs inference single-threaded to limit memory
+  (iPhone caveat documented in the Fas 3 report: a 4 GB SAB reservation
+  can fail while a previous page is still held).
 - License: MIT (npm registry license field, Microsoft).
 
 ## js-chess-engine — MIT (current opponent)

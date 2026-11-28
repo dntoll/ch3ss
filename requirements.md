@@ -335,3 +335,25 @@ are discarded. Verified by: tests/stockfish.test.ts — scripted-UCI unit
 tests (handshake, levels, elo, stale discard, stop/dispose, MultiPV and
 mate parsing, withEngineEval mapping, static routes) plus live tests
 against the bundled binary (mate in 1, winning queen capture).
+
+## maia_engine
+
+Maia3 predicts human moves behind the Engine interface, running the 5M
+checkpoint in a Web Worker via onnxruntime-web off the UI thread. The
+model file (`public/maia/maia3-5m.onnx`, 21 348 949 B, exported from the
+official UofTCSSLab/Maia3-5M PyTorch checkpoint with the official
+CSSLab/maia3 code; RMSNorm expressed with primitive ops for opset 17,
+fidelity max abs diff 1.7e-5 vs torch) is cached in IndexedDB after the
+first download with progress reports. Inputs follow the official
+tokenization exactly (white-perspective (64, 12) frames, eight history
+frames, legal mask over the official 4352 vocabulary incl. all four
+promotions); ratings 600-2600 map to the official elo input (clamped
+0-5000), temperature sampling (0 = argmax) gives human-like variety in
+play while analysis reports raw softmax top-k. onnxruntime-web ships only
+threaded WASM, so the server sends COOP/COEP headers and the worker runs
+single-threaded to limit memory. Verified by: tests/maia_encode.test.ts
+(exact official tensors and masks on reference positions, full vocabulary
+order vs the official data file), tests/maia_policy.test.ts (softmax,
+sampling, top-k, elo clamping) and tests/maia.test.ts (worker handling
+with canned and live engines: probs sum to ~1, argmax matches the
+official implementation, download cache and progress).

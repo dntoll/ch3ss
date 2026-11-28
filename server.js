@@ -12,6 +12,15 @@ const MIME = {
   ".css": "text/css; charset=utf-8",
   ".wasm": "application/wasm",
   ".txt": "text/plain; charset=utf-8",
+  ".onnx": "application/octet-stream",
+  ".mjs": "text/javascript; charset=utf-8",
+};
+
+// REQ: maia_engine - onnxruntime-web ships only threaded WASM, which needs
+// SharedArrayBuffer, which needs a cross-origin isolated page.
+const ISOLATION_HEADERS = {
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Embedder-Policy": "require-corp",
 };
 
 // REQ: static_server_only - pure static file server: no game logic lives
@@ -31,6 +40,17 @@ function resolveFile(url) {
   // the worker URL (and with it the client version hash). The wasm itself
   // is intentionally not hashed into /version: it is ~2 MB and would make
   // every version poll reread it from disk.
+  // REQ: maia_engine - the Maia3 5M model plus the onnxruntime-web WASM
+  // runtime it needs. Filenames carry versions; the model itself is not
+  // hashed into /version (it is ~21 MB and would make every version poll
+  // reread it from disk).
+  const maia = /^\/maia\/([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:onnx|wasm|mjs|js|txt))$/.exec(url);
+  if (maia) {
+    const normalized = path.normalize(path.join("public", "maia", maia[1]));
+    const root = path.join("public", "maia") + path.sep;
+    if (!normalized.startsWith(root)) return null;
+    return normalized;
+  }
   const engine = /^\/stockfish\/([A-Za-z0-9_.-]+\.(?:js|wasm|txt))$/.exec(url);
   if (engine) {
     const normalized = path.normalize(path.join("public", "stockfish", engine[1]));
@@ -75,7 +95,11 @@ function requestHandler(req, res) {
     return;
   }
   if (req.url === "/version") {
-    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      ...ISOLATION_HEADERS,
+    });
     res.end(JSON.stringify({ version: computeVersion() }));
     return;
   }
@@ -92,7 +116,7 @@ function requestHandler(req, res) {
       res.end("Server error\n");
       return;
     }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)] });
+    res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)], ...ISOLATION_HEADERS });
     res.end(data);
   });
 }

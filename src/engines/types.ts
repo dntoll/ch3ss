@@ -51,6 +51,8 @@ export interface EngineLimits {
   readonly depth?: number;
   readonly multipv?: number;
   readonly topK?: number;
+  /** Sampling temperature for human-like engines (Maia); 0 = argmax. */
+  readonly temperature?: number;
 }
 
 export type { EngineLevel };
