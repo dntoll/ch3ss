@@ -49,13 +49,40 @@ body {
   outline-offset: -3px;
 }
 
-/* REQ: game_end */
+/* REQ: game_end, turn_display */
 #status {
   color: #f7f7f7;
   font-family: system-ui, sans-serif;
   font-size: 18px;
   text-align: center;
   min-height: 1.5em;
+}
+
+/* REQ: captured_pieces */
+#captured {
+  width: min(92vmin, 512px);
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+}
+
+/* REQ: captured_pieces */
+.captured {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 1.8em;
+}
+
+/* REQ: captured_pieces */
+.captured .score {
+  margin-left: auto;
+}
+
+/* REQ: captured_pieces */
+.lead {
+  text-align: right;
+  font-weight: bold;
 }
 
 /* REQ: piece_size */

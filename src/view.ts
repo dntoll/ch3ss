@@ -1,5 +1,13 @@
 import { BOARD_SIZE } from "./model.ts";
-import type { Board, Color, GameOutcome, Piece, Position } from "./model.ts";
+import type {
+  Board,
+  CapturedSummary,
+  Color,
+  GameOutcome,
+  Piece,
+  PieceType,
+  Position,
+} from "./model.ts";
 
 export interface ElementLike {
   className: string;
@@ -83,6 +91,54 @@ export function statusText(game: GameDisplay): string {
 // REQ: game_end
 export function renderStatus(element: ElementLike, text: string): void {
   element.textContent = text;
+}
+
+function renderCapturedRow(
+  doc: DocumentLike,
+  side: Color,
+  captured: readonly PieceType[],
+  score: number,
+): ElementLike {
+  const row = doc.createElement("div");
+  row.className = `captured ${side}`;
+  const label = doc.createElement("span");
+  label.className = "captured-label";
+  label.textContent = `${side === "white" ? "White" : "Black"} captured`;
+  row.appendChild(label);
+  const victimColor: Color = side === "white" ? "black" : "white";
+  for (const type of captured) {
+    const glyph = doc.createElement("span");
+    glyph.className = `piece ${victimColor}`;
+    glyph.textContent = glyphFor({ type, color: victimColor });
+    glyph.setAttribute("data-piece", `${victimColor}-${type}`);
+    glyph.setAttribute("aria-label", `${victimColor} ${type}`);
+    row.appendChild(glyph);
+  }
+  const scoreEl = doc.createElement("span");
+  scoreEl.className = "score";
+  scoreEl.textContent = String(score);
+  row.appendChild(scoreEl);
+  return row;
+}
+
+// REQ: captured_pieces
+export function renderCaptured(
+  element: ElementLike,
+  doc: DocumentLike,
+  summary: CapturedSummary,
+): void {
+  element.innerHTML = "";
+  element.appendChild(renderCapturedRow(doc, "white", summary.white, summary.whiteScore));
+  element.appendChild(renderCapturedRow(doc, "black", summary.black, summary.blackScore));
+  const lead = doc.createElement("div");
+  lead.className = "lead";
+  lead.textContent =
+    summary.lead > 0
+      ? `White +${summary.lead}`
+      : summary.lead < 0
+        ? `Black +${-summary.lead}`
+        : "Even";
+  element.appendChild(lead);
 }
 
 // REQ: select_piece, move_piece_ui, piece_identification, square_shading, game_end

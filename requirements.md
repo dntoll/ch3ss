@@ -81,6 +81,21 @@ king, and ignores further moves.
 
 Covered by: tests/model.test.ts, tests/controller.test.ts, tests/view.test.ts.
 
+## turn_display
+
+Above the board the interface shows whose turn it is and announces check,
+checkmate, and stalemate there.
+
+Covered by: tests/view.test.ts, tests/controller.test.ts.
+
+## captured_pieces
+
+Below the board the interface lists the pieces each side has captured, with
+material scores (pawn 1, knight and bishop 3, rook 5, queen 9) and the
+current lead.
+
+Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
+
 ## en_passant
 
 When an enemy pawn double-steps onto the square beside your pawn, your pawn

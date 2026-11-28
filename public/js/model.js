@@ -303,6 +303,68 @@ export function gameStatus(board, turn, enPassantTarget, castlingRights) {
     }
     return { outcome: inCheck ? "checkmate" : "stalemate", inCheck };
 }
+// REQ: captured_pieces
+export const PIECE_VALUES = {
+    king: 0,
+    queen: 9,
+    rook: 5,
+    bishop: 3,
+    knight: 3,
+    pawn: 1,
+};
+// REQ: captured_pieces
+export function materialScore(types) {
+    return types.reduce((total, type) => total + PIECE_VALUES[type], 0);
+}
+const INITIAL_COUNTS = {
+    king: 1,
+    queen: 1,
+    rook: 2,
+    bishop: 2,
+    knight: 2,
+    pawn: 8,
+};
+// REQ: captured_pieces
+export function capturedSummary(board) {
+    const missing = (color) => {
+        const present = {
+            king: 0,
+            queen: 0,
+            rook: 0,
+            bishop: 0,
+            knight: 0,
+            pawn: 0,
+        };
+        for (const rank of board) {
+            for (const square of rank) {
+                if (square !== null && square.color === color)
+                    present[square.type] += 1;
+            }
+        }
+        // A promoted pawn leaves the pawn rank while adding an extra piece, so
+        // extra queens, rooks, bishops, and knights offset the pawn deficit
+        // instead of counting the promoted pawn as captured.
+        let extras = 0;
+        for (const type of ["queen", "rook", "bishop", "knight"]) {
+            extras += Math.max(0, present[type] - INITIAL_COUNTS[type]);
+        }
+        const gone = [];
+        for (const type of Object.keys(INITIAL_COUNTS)) {
+            let count = Math.max(0, INITIAL_COUNTS[type] - present[type]);
+            if (type === "pawn")
+                count = Math.max(0, count - extras);
+            for (let i = 0; i < count; i++) {
+                gone.push(type);
+            }
+        }
+        return gone.sort((a, b) => PIECE_VALUES[b] - PIECE_VALUES[a] || (a < b ? -1 : 1));
+    };
+    const white = missing("black");
+    const black = missing("white");
+    const whiteScore = materialScore(white);
+    const blackScore = materialScore(black);
+    return { white, black, whiteScore, blackScore, lead: whiteScore - blackScore };
+}
 // REQ: starting_position
 export function createInitialBoard() {
     return [

@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import {
   BOARD_SIZE,
   applyMove,
+  capturedSummary,
   createInitialBoard,
   gameStatus,
   initialCastlingRights,
   isInCheck,
   legalMoves,
+  materialScore,
 } from "../src/model.ts";
 import type { Board } from "../src/model.ts";
 
@@ -417,6 +419,62 @@ describe("game outcome", () => {
     board[7][4] = { type: "king", color: "white" }; // e1
     board[6][4] = { type: "queen", color: "black" }; // e2, undefended
     assert.deepEqual(gameStatus(board, "white"), { outcome: "playing", inCheck: true });
+  });
+});
+
+// REQ: captured_pieces
+describe("captured pieces", () => {
+  it("reports nothing captured at the start", () => {
+    assert.deepEqual(capturedSummary(createInitialBoard()), {
+      white: [],
+      black: [],
+      whiteScore: 0,
+      blackScore: 0,
+      lead: 0,
+    });
+  });
+
+  it("lists a captured pawn after exd5", () => {
+    let board = createInitialBoard();
+    board = applyMove(board, 4, 6, 4, 4); // e2-e4
+    board = applyMove(board, 3, 1, 3, 3); // d7-d5
+    board = applyMove(board, 4, 4, 3, 3); // exd5
+    const summary = capturedSummary(board);
+    assert.deepEqual(summary.white, ["pawn"]);
+    assert.deepEqual(summary.black, []);
+    assert.equal(summary.whiteScore, 1);
+    assert.equal(summary.blackScore, 0);
+    assert.equal(summary.lead, 1);
+  });
+
+  it("scores the pieces by standard values", () => {
+    assert.equal(materialScore([]), 0);
+    assert.equal(materialScore(["pawn"]), 1);
+    assert.equal(materialScore(["knight", "bishop"]), 6);
+    assert.equal(materialScore(["rook", "queen"]), 14);
+  });
+
+  it("counts a promotion without phantom captures", () => {
+    const board = createInitialBoard();
+    board[1][0] = null; // black a-pawn gone
+    board[0][0] = null; // black a-rook gone
+    board[6][0] = null; // white a-pawn leaves a2
+    board[1][0] = { type: "pawn", color: "white" }; // ... for a7
+    const promoted = applyMove(board, 0, 1, 0, 0); // axa8=Q
+    assert.deepEqual(promoted[0][0], { type: "queen", color: "white" });
+    const summary = capturedSummary(promoted);
+    assert.deepEqual(summary.white, ["rook", "pawn"]);
+    assert.deepEqual(summary.black, []);
+    assert.equal(summary.lead, 6);
+  });
+
+  it("clamps extra queens instead of counting negative captures", () => {
+    const board = createInitialBoard();
+    board[5][4] = { type: "queen", color: "black" }; // e3: a second black queen
+    const summary = capturedSummary(board);
+    assert.deepEqual(summary.white, []);
+    assert.deepEqual(summary.black, []);
+    assert.equal(summary.lead, 0);
   });
 });
 

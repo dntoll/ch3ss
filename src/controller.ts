@@ -1,5 +1,6 @@
 import {
   applyMove,
+  capturedSummary,
   createInitialBoard,
   findKing,
   gameStatus,
@@ -7,7 +8,7 @@ import {
   legalMoves,
 } from "./model.ts";
 import type { Board, CastlingRights, Color, GameOutcome, Position } from "./model.ts";
-import { renderBoard, renderStatus, statusText } from "./view.ts";
+import { renderBoard, renderCaptured, renderStatus, statusText } from "./view.ts";
 import type { DocumentLike, ElementLike } from "./view.ts";
 
 export interface GameState {
@@ -290,12 +291,13 @@ export function watchForUpdates(options: UpdateWatcherOptions): () => void {
 export interface StartGameOptions {
   readonly storage?: StorageLike | null;
   readonly statusElement?: ElementLike | null;
+  readonly capturedElement?: ElementLike | null;
   readonly pollIntervalMs?: number;
   readonly getVersion?: () => Promise<string>;
   readonly onNewVersion?: () => void;
 }
 
-// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end
+// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
   let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
   const persist = (): void => {
@@ -323,6 +325,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           inCheck: state.inCheck,
         }),
       );
+    }
+    if (options?.capturedElement) {
+      renderCaptured(options.capturedElement, doc, capturedSummary(state.board));
     }
   };
   render();

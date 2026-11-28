@@ -11,9 +11,10 @@ function getStorage() {
         return undefined;
     }
 }
-// REQ: session_persistence, auto_reload, game_end
+// REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces
 startGame(container, document, {
     statusElement: document.getElementById("status"),
+    capturedElement: document.getElementById("captured"),
     storage: getStorage(),
     pollIntervalMs: 5000,
     getVersion: async () => {

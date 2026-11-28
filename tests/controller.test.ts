@@ -472,6 +472,29 @@ function nameOf(file: number, row: number): string {
   return `${"abcdefgh"[file]}${8 - row}`;
 }
 
+// REQ: captured_pieces
+describe("captured panel wiring", () => {
+  it("shows captures and scores after exd5", () => {
+    const container = makeContainer();
+    const captured = makeContainer();
+    startGame(container, makeDoc(), { capturedElement: captured });
+    assert.equal(captured.squares[2].textContent, "Even");
+    squareByName(container, "e2").click();
+    squareByName(container, "e4").click();
+    squareByName(container, "d7").click();
+    squareByName(container, "d5").click();
+    squareByName(container, "e4").click();
+    squareByName(container, "d5").click();
+    const whiteRow = captured.squares[0];
+    const glyphs = whiteRow.children.filter((child) => child.attrs["data-piece"] !== undefined);
+    assert.deepEqual(
+      glyphs.map((glyph) => glyph.attrs["data-piece"]),
+      ["black-pawn"],
+    );
+    assert.equal(captured.squares[2].textContent, "White +1");
+  });
+});
+
 // REQ: select_piece, move_piece_ui
 describe("startGame", () => {
   it("renders 64 clickable squares and plays e2-e4 through clicks", () => {

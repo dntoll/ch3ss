@@ -1,5 +1,5 @@
-import { applyMove, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
-import { renderBoard, renderStatus, statusText } from "./view.js";
+import { applyMove, capturedSummary, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
+import { renderBoard, renderCaptured, renderStatus, statusText } from "./view.js";
 // REQ: select_piece, move_piece_ui, en_passant, game_end
 export function createGame() {
     return {
@@ -227,7 +227,7 @@ export function watchForUpdates(options) {
         clearInterval(timer);
     };
 }
-// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end
+// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces
 export function startGame(container, doc, options) {
     let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
     const persist = () => {
@@ -253,6 +253,9 @@ export function startGame(container, doc, options) {
                 turn: state.turn,
                 inCheck: state.inCheck,
             }));
+        }
+        if (options?.capturedElement) {
+            renderCaptured(options.capturedElement, doc, capturedSummary(state.board));
         }
     };
     render();

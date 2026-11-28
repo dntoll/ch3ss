@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInitialBoard } from "../src/model.ts";
-import { glyphFor, isLightSquare, renderBoard, renderStatus, statusText } from "../src/view.ts";
+import {
+  glyphFor,
+  isLightSquare,
+  renderBoard,
+  renderCaptured,
+  renderStatus,
+  statusText,
+} from "../src/view.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 
 interface FakeEl extends ElementLike {
@@ -204,6 +211,84 @@ describe("game status display", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     assert.match(css, /\.square\.check\s*\{[^}]*outline/);
     assert.match(css, /#status\s*\{[^}]*\}/);
+  });
+});
+
+// REQ: captured_pieces
+describe("captured pieces panel", () => {
+  function rowsOf(container: FakeEl): Map<string, FakeEl> {
+    return new Map(container.children.map((row) => [row.className, row]));
+  }
+
+  function glyphsOf(row: FakeEl): string[] {
+    return row.children
+      .filter((child) => child.attrs["data-piece"] !== undefined)
+      .map((child) => child.attrs["data-piece"]);
+  }
+
+  function scoreOf(row: FakeEl): string | undefined {
+    return row.children.find((child) => child.className === "score")?.textContent ?? undefined;
+  }
+
+  it("lists each side's captures with scores and the lead", () => {
+    const container = makeFakeElement();
+    renderCaptured(container, fakeDoc, {
+      white: ["rook", "pawn"],
+      black: ["knight"],
+      whiteScore: 6,
+      blackScore: 3,
+      lead: 3,
+    });
+    const rows = rowsOf(container);
+    assert.deepEqual(glyphsOf(rows.get("captured white")!), ["black-rook", "black-pawn"]);
+    assert.equal(scoreOf(rows.get("captured white")!), "6");
+    assert.deepEqual(glyphsOf(rows.get("captured black")!), ["white-knight"]);
+    assert.equal(scoreOf(rows.get("captured black")!), "3");
+    assert.equal(rows.get("lead")!.textContent, "White +3");
+  });
+
+  it("says Even with no captures", () => {
+    const container = makeFakeElement();
+    renderCaptured(container, fakeDoc, {
+      white: [],
+      black: [],
+      whiteScore: 0,
+      blackScore: 0,
+      lead: 0,
+    });
+    const rows = rowsOf(container);
+    assert.deepEqual(glyphsOf(rows.get("captured white")!), []);
+    assert.equal(rows.get("lead")!.textContent, "Even");
+  });
+
+  it("names the leader when black is ahead", () => {
+    const container = makeFakeElement();
+    renderCaptured(container, fakeDoc, {
+      white: [],
+      black: ["queen"],
+      whiteScore: 0,
+      blackScore: 9,
+      lead: -9,
+    });
+    assert.equal(rowsOf(container).get("lead")!.textContent, "Black +9");
+  });
+});
+
+// REQ: turn_display, captured_pieces
+describe("page layout", () => {
+  it("keeps the status line above the board and the captured panel below", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const statusAt = html.indexOf('id="status"');
+    const boardAt = html.indexOf('id="board"');
+    const capturedAt = html.indexOf('id="captured"');
+    assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1);
+    assert.ok(statusAt < boardAt && boardAt < capturedAt);
+  });
+
+  it("styles the captured panel", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /#captured\s*\{[^}]*\}/);
+    assert.match(css, /\.captured[^{]*\{[^}]*\}/);
   });
 });
 

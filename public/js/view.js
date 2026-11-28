@@ -43,6 +43,43 @@ export function statusText(game) {
 export function renderStatus(element, text) {
     element.textContent = text;
 }
+function renderCapturedRow(doc, side, captured, score) {
+    const row = doc.createElement("div");
+    row.className = `captured ${side}`;
+    const label = doc.createElement("span");
+    label.className = "captured-label";
+    label.textContent = `${side === "white" ? "White" : "Black"} captured`;
+    row.appendChild(label);
+    const victimColor = side === "white" ? "black" : "white";
+    for (const type of captured) {
+        const glyph = doc.createElement("span");
+        glyph.className = `piece ${victimColor}`;
+        glyph.textContent = glyphFor({ type, color: victimColor });
+        glyph.setAttribute("data-piece", `${victimColor}-${type}`);
+        glyph.setAttribute("aria-label", `${victimColor} ${type}`);
+        row.appendChild(glyph);
+    }
+    const scoreEl = doc.createElement("span");
+    scoreEl.className = "score";
+    scoreEl.textContent = String(score);
+    row.appendChild(scoreEl);
+    return row;
+}
+// REQ: captured_pieces
+export function renderCaptured(element, doc, summary) {
+    element.innerHTML = "";
+    element.appendChild(renderCapturedRow(doc, "white", summary.white, summary.whiteScore));
+    element.appendChild(renderCapturedRow(doc, "black", summary.black, summary.blackScore));
+    const lead = doc.createElement("div");
+    lead.className = "lead";
+    lead.textContent =
+        summary.lead > 0
+            ? `White +${summary.lead}`
+            : summary.lead < 0
+                ? `Black +${-summary.lead}`
+                : "Even";
+    element.appendChild(lead);
+}
 // REQ: select_piece, move_piece_ui, piece_identification, square_shading, game_end
 export function renderBoard(board, container, doc, options) {
     container.innerHTML = "";
