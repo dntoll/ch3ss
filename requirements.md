@@ -96,6 +96,13 @@ current lead.
 
 Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 
+## new_game
+
+A New game button below the board restarts with the initial position and
+white to move, and clears the saved game so a reload starts fresh too.
+
+Covered by: tests/controller.test.ts, tests/view.test.ts.
+
 ## en_passant
 
 When an enemy pawn double-steps onto the square beside your pawn, your pawn

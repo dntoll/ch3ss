@@ -100,6 +100,15 @@ export function handleSquareClick(state, file, row) {
     }
     return state;
 }
+// REQ: new_game
+export function clearSave(storage) {
+    try {
+        storage.removeItem(SAVE_KEY);
+    }
+    catch {
+        // Storage unavailable: nothing to clear.
+    }
+}
 const SAVE_KEY = "chess-game-v2";
 export function saveGame(state, storage) {
     try {
@@ -227,7 +236,7 @@ export function watchForUpdates(options) {
         clearInterval(timer);
     };
 }
-// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces
+// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game
 export function startGame(container, doc, options) {
     let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
     const persist = () => {
@@ -259,6 +268,16 @@ export function startGame(container, doc, options) {
         }
     };
     render();
+    // REQ: new_game
+    if (options?.newGameElement) {
+        const button = options.newGameElement;
+        button.addEventListener("click", () => {
+            state = createGame();
+            if (options?.storage)
+                clearSave(options.storage);
+            render();
+        });
+    }
     if (options?.getVersion && options?.onNewVersion && options?.pollIntervalMs) {
         return watchForUpdates({
             getVersion: options.getVersion,

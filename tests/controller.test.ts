@@ -219,6 +219,7 @@ function memoryStorage(): {
   store: Record<string, string>;
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 } {
   const store: Record<string, string> = {};
   return {
@@ -226,6 +227,9 @@ function memoryStorage(): {
     getItem: (key: string) => (key in store ? store[key] : null),
     setItem: (key: string, value: string) => {
       store[key] = value;
+    },
+    removeItem: (key: string) => {
+      delete store[key];
     },
   };
 }
@@ -401,17 +405,6 @@ describe("ending the game", () => {
     return game;
   }
 
-  function makeStatusElement(): ElementLike {
-    return {
-      className: "",
-      textContent: null,
-      innerHTML: "",
-      appendChild() {},
-      setAttribute() {},
-      addEventListener() {},
-    };
-  }
-
   it("castles kingside through clicks and clears the rights", () => {
     const game = play([
       [6, 7, 5, 5], // Ng1-f3
@@ -492,6 +485,41 @@ describe("captured panel wiring", () => {
       ["black-pawn"],
     );
     assert.equal(captured.squares[2].textContent, "White +1");
+  });
+});
+
+function makeStatusElement(): ElementLike {
+  return {
+    className: "",
+    textContent: null,
+    innerHTML: "",
+    appendChild() {},
+    setAttribute() {},
+    addEventListener() {},
+  };
+}
+
+// REQ: new_game
+describe("starting a new game", () => {
+  function makeButton(): FakeSquare {
+    return makeSquare();
+  }
+
+  it("resets the board, turn, status, and saved game", () => {
+    const storage = memoryStorage();
+    const container = makeContainer();
+    const status = makeStatusElement();
+    const newGameButton = makeButton();
+    startGame(container, makeDoc(), { storage, statusElement: status, newGameElement: newGameButton });
+    squareByName(container, "e2").click();
+    squareByName(container, "e4").click();
+    assert.notEqual(loadGame(storage), null);
+    newGameButton.click();
+    const bySquare = new Map(container.squares.map((sq) => [sq.attrs["data-square"], sq]));
+    assert.equal(bySquare.get("e2")!.children[0].attrs["data-piece"], "white-pawn");
+    assert.equal(bySquare.get("e4")!.children.length, 0);
+    assert.equal(status.textContent, "White to move.");
+    assert.equal(loadGame(storage), null);
   });
 });
 

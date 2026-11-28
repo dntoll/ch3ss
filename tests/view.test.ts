@@ -274,21 +274,27 @@ describe("captured pieces panel", () => {
   });
 });
 
-// REQ: turn_display, captured_pieces
+// REQ: turn_display, captured_pieces, new_game
 describe("page layout", () => {
-  it("keeps the status line above the board and the captured panel below", () => {
+  it("keeps the status line above the board, captures below, and new game last", () => {
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
     const statusAt = html.indexOf('id="status"');
     const boardAt = html.indexOf('id="board"');
     const capturedAt = html.indexOf('id="captured"');
-    assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1);
-    assert.ok(statusAt < boardAt && boardAt < capturedAt);
+    const newGameAt = html.indexOf('id="new-game"');
+    assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1 && newGameAt !== -1);
+    assert.ok(statusAt < boardAt && boardAt < capturedAt && capturedAt < newGameAt);
   });
 
   it("styles the captured panel", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     assert.match(css, /#captured\s*\{[^}]*\}/);
     assert.match(css, /\.captured[^{]*\{[^}]*\}/);
+  });
+
+  it("styles the new game button", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /#new-game\s*\{[^}]*cursor\s*:\s*pointer/);
   });
 });
 

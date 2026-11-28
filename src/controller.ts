@@ -148,6 +148,16 @@ export function handleSquareClick(state: GameState, file: number, row: number): 
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+// REQ: new_game
+export function clearSave(storage: StorageLike): void {
+  try {
+    storage.removeItem(SAVE_KEY);
+  } catch {
+    // Storage unavailable: nothing to clear.
+  }
 }
 
 const SAVE_KEY = "chess-game-v2";
@@ -292,12 +302,13 @@ export interface StartGameOptions {
   readonly storage?: StorageLike | null;
   readonly statusElement?: ElementLike | null;
   readonly capturedElement?: ElementLike | null;
+  readonly newGameElement?: ElementLike | null;
   readonly pollIntervalMs?: number;
   readonly getVersion?: () => Promise<string>;
   readonly onNewVersion?: () => void;
 }
 
-// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces
+// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
   let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
   const persist = (): void => {
@@ -331,6 +342,15 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     }
   };
   render();
+  // REQ: new_game
+  if (options?.newGameElement) {
+    const button = options.newGameElement;
+    button.addEventListener("click", () => {
+      state = createGame();
+      if (options?.storage) clearSave(options.storage);
+      render();
+    });
+  }
   if (options?.getVersion && options?.onNewVersion && options?.pollIntervalMs) {
     return watchForUpdates({
       getVersion: options.getVersion,

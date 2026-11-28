@@ -85,6 +85,15 @@ body {
   font-weight: bold;
 }
 
+/* REQ: new_game */
+#new-game {
+  margin-top: 12px;
+  padding: 8px 20px;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  cursor: pointer;
+}
+
 /* REQ: piece_size */
 .piece {
   font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
