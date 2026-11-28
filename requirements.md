@@ -1,0 +1,102 @@
+# Requirements
+
+Each requirement has a snake_case name. Code and tests cite it with a
+`REQ: <name>` comment, so every requirement traces to its implementation
+and its tests. Each entry ends with where it is covered; when unit testing
+is not possible, the entry records the verification used instead.
+
+## document_requirements
+
+Requirements are documented here, each with a human-readable name that code
+and tests cite.
+
+Covered by: tests/requirements.test.js, which loads this file and asserts
+every documented name resolves to a `REQ:` cite in code or tests (and that
+no cite names an undocumented requirement).
+
+## board_dimensions
+
+The board is 8x8: 8 ranks, 8 files, 64 squares.
+
+Covered by: tests/model.test.ts, tests/view.test.ts.
+
+## starting_position
+
+The page renders the standard chess starting position: 32 pieces, black on
+ranks 7-8, white on ranks 1-2, everything else empty.
+
+Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
+
+## square_shading
+
+Squares alternate light and dark, with a8 light (a1 dark, h1 light).
+
+Covered by: tests/view.test.ts.
+
+## piece_identification
+
+Every rendered piece shows the correct glyph and carries its color and type
+as data and as an accessible label.
+
+Covered by: tests/view.test.ts.
+
+## piece_size
+
+Pieces render 25% larger than the base size: `.piece` uses
+`font-size: clamp(30px, 7.5vmin, 55px)`.
+
+Covered by: tests/view.test.ts, which asserts styles.css gives `.piece`
+the enlarged `font-size`.
+
+## square_tiles
+
+Each tile on the board is a square: every `.square` keeps a 1 / 1
+aspect ratio so tile width always equals tile height.
+
+Covered by: tests/view.test.ts, which asserts styles.css gives `.square`
+an `aspect-ratio: 1 / 1`.
+
+## piece_moves
+
+The model knows how each piece moves: pawns step forward, double-step from
+their starting rank when both squares are free, and capture one square
+diagonally; knights jump; bishops, rooks, and queens slide until blocked;
+kings step one square. Moves stay on the board, never pass through pieces,
+never capture their own color, and capture the enemy by landing on it. A
+pawn reaching the far rank promotes to a queen. Castling, check, checkmate,
+and stalemate are out of scope.
+
+Covered by: tests/model.test.ts.
+
+## en_passant
+
+When an enemy pawn double-steps onto the square beside your pawn, your pawn
+may capture it as if it had moved one square: the capture lands on the
+passed-over square and removes the double-stepped pawn. The capture is only
+available on the very next move.
+
+Covered by: tests/model.test.ts, tests/controller.test.ts.
+
+## select_piece
+
+Clicking one of your own pieces selects it and highlights its legal
+destination squares. Clicking another of your pieces moves the selection;
+clicking an empty non-target square clears it.
+
+Covered by: tests/controller.test.ts, tests/view.test.ts.
+
+## move_piece_ui
+
+Clicking a highlighted legal square moves the selected piece there
+(capturing or promoting when applicable), clears the selection, and passes
+the turn. White moves first and turns alternate; only the side to move can
+be selected.
+
+Covered by: tests/controller.test.ts, tests/view.test.ts.
+
+## static_server_only
+
+The server only serves static files (the page, styles, compiled client
+scripts). It holds no game logic and serves nothing else.
+
+Covered by: tests/server.test.js.

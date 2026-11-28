@@ -1,0 +1,176 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInitialBoard } from "../src/model.ts";
+import { glyphFor, isLightSquare, renderBoard } from "../src/view.ts";
+import type { DocumentLike, ElementLike } from "../src/view.ts";
+
+interface FakeEl extends ElementLike {
+  children: FakeEl[];
+  attrs: Record<string, string>;
+  listeners: Record<string, (() => void)[]>;
+  click(): void;
+}
+
+function makeFakeElement(): FakeEl {
+  const el: FakeEl = {
+    className: "",
+    textContent: null,
+    innerHTML: "",
+    children: [],
+    attrs: {},
+    listeners: {},
+    appendChild(child: ElementLike) {
+      el.children.push(child as FakeEl);
+    },
+    setAttribute(name: string, value: string) {
+      el.attrs[name] = value;
+    },
+    addEventListener(type: string, listener: () => void) {
+      (el.listeners[type] ??= []).push(listener);
+    },
+    click() {
+      for (const listener of el.listeners["click"] ?? []) listener();
+    },
+  };
+  return el;
+}
+
+const fakeDoc: DocumentLike = {
+  createElement(_tag: string) {
+    return makeFakeElement();
+  },
+};
+
+// REQ: square_shading
+describe("square shading", () => {
+  it("makes a8 light, a1 dark, h1 light", () => {
+    assert.equal(isLightSquare(0, 0), true); // a8
+    assert.equal(isLightSquare(0, 7), false); // a1
+    assert.equal(isLightSquare(7, 7), true); // h1
+  });
+});
+
+// REQ: piece_identification
+describe("piece glyphs", () => {
+  it("maps each piece to its unicode glyph", () => {
+    assert.equal(glyphFor({ type: "rook", color: "black" }), "♜");
+    assert.equal(glyphFor({ type: "knight", color: "black" }), "♞");
+    assert.equal(glyphFor({ type: "queen", color: "white" }), "♕");
+    assert.equal(glyphFor({ type: "king", color: "white" }), "♔");
+    assert.equal(glyphFor({ type: "pawn", color: "black" }), "♟");
+    assert.equal(glyphFor({ type: "pawn", color: "white" }), "♙");
+  });
+});
+
+// REQ: starting_position
+describe("renderBoard", () => {
+  it("renders 64 squares with 32 pieces", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    assert.equal(container.children.length, 64);
+    const withPiece = container.children.filter((sq) => sq.children.length === 1);
+    assert.equal(withPiece.length, 32);
+  });
+
+  it("labels corner squares with the right pieces", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    const [a8, h8, a1, h1] = [
+      container.children[0],
+      container.children[7],
+      container.children[56],
+      container.children[63],
+    ];
+    assert.equal(a8.attrs["data-square"], "a8");
+    assert.match(a8.className, /light/);
+    assert.equal(a8.children[0].attrs["data-piece"], "black-rook");
+    assert.equal(h8.children[0].attrs["data-piece"], "black-rook");
+    assert.match(a1.className, /dark/);
+    assert.equal(a1.children[0].attrs["data-piece"], "white-rook");
+    assert.equal(h1.children[0].attrs["data-piece"], "white-rook");
+  });
+
+  it("puts the kings and queens on their starting squares", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    const bySquare = new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
+    assert.equal(bySquare.get("d8")?.children[0].attrs["data-piece"], "black-queen");
+    assert.equal(bySquare.get("e8")?.children[0].attrs["data-piece"], "black-king");
+    assert.equal(bySquare.get("d1")?.children[0].attrs["data-piece"], "white-queen");
+    assert.equal(bySquare.get("e1")?.children[0].attrs["data-piece"], "white-king");
+  });
+});
+
+// REQ: select_piece, move_piece_ui
+describe("selection and legal-move highlights", () => {
+  function boardBySquare(
+    container: FakeEl,
+    options?: { selected?: { file: number; row: number }; legalTargets?: { file: number; row: number }[] },
+  ): Map<string, FakeEl> {
+    renderBoard(createInitialBoard(), container, fakeDoc, options);
+    return new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
+  }
+
+  it("marks the selected square and its legal targets", () => {
+    const bySquare = boardBySquare(makeFakeElement(), {
+      selected: { file: 4, row: 6 }, // e2
+      legalTargets: [
+        { file: 4, row: 5 }, // e3
+        { file: 4, row: 4 }, // e4
+      ],
+    });
+    assert.match(bySquare.get("e2")!.className, /selected/);
+    assert.match(bySquare.get("e3")!.className, /legal-move/);
+    assert.match(bySquare.get("e4")!.className, /legal-move/);
+    assert.doesNotMatch(bySquare.get("e5")!.className, /legal-move/);
+    assert.doesNotMatch(bySquare.get("d2")!.className, /selected/);
+  });
+
+  it("forwards square clicks to onSquareClick with file and row", () => {
+    const container = makeFakeElement();
+    const clicks: [number, number][] = [];
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      onSquareClick(file, row) {
+        clicks.push([file, row]);
+      },
+    });
+    const bySquare = new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
+    bySquare.get("e2")!.click();
+    bySquare.get("a8")!.click();
+    assert.deepEqual(clicks, [
+      [4, 6],
+      [0, 0],
+    ]);
+  });
+});
+
+// REQ: select_piece, move_piece_ui
+describe("move highlight styles", () => {
+  it("styles .selected and .legal-move squares in styles.css", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /\.square\.selected\s*\{[^}]*outline/);
+    assert.match(css, /\.square\.legal-move[^{]*\{[^}]*background/);
+  });
+});
+
+// REQ: piece_size
+describe("piece size", () => {
+  it("renders pieces 25% larger than the base size", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const match = css.match(/\.piece\s*\{([^}]*)\}/);
+    assert.ok(match, "styles.css defines a .piece rule");
+    assert.match(match[1], /font-size\s*:\s*clamp\(\s*30px\s*,\s*7\.5vmin\s*,\s*55px\s*\)/);
+  });
+});
+
+// REQ: square_tiles
+describe("square tiles", () => {
+  it("styles .square with aspect-ratio 1 / 1", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const match = css.match(/\.square\s*\{([^}]*)\}/);
+    assert.ok(match, "styles.css defines a .square rule");
+    assert.match(match[1], /aspect-ratio\s*:\s*1\s*\/\s*1/);
+  });
+});

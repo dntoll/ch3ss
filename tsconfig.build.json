@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "public/js",
+    "rootDir": "src"
+  },
+  "include": ["src"]
+}
