@@ -87,10 +87,37 @@ body {
 
 /* REQ: new_game */
 #new-game {
-  margin-top: 12px;
   padding: 8px 20px;
   font-family: system-ui, sans-serif;
   font-size: 15px;
+  cursor: pointer;
+}
+
+/* REQ: flip_board */
+#controls {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+}
+
+/* REQ: flip_board */
+#flip-board {
+  padding: 8px 20px;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+/* REQ: flip_board */
+#controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   cursor: pointer;
 }
 

@@ -21,9 +21,11 @@ export interface GameState {
   readonly status: GameOutcome;
   readonly winner: Color | null;
   readonly inCheck: boolean;
+  readonly orientation: Color;
+  readonly autoFlip: boolean;
 }
 
-// REQ: select_piece, move_piece_ui, en_passant, game_end
+// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board
 export function createGame(): GameState {
   return {
     board: createInitialBoard(),
@@ -35,6 +37,8 @@ export function createGame(): GameState {
     status: "playing",
     winner: null,
     inCheck: false,
+    orientation: "white",
+    autoFlip: false,
   };
 }
 
@@ -130,6 +134,8 @@ export function handleSquareClick(state: GameState, file: number, row: number): 
         status: outcome.outcome,
         winner: outcome.outcome === "checkmate" ? state.turn : null,
         inCheck: outcome.inCheck,
+        orientation: state.autoFlip ? turn : state.orientation,
+        autoFlip: state.autoFlip,
       };
     }
     if (piece !== null && piece.color === state.turn) {
@@ -171,6 +177,8 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         turn: state.turn,
         enPassantTarget: state.enPassantTarget,
         castlingRights: state.castlingRights,
+        orientation: state.orientation,
+        autoFlip: state.autoFlip,
       }),
     );
   } catch {
@@ -228,7 +236,7 @@ function isValidSave(
   return true;
 }
 
-// REQ: session_persistence, game_end
+// REQ: session_persistence, game_end, flip_board
 export function loadGame(storage: StorageLike): GameState | null {
   let raw: string | null;
   try {
@@ -240,6 +248,10 @@ export function loadGame(storage: StorageLike): GameState | null {
   try {
     const data: unknown = JSON.parse(raw);
     if (!isValidSave(data)) return null;
+    const save = data as Record<string, unknown>;
+    // Orientation and auto-flip postdate older saves: default them.
+    const orientation = save.orientation === "black" ? "black" : "white";
+    const autoFlip = save.autoFlip === true;
     const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
     return {
       board: data.board,
@@ -251,6 +263,8 @@ export function loadGame(storage: StorageLike): GameState | null {
       status: outcome.outcome,
       winner: outcome.outcome === "checkmate" ? (data.turn === "white" ? "black" : "white") : null,
       inCheck: outcome.inCheck,
+      orientation,
+      autoFlip,
     };
   } catch {
     return null;
@@ -310,12 +324,14 @@ export interface StartGameOptions {
   readonly statusElement?: ElementLike | null;
   readonly capturedElement?: ElementLike | null;
   readonly newGameElement?: ElementLike | null;
+  readonly flipElement?: ElementLike | null;
+  readonly autoFlipElement?: ElementLike | null;
   readonly pollIntervalMs?: number;
   readonly getVersion?: () => Promise<string>;
   readonly onNewVersion?: () => void;
 }
 
-// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game
+// REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
   let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
   const persist = (): void => {
@@ -327,6 +343,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       selected: state.selected,
       legalTargets: state.legalTargets,
       check: checkedKing,
+      orientation: state.orientation,
       onSquareClick(file, row) {
         state = handleSquareClick(state, file, row);
         persist();
@@ -347,7 +364,35 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.capturedElement) {
       renderCaptured(options.capturedElement, doc, capturedSummary(state.board));
     }
+    if (options?.autoFlipElement) {
+      options.autoFlipElement.checked = state.autoFlip;
+    }
   };
+  // REQ: flip_board
+  if (options?.flipElement) {
+    const button = options.flipElement;
+    button.addEventListener("click", () => {
+      state = {
+        ...state,
+        orientation: state.orientation === "white" ? "black" : "white",
+      };
+      persist();
+      render();
+    });
+  }
+  if (options?.autoFlipElement) {
+    const checkbox = options.autoFlipElement;
+    checkbox.addEventListener("change", () => {
+      const autoFlip = checkbox.checked === true;
+      state = {
+        ...state,
+        autoFlip,
+        orientation: autoFlip ? state.turn : state.orientation,
+      };
+      persist();
+      render();
+    });
+  }
   render();
   // REQ: new_game
   if (options?.newGameElement) {

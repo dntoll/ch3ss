@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createInitialBoard } from "../src/model.ts";
 import {
   checkForUpdate,
   createGame,
@@ -13,6 +14,21 @@ import {
 } from "../src/controller.ts";
 import type { GameState } from "../src/controller.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
+
+interface FakeCheckbox extends FakeSquare {
+  checked: boolean;
+  setChecked(value: boolean): void;
+}
+
+function makeCheckbox(): FakeCheckbox {
+  const el = makeSquare() as FakeCheckbox;
+  el.checked = false;
+  el.setChecked = (value: boolean) => {
+    el.checked = value;
+    for (const listener of el.listeners["change"] ?? []) listener();
+  };
+  return el;
+}
 
 interface FakeSquare extends ElementLike {
   children: FakeSquare[];
@@ -540,6 +556,86 @@ describe("starting a new game", () => {
     assert.equal(bySquare.get("e4")!.children.length, 0);
     assert.equal(status.textContent, "White to move.");
     assert.equal(loadGame(storage), null);
+  });
+});
+
+// REQ: flip_board
+describe("turning the board", () => {
+  function firstSquare(container: FakeContainer): string | undefined {
+    return container.squares[0]?.attrs["data-square"];
+  }
+
+  it("starts from white's point of view without auto turn", () => {
+    assert.equal(createGame().orientation, "white");
+    assert.equal(createGame().autoFlip, false);
+  });
+
+  it("turns the board around when the button is clicked", () => {
+    const container = makeContainer();
+    const button = makeSquare();
+    startGame(container, makeDoc(), { flipElement: button });
+    assert.equal(firstSquare(container), "a8");
+    button.click();
+    assert.equal(firstSquare(container), "h1");
+    assert.equal(container.squares[63]?.attrs["data-square"], "a8");
+    button.click();
+    assert.equal(firstSquare(container), "a8");
+  });
+
+  it("follows the turn when auto turn is on", () => {
+    const container = makeContainer();
+    const checkbox = makeCheckbox();
+    startGame(container, makeDoc(), { autoFlipElement: checkbox });
+    checkbox.setChecked(true);
+    squareByName(container, "e2").click();
+    squareByName(container, "e4").click();
+    assert.equal(firstSquare(container), "h1");
+    squareByName(container, "e7").click();
+    squareByName(container, "e5").click();
+    assert.equal(firstSquare(container), "a8");
+  });
+
+  it("leaves a manual view alone when auto turn is off", () => {
+    const container = makeContainer();
+    const button = makeSquare();
+    startGame(container, makeDoc(), { flipElement: button });
+    button.click();
+    squareByName(container, "e2").click();
+    squareByName(container, "e4").click();
+    assert.equal(firstSquare(container), "h1");
+  });
+
+  it("restores orientation and auto turn from the save", () => {
+    const storage = memoryStorage();
+    const container = makeContainer();
+    const checkbox = makeCheckbox();
+    startGame(container, makeDoc(), { storage, autoFlipElement: checkbox });
+    checkbox.setChecked(true);
+    squareByName(container, "e2").click();
+    squareByName(container, "e4").click();
+    const fresh = makeContainer();
+    const freshBox = makeCheckbox();
+    startGame(fresh, makeDoc(), { storage, autoFlipElement: freshBox });
+    assert.equal(firstSquare(fresh), "h1");
+    assert.equal(freshBox.checked, true);
+  });
+
+  it("loads saves from before orientation was stored", () => {
+    const storage = memoryStorage();
+    storage.store["chess-game-v2"] = JSON.stringify({
+      board: createInitialBoard(),
+      turn: "white",
+      enPassantTarget: null,
+      castlingRights: {
+        whiteKingside: true,
+        whiteQueenside: true,
+        blackKingside: true,
+        blackQueenside: true,
+      },
+    });
+    const restored = loadGame(storage);
+    assert.equal(restored?.orientation, "white");
+    assert.equal(restored?.autoFlip, false);
   });
 });
 

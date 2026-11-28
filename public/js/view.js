@@ -83,8 +83,11 @@ export function renderCaptured(element, doc, summary) {
 // REQ: select_piece, move_piece_ui, piece_identification, square_shading, game_end
 export function renderBoard(board, container, doc, options) {
     container.innerHTML = "";
-    for (let row = 0; row < BOARD_SIZE; row++) {
-        for (let file = 0; file < BOARD_SIZE; file++) {
+    const flipped = options?.orientation === "black";
+    const rows = Array.from({ length: BOARD_SIZE }, (_, row) => (flipped ? BOARD_SIZE - 1 - row : row));
+    const files = Array.from({ length: BOARD_SIZE }, (_, file) => flipped ? BOARD_SIZE - 1 - file : file);
+    for (const row of rows) {
+        for (const file of files) {
             const square = doc.createElement("div");
             const classes = [`square ${isLightSquare(file, row) ? "light" : "dark"}`];
             if (isSelected(options?.selected, file, row))

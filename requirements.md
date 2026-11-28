@@ -103,6 +103,14 @@ white to move, and clears the saved game so a reload starts fresh too.
 
 Covered by: tests/controller.test.ts, tests/view.test.ts.
 
+## flip_board
+
+A Turn board button flips the board between White's and Black's point of
+view. An Auto turn checkbox next to it re-orients to the side to move after
+every move. The orientation choice is saved and restored with the game.
+
+Covered by: tests/controller.test.ts, tests/view.test.ts.
+
 ## en_passant
 
 When an enemy pawn double-steps onto the square beside your pawn, your pawn

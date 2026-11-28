@@ -13,6 +13,7 @@ export interface ElementLike {
   className: string;
   textContent: string | null;
   innerHTML: string;
+  checked?: boolean;
   appendChild(child: unknown): void;
   setAttribute(name: string, value: string): void;
   addEventListener(type: string, listener: () => void): void;
@@ -26,6 +27,7 @@ export interface RenderOptions {
   readonly selected?: Position | null;
   readonly legalTargets?: readonly Position[];
   readonly check?: Position | null;
+  readonly orientation?: Color;
   readonly onSquareClick?: (file: number, row: number) => void;
 }
 
@@ -149,8 +151,13 @@ export function renderBoard(
   options?: RenderOptions,
 ): void {
   container.innerHTML = "";
-  for (let row = 0; row < BOARD_SIZE; row++) {
-    for (let file = 0; file < BOARD_SIZE; file++) {
+  const flipped = options?.orientation === "black";
+  const rows = Array.from({ length: BOARD_SIZE }, (_, row) => (flipped ? BOARD_SIZE - 1 - row : row));
+  const files = Array.from({ length: BOARD_SIZE }, (_, file) =>
+    flipped ? BOARD_SIZE - 1 - file : file,
+  );
+  for (const row of rows) {
+    for (const file of files) {
       const square = doc.createElement("div");
       const classes = [`square ${isLightSquare(file, row) ? "light" : "dark"}`];
       if (isSelected(options?.selected, file, row)) classes.push("selected");

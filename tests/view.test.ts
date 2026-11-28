@@ -274,16 +274,65 @@ describe("captured pieces panel", () => {
   });
 });
 
-// REQ: turn_display, captured_pieces, new_game
+// REQ: flip_board
+describe("board orientation", () => {
+  function squareNames(container: FakeEl): (string | undefined)[] {
+    return container.children.map((sq) => sq.attrs["data-square"]);
+  }
+
+  it("renders white at the bottom by default", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    const names = squareNames(container);
+    assert.equal(names[0], "a8");
+    assert.equal(names[63], "h1");
+  });
+
+  it("renders black at the bottom when flipped", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, { orientation: "black" });
+    const names = squareNames(container);
+    assert.equal(names[0], "h1");
+    assert.equal(names[63], "a8");
+    assert.equal(names[7], "a1");
+  });
+
+  it("keeps the corner pieces on their squares when flipped", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, { orientation: "black" });
+    const bySquare = new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
+    assert.equal(bySquare.get("a8")!.children[0].attrs["data-piece"], "black-rook");
+    assert.equal(bySquare.get("h1")!.children[0].attrs["data-piece"], "white-rook");
+  });
+
+  it("still reports clicks by file and row when flipped", () => {
+    const container = makeFakeElement();
+    const clicks: [number, number][] = [];
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      orientation: "black",
+      onSquareClick(file, row) {
+        clicks.push([file, row]);
+      },
+    });
+    container.children[0].click(); // h1, first in flipped order
+    assert.deepEqual(clicks, [[7, 7]]);
+  });
+});
+
+// REQ: turn_display, captured_pieces, new_game, flip_board
 describe("page layout", () => {
   it("keeps the status line above the board, captures below, and new game last", () => {
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
     const statusAt = html.indexOf('id="status"');
     const boardAt = html.indexOf('id="board"');
     const capturedAt = html.indexOf('id="captured"');
+    const flipAt = html.indexOf('id="flip-board"');
+    const autoFlipAt = html.indexOf('id="auto-flip"');
     const newGameAt = html.indexOf('id="new-game"');
-    assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1 && newGameAt !== -1);
-    assert.ok(statusAt < boardAt && boardAt < capturedAt && capturedAt < newGameAt);
+    assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1);
+    assert.ok(flipAt !== -1 && autoFlipAt !== -1 && newGameAt !== -1);
+    assert.ok(statusAt < boardAt && boardAt < capturedAt);
+    assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < newGameAt);
   });
 
   it("styles the captured panel", () => {
