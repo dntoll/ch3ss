@@ -1,5 +1,9 @@
 import { ai } from "js-chess-engine";
 import { BOARD_SIZE, FILES, toFen } from "./model.js";
+// REQ: computer_opponent
+export function parseEngineLevel(value) {
+    return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
+}
 function parseEngineMove(move) {
     const from = Object.keys(move)[0];
     const to = move[from];

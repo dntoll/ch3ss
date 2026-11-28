@@ -10,8 +10,8 @@ import {
   legalMoves,
 } from "./model.ts";
 import type { Board, CastlingRights, Color, GameOutcome, Move, Position } from "./model.ts";
-import { engineChooseMove } from "./engine.ts";
-import type { EngineChooser } from "./engine.ts";
+import { engineChooseMove, parseEngineLevel } from "./engine.ts";
+import type { EngineChooser, EngineLevel } from "./engine.ts";
 import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { DocumentLike, ElementLike } from "./view.ts";
 
@@ -32,9 +32,10 @@ export interface GameState {
   readonly hints: boolean;
   readonly mode: GameMode;
   readonly humanColor: Color;
+  readonly aiLevel: EngineLevel;
 }
 
-// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints
+// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent
 export function createGame(): GameState {
   return {
     board: createInitialBoard(),
@@ -51,12 +52,13 @@ export function createGame(): GameState {
     hints: false,
     mode: "two-player",
     humanColor: "white",
+    aiLevel: 3,
   };
 }
 
 // REQ: computer_opponent
-export function newGame(mode: GameMode, humanColor: Color): GameState {
-  return { ...createGame(), mode, humanColor };
+export function newGame(mode: GameMode, humanColor: Color, aiLevel: EngineLevel = 3): GameState {
+  return { ...createGame(), mode, humanColor, aiLevel };
 }
 
 function rookHomeRight(file: number, row: number): keyof CastlingRights | null {
@@ -143,6 +145,7 @@ function advanceAfterMove(
     hints: state.hints,
     mode: state.mode,
     humanColor: state.humanColor,
+    aiLevel: state.aiLevel,
   };
 }
 
@@ -239,6 +242,7 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         hints: state.hints,
         mode: state.mode,
         humanColor: state.humanColor,
+        aiLevel: state.aiLevel,
       }),
     );
   } catch {
@@ -309,12 +313,13 @@ export function loadGame(storage: StorageLike): GameState | null {
     const data: unknown = JSON.parse(raw);
     if (!isValidSave(data)) return null;
     const save = data as Record<string, unknown>;
-    // Orientation, auto-flip, hints, mode, and side postdate older saves: default them.
+    // Orientation, auto-flip, hints, mode, side, and level postdate older saves: default them.
     const orientation = save.orientation === "black" ? "black" : "white";
     const autoFlip = save.autoFlip === true;
     const hints = save.hints === true;
     const mode = save.mode === "vs-computer" ? "vs-computer" : "two-player";
     const humanColor = save.humanColor === "black" ? "black" : "white";
+    const aiLevel = parseEngineLevel(save.aiLevel);
     const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
     return {
       board: data.board,
@@ -331,6 +336,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       hints,
       mode,
       humanColor,
+      aiLevel,
     };
   } catch {
     return null;
@@ -398,6 +404,7 @@ export interface StartGameOptions {
   readonly autoFlipElement?: ElementLike | null;
   readonly hintsElement?: ElementLike | null;
   readonly modeElement?: ElementLike | null;
+  readonly levelElement?: ElementLike | null;
   readonly versionElement?: ElementLike | null;
   readonly computerDelayMs?: number;
   readonly pollIntervalMs?: number;
@@ -418,10 +425,12 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       computerTimer = undefined;
     }
     if (state.mode === "vs-computer" && state.turn !== state.humanColor && state.status === "playing") {
+      const choose: EngineChooser = (board, turn, rights, target) =>
+        engineChooseMove(board, turn, rights, target, state.aiLevel);
       computerTimer = setTimeout(
         () => {
           computerTimer = undefined;
-          state = maybeComputerMove(state);
+          state = maybeComputerMove(state, choose);
           persist();
           render();
         },
@@ -476,6 +485,11 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       options.modeElement.value = state.mode === "two-player" ? "two-player" : state.humanColor;
     }
   };
+  const syncLevelElement = (): void => {
+    if (options?.levelElement) {
+      options.levelElement.value = String(state.aiLevel);
+    }
+  };
   // REQ: control_hints
   if (options?.hintsElement) {
     const checkbox = options.hintsElement;
@@ -512,6 +526,16 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   }
   render();
   syncModeElement();
+  syncLevelElement();
+  // REQ: computer_opponent
+  if (options?.levelElement) {
+    const select = options.levelElement;
+    select.addEventListener("change", () => {
+      state = { ...state, aiLevel: parseEngineLevel(Number(select.value)) };
+      persist();
+      render();
+    });
+  }
   // REQ: new_game, computer_opponent
   if (options?.newGameElement) {
     const button = options.newGameElement;
@@ -519,10 +543,11 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       const selection = options.modeElement?.value;
       const humanColor: Color = selection === "black" ? "black" : "white";
       const mode: GameMode = selection === "two-player" || selection === undefined ? "two-player" : "vs-computer";
-      state = newGame(mode, humanColor);
+      state = newGame(mode, humanColor, parseEngineLevel(Number(options.levelElement?.value)));
       if (options?.storage) clearSave(options.storage);
       render();
       syncModeElement();
+      syncLevelElement();
       scheduleComputerMove();
     });
   }

@@ -19,6 +19,7 @@ startGame(container, document, {
     flipElement: document.getElementById("flip-board"),
     autoFlipElement: document.getElementById("auto-flip"),
     hintsElement: document.getElementById("hints"),
+    levelElement: document.getElementById("ai-level"),
     modeElement: document.getElementById("game-mode"),
     storage: getStorage(),
     versionElement: document.getElementById("client-version"),

@@ -33,6 +33,11 @@ function makeCheckbox(): FakeCheckbox {
   return el;
 }
 
+function setSelectValue(select: ElementLike, value: string): void {
+  select.value = value;
+  for (const listener of (select as FakeSquare).listeners["change"] ?? []) listener();
+}
+
 interface FakeSquare extends ElementLike {
   children: FakeSquare[];
   attrs: Record<string, string>;
@@ -774,9 +779,11 @@ describe("computer opponent", () => {
     const pvp = newGame("two-player", "white");
     assert.equal(pvp.mode, "two-player");
     assert.equal(pvp.humanColor, "white");
-    const asBlack = newGame("vs-computer", "black");
+    assert.equal(pvp.aiLevel, 3);
+    const asBlack = newGame("vs-computer", "black", 5);
     assert.equal(asBlack.mode, "vs-computer");
     assert.equal(asBlack.humanColor, "black");
+    assert.equal(asBlack.aiLevel, 5);
     assert.equal(asBlack.turn, "white");
     assert.equal(asBlack.status, "playing");
   });
@@ -893,6 +900,57 @@ describe("mode selection", () => {
     } finally {
       stop();
     }
+  });
+
+  it("syncs, changes, and persists the difficulty", async () => {
+    const storage = memoryStorage();
+    const select = makeSelect("two-player");
+    const level = makeSelect("3");
+    const button = makeSquare();
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), {
+      storage,
+      modeElement: select,
+      levelElement: level,
+      newGameElement: button,
+      computerDelayMs: 5,
+    });
+    try {
+      assert.equal(level.value, "3");
+      select.value = "white";
+      setSelectValue(level, "1");
+      button.click();
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const restored = loadGame(storage);
+      assert.equal(restored?.aiLevel, 1);
+      assert.equal(restored?.turn, "white");
+    } finally {
+      stop();
+    }
+  });
+
+  it("loads saves with bad difficulty as intermediate", () => {
+    const storage = memoryStorage();
+    storage.store["chess-game-v2"] = JSON.stringify({
+      board: createInitialBoard(),
+      turn: "white",
+      enPassantTarget: null,
+      castlingRights: {
+        whiteKingside: true,
+        whiteQueenside: true,
+        blackKingside: true,
+        blackQueenside: true,
+      },
+      orientation: "white",
+      autoFlip: false,
+      hints: false,
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 9,
+    });
+    assert.equal(loadGame(storage)?.aiLevel, 3);
   });
 
   it("persists mode and side, defaulting older saves", () => {

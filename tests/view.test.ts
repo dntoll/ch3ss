@@ -447,6 +447,7 @@ describe("page layout", () => {
     const autoFlipAt = html.indexOf('id="auto-flip"');
     const hintsAt = html.indexOf('id="hints"');
     const modeAt = html.indexOf('id="game-mode"');
+    const levelAt = html.indexOf('id="ai-level"');
     const newGameRowAt = html.indexOf('id="new-game-row"');
     const newGameAt = html.indexOf('id="new-game"');
     const versionAt = html.indexOf('id="client-version"');
@@ -456,7 +457,7 @@ describe("page layout", () => {
     assert.ok(html.includes("js-chess-engine"));
     assert.ok(statusAt < boardAt && boardAt < capturedAt);
     assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < hintsAt && hintsAt < modeAt);
-    assert.ok(modeAt < newGameRowAt && newGameRowAt < newGameAt && newGameAt < versionAt);
+    assert.ok(modeAt < levelAt && levelAt < newGameRowAt && newGameRowAt < newGameAt && newGameAt < versionAt);
   });
 
   it("styles the captured panel", () => {

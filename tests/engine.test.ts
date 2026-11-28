@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { engineChooseMove } from "../src/engine.ts";
+import { engineChooseMove, parseEngineLevel } from "../src/engine.ts";
 import { allLegalMoves, applyMove, createInitialBoard } from "../src/model.ts";
 import { initialCastlingRights } from "../src/model.ts";
 
@@ -20,6 +20,14 @@ describe("engine move", () => {
           m.toRow === move.toRow,
       ),
     );
+  });
+
+  it("parses difficulty levels, defaulting to intermediate", () => {
+    assert.equal(parseEngineLevel(1), 1);
+    assert.equal(parseEngineLevel(5), 5);
+    assert.equal(parseEngineLevel(9), 3);
+    assert.equal(parseEngineLevel("hard"), 3);
+    assert.equal(parseEngineLevel(undefined), 3);
   });
 
   it("returns null when the side to move has no moves", () => {
