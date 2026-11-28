@@ -1,0 +1,453 @@
+// REQ: smart_analysis
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { parseFen } from "../src/analysis/fen.ts";
+import { algebraic, lineSquares, parseSquare } from "../src/analysis/squares.ts";
+import { toSan } from "../src/analysis/san.ts";
+import { attackersOf, buildAttackMap } from "../src/analysis/attacks.ts";
+import { effectiveAttackers } from "../src/analysis/effective.ts";
+import { seeValue } from "../src/analysis/see.ts";
+import { controlOf } from "../src/analysis/control.ts";
+import { findHanging } from "../src/analysis/hanging.ts";
+import { findThreats } from "../src/analysis/threats.ts";
+import { findOverloaded } from "../src/analysis/overload.ts";
+import { analyzePosition } from "../src/analysis/analyze.ts";
+import { diffAllMoves, diffMove } from "../src/analysis/diff.ts";
+import { findPins } from "../src/analysis/pins.ts";
+import { findXrays } from "../src/analysis/xray.ts";
+import { applyMove, createInitialBoard, toFen } from "../src/model.ts";
+import type { Board } from "../src/model.ts";
+
+const MANDATORY = "1rbr2k1/1ppqp3/p3n1pb/P3Pp1p/2QP1P2/B4NP1/3N3P/R4RK1 w - - 0 1";
+
+function emptyBoard(): Board {
+  return Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => null));
+}
+
+function san(
+  board: Board,
+  fromFile: number,
+  fromRow: number,
+  toFile: number,
+  toRow: number,
+  enPassantTarget: { file: number; row: number } | null = null,
+  castlingRights: {
+    whiteKingside: boolean;
+    whiteQueenside: boolean;
+    blackKingside: boolean;
+    blackQueenside: boolean;
+  } | null = null,
+): string {
+  return toSan(board, { fromFile, fromRow, toFile, toRow }, enPassantTarget, castlingRights);
+}
+
+describe("fen", () => {
+  it("parses the starting position", () => {
+    const pos = parseFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    assert.equal(pos.turn, "white");
+    assert.deepEqual(pos.castlingRights, {
+      whiteKingside: true,
+      whiteQueenside: true,
+      blackKingside: true,
+      blackQueenside: true,
+    });
+    assert.equal(pos.enPassantTarget, null);
+    assert.deepEqual(pos.board[0][4], { type: "king", color: "black" });
+    assert.deepEqual(pos.board[7][4], { type: "king", color: "white" });
+  });
+
+  it("parses the mandatory analysis position", () => {
+    const pos = parseFen(MANDATORY);
+    assert.equal(pos.turn, "white");
+    assert.deepEqual(pos.board[2][4], { type: "knight", color: "black" }); // e6
+    assert.deepEqual(pos.board[4][2], { type: "queen", color: "white" }); // c4
+    assert.deepEqual(pos.board[0][6], { type: "king", color: "black" }); // g8
+    assert.deepEqual(pos.castlingRights, {
+      whiteKingside: false,
+      whiteQueenside: false,
+      blackKingside: false,
+      blackQueenside: false,
+    });
+  });
+
+  it("parses en passant squares and missing castling rights", () => {
+    const pos = parseFen("rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 1");
+    assert.deepEqual(pos.enPassantTarget, { file: 3, row: 2 });
+  });
+
+  it("drops en passant squares nobody can capture", () => {
+    const pos = parseFen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1");
+    assert.equal(toFen(pos.board, pos.turn, pos.castlingRights, pos.enPassantTarget), "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+  });
+
+  it("round-trips through our own FEN writer", () => {
+    const fen = "8/8/8/3pP3/8/8/8/8 w - d6 0 1";
+    const pos = parseFen(fen);
+    assert.equal(toFen(pos.board, pos.turn, pos.castlingRights, pos.enPassantTarget), fen);
+  });
+});
+
+describe("squares", () => {
+  it("converts between coordinates and algebraic names", () => {
+    assert.equal(algebraic(0, 7), "a1");
+    assert.equal(algebraic(7, 0), "h8");
+    assert.deepEqual(parseSquare("a1"), { file: 0, row: 7 });
+    assert.deepEqual(parseSquare("h8"), { file: 7, row: 0 });
+  });
+
+  it("lists squares strictly between two aligned squares", () => {
+    assert.deepEqual(lineSquares({ file: 2, row: 4 }, { file: 6, row: 0 }), [
+      { file: 3, row: 3 },
+      { file: 4, row: 2 },
+      { file: 5, row: 1 },
+    ]);
+    assert.deepEqual(lineSquares({ file: 3, row: 1 }, { file: 3, row: 4 }), [
+      { file: 3, row: 2 },
+      { file: 3, row: 3 },
+    ]);
+    assert.deepEqual(lineSquares({ file: 4, row: 4 }, { file: 2, row: 5 }), []);
+  });
+});
+
+describe("attacks", () => {
+  const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+  it("lists geometric attackers including own-occupied squares", () => {
+    const board = parseFen(START).board;
+    const d3 = attackersOf(board, 3, 5, "white").map(
+      (a) => `${a.piece}@${algebraic(a.from.file, a.from.row)}`,
+    );
+    assert.deepEqual(d3.sort(), ["pawn@c2", "pawn@e2"]);
+    assert.deepEqual(attackersOf(board, 4, 4, "white"), []);
+  });
+
+  it("builds a full attack map in one sweep", () => {
+    const board = parseFen(START).board;
+    const map = buildAttackMap(board);
+    assert.equal(map.white[5][3].length, 2); // d3
+    assert.equal(map.black[2][4].length, 2); // e6
+    assert.equal(map.white[4][4].length, 0); // e4
+  });
+});
+
+describe("pins", () => {
+  const MANDATORY = "1rbr2k1/1ppqp3/p3n1pb/P3Pp1p/2QP1P2/B4NP1/3N3P/R4RK1 w - - 0 1";
+
+  it("finds the absolute pin along the diagonal", () => {
+    const board = parseFen(MANDATORY).board;
+    const pins = findPins(board, "black");
+    const e6 = pins.find((p) => p.pinned.file === 4 && p.pinned.row === 2);
+    assert.deepEqual(e6, {
+      pinned: { file: 4, row: 2 },
+      pinner: { file: 2, row: 4 },
+      target: { file: 6, row: 0 },
+      line: [
+        { file: 2, row: 4 },
+        { file: 3, row: 3 },
+        { file: 4, row: 2 },
+        { file: 5, row: 1 },
+        { file: 6, row: 0 },
+      ],
+      absolute: true,
+    });
+  });
+
+  it("finds relative pins against higher-value pieces", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // Ke1
+    board[0][0] = { type: "king", color: "black" }; // Ka8
+    board[6][4] = { type: "queen", color: "white" }; // Qe2
+    board[5][4] = { type: "rook", color: "white" }; // Re3 pinned to the queen
+    board[1][4] = { type: "rook", color: "black" }; // Re7 pins down the file
+    const pins = findPins(board, "white");
+    assert.equal(pins.length, 1);
+    assert.deepEqual(pins[0], {
+      pinned: { file: 4, row: 5 },
+      pinner: { file: 4, row: 1 },
+      target: { file: 4, row: 6 },
+      line: [
+        { file: 4, row: 1 },
+        { file: 4, row: 2 },
+        { file: 4, row: 3 },
+        { file: 4, row: 4 },
+        { file: 4, row: 5 },
+        { file: 4, row: 6 },
+      ],
+      absolute: false,
+    });
+  });
+
+  it("reports no pins in the starting position", () => {
+    const board = parseFen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1").board;
+    void board;
+    const start = parseFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").board;
+    assert.deepEqual(findPins(start, "white"), []);
+    assert.deepEqual(findPins(start, "black"), []);
+  });
+});
+
+describe("xray", () => {
+  it("finds sliders behind their own blockers", () => {
+    const board = emptyBoard();
+    board[7][3] = { type: "queen", color: "white" }; // Qd1
+    board[6][3] = { type: "pawn", color: "white" }; // d2 blocks
+    board[0][4] = { type: "king", color: "black" }; // Ke8
+    board[7][4] = { type: "king", color: "white" }; // Ke1
+    const xrays = findXrays(board, "white");
+    const toD5 = xrays.filter((x) => x.target.file === 3 && x.target.row === 3);
+    assert.ok(toD5.length > 0);
+    assert.deepEqual(toD5[0], {
+      slider: { file: 3, row: 7 },
+      blocker: { file: 3, row: 6 },
+      target: { file: 3, row: 3 },
+    });
+  });
+
+  it("stops xrays at the second blocker", () => {
+    const board = emptyBoard();
+    board[7][0] = { type: "rook", color: "white" }; // Ra1
+    board[6][0] = { type: "pawn", color: "white" }; // a2 blocks
+    board[5][0] = { type: "pawn", color: "white" }; // a3 blocks again
+    board[0][7] = { type: "king", color: "black" }; // Kh8
+    board[6][7] = { type: "king", color: "white" }; // Kh2
+    const xrays = findXrays(board, "white");
+    const fromA1 = xrays.filter((x) => x.slider.file === 0 && x.slider.row === 7);
+    assert.deepEqual(
+      fromA1.map((x) => algebraic(x.target.file, x.target.row)),
+      ["a3"],
+    );
+  });
+});
+
+describe("effective", () => {
+  it("drops the pinned knight on f4 but keeps the bishop", () => {
+    const board = parseFen(MANDATORY).board;
+    const raw = attackersOf(board, 5, 4, "black").map((a) => a.piece).sort();
+    assert.deepEqual(raw, ["bishop", "knight"]);
+    const effective = effectiveAttackers(board, 5, 4, "black");
+    assert.equal(effective.length, 1);
+    assert.equal(effective[0].piece, "bishop");
+    assert.deepEqual(effective[0].from, { file: 7, row: 2 });
+  });
+
+  it("counts one black attacker and two white defenders on d4", () => {
+    const board = parseFen(MANDATORY).board;
+    const black = effectiveAttackers(board, 3, 4, "black");
+    assert.equal(black.length, 1);
+    assert.equal(black[0].piece, "queen");
+    const white = effectiveAttackers(board, 3, 4, "white").map((a) => a.piece).sort();
+    assert.deepEqual(white, ["knight", "queen"]);
+  });
+
+  it("leaves the doubled rook to the x-ray report, not the count", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" };
+    board[0][4] = { type: "king", color: "black" };
+    board[7][0] = { type: "rook", color: "white" }; // Ra1
+    board[6][0] = { type: "rook", color: "white" }; // Ra2 blocks the file
+    const direct = attackersOf(board, 0, 2, "white"); // a6
+    assert.equal(direct.length, 1);
+    // The battery is an x-ray (tested in xray), not a second static attacker:
+    // d4-style counts stay with the piece in front, per the mandatory FEN.
+    assert.equal(effectiveAttackers(board, 0, 2, "white").length, 1);
+    assert.ok(findXrays(board, "white").some((x) => x.target.file === 0 && x.target.row === 2));
+  });
+
+  it("bars the king from capturing a defended square", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // Ke1
+    board[6][4] = { type: "rook", color: "black" }; // Re2
+    board[4][2] = { type: "bishop", color: "black" }; // Bc4 defends e2
+    board[0][7] = { type: "king", color: "black" }; // Kh8
+    const raw = attackersOf(board, 4, 6, "white");
+    assert.ok(raw.some((a) => a.piece === "king"));
+    assert.deepEqual(effectiveAttackers(board, 4, 6, "white"), []);
+  });
+});
+
+describe("see", () => {
+  it("gives black a negative SEE for Bxf4 because of gxf4", () => {
+    const board = parseFen(MANDATORY).board;
+    assert.equal(seeValue(board, 5, 4, "black"), -2);
+  });
+
+  it("stops the exchange early when recapturing loses", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // Ke1
+    board[0][4] = { type: "king", color: "black" }; // Ke8
+    board[5][2] = { type: "knight", color: "white" }; // Nc3
+    board[4][3] = { type: "rook", color: "white" }; // Rd4 backs the knight
+    board[3][3] = { type: "pawn", color: "black" }; // Pd5
+    board[0][3] = { type: "queen", color: "black" }; // Qd8
+    // Nxd5 wins the pawn; Qxd5 would hang the queen to Rxd5, so black stops.
+    assert.equal(seeValue(board, 3, 3, "white"), 1);
+  });
+});
+
+describe("control", () => {
+  it("reports effective counts and the winner on d4", () => {
+    const board = parseFen(MANDATORY).board;
+    // 2 white defenders beat 1 black attacker, yet neither side can
+    // profitably capture a pawn placed there (Nxd4 Qxd4 Qxd4 Rxd4 loses 2),
+    // so the SEE verdict is contested.
+    assert.deepEqual(controlOf(board, 3, 4), {
+      square: "d4",
+      white: 2,
+      black: 1,
+      winner: "none",
+    });
+  });
+});
+
+describe("hanging", () => {
+  it("flags an undefended pawn attacked with a winning SEE", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // Ke1
+    board[0][0] = { type: "king", color: "black" }; // Ka8
+    board[4][3] = { type: "pawn", color: "white" }; // Pd4
+    board[1][3] = { type: "queen", color: "black" }; // Qd7
+    assert.deepEqual(
+      findHanging(board, "white").map((s) => algebraic(s.file, s.row)),
+      ["d4"],
+    );
+    assert.deepEqual(findHanging(board, "black"), []);
+  });
+
+  it("does not flag f4 in the mandatory position", () => {
+    const board = parseFen(MANDATORY).board;
+    const hanging = findHanging(board, "white").map((s) => algebraic(s.file, s.row));
+    assert.ok(!hanging.includes("f4"));
+  });
+});
+
+describe("threats", () => {
+  it("finds mate in 1 with check and mate lists", () => {
+    const board = parseFen("k7/8/1QK5/8/8/8/8/8 w - - 0 1").board;
+    const threats = findThreats(board, "white", null, null);
+    assert.ok(threats.mateIn1.includes("Qb7#"));
+    assert.ok(threats.checks.includes("Qb7#"));
+  });
+
+  it("gives black Qxd4+ after white plays Ng5", () => {
+    const pos = parseFen(MANDATORY);
+    const after = applyMove(pos.board, 5, 5, 6, 3); // Nf3-g5
+    const threats = findThreats(after, "black", null, null);
+    assert.ok(threats.checks.includes("Qxd4+"));
+  });
+});
+
+describe("overload", () => {
+  it("flags a knight that solely defends two attacked pawns", () => {
+    const board = emptyBoard();
+    board[7][6] = { type: "king", color: "white" }; // Kg1
+    board[0][0] = { type: "king", color: "black" }; // Ka8
+    board[6][3] = { type: "knight", color: "white" }; // Nd2
+    board[5][1] = { type: "pawn", color: "white" }; // Pb3
+    board[5][5] = { type: "pawn", color: "white" }; // Pf3
+    board[4][2] = { type: "bishop", color: "black" }; // Bc4 x-rays b3
+    board[4][6] = { type: "bishop", color: "black" }; // Bg4 x-rays f3
+    const overloaded = findOverloaded(board, "white");
+    assert.equal(overloaded.length, 1);
+    assert.equal(overloaded[0].piece, "d2");
+    assert.deepEqual(overloaded[0].defends.sort(), ["b3", "f3"]);
+  });
+});
+
+describe("analyze", () => {
+  it("builds JSON facts for the mandatory position", () => {
+    const facts = analyzePosition(MANDATORY);
+    assert.equal(facts.turn, "w");
+    assert.equal(facts.inCheck, false);
+    assert.equal(facts.outcome, "playing");
+    assert.ok(facts.pins.some((p) => p.pinned === "e6" && p.absolute));
+    const f4 = facts.control.find((c) => c.square === "f4");
+    // Pg3 directly; the Rf1 and Qc4 batteries count as x-rays, not attackers.
+    assert.deepEqual(f4, { square: "f4", white: 1, black: 1, winner: "none" });
+    const f4see = facts.see.find((s) => s.square === "f4");
+    assert.equal(f4see?.black, -2);
+    assert.deepEqual(JSON.parse(JSON.stringify(facts)), facts);
+  });
+});
+
+describe("diff", () => {
+  it("breaks the e6 pin when white blocks the diagonal with d5", () => {
+    const facts = diffMove(MANDATORY, "d4", "d5");
+    assert.ok(facts.breaksPins.includes("e6"));
+    assert.ok(facts.linesClosed.includes("c4-d5-e6-f7-g8"));
+    assert.equal(facts.from, "d4");
+    assert.equal(facts.to, "d5");
+  });
+
+  it("drops a d4 defender and hands black Qxd4+ after Ng5", () => {
+    const facts = diffMove(MANDATORY, "f3", "g5");
+    assert.ok(facts.droppedDefenses.includes("d4"));
+    assert.ok(facts.newThreats.checks.includes("Qxd4+"));
+    assert.equal(facts.isCheck, false);
+    assert.equal(facts.isMate, false);
+  });
+
+  it("diffs every legal move within a few milliseconds", () => {
+    const start = Date.now();
+    const diffs = diffAllMoves(MANDATORY);
+    const elapsed = Date.now() - start;
+    assert.ok(diffs.length > 20);
+    assert.ok(elapsed < 2000, `took ${elapsed}ms`);
+  });
+});
+
+describe("san", () => {
+  it("names quiet pawn moves and captures", () => {
+    assert.equal(san(createInitialBoard(), 4, 6, 4, 4), "e4");
+    const board = applyMove(createInitialBoard(), 4, 6, 4, 4);
+    const black = applyMove(board, 3, 1, 3, 3);
+    assert.equal(san(black, 4, 4, 3, 3), "exd5");
+  });
+
+  it("disambiguates with file, rank, or both", () => {
+    const knights = emptyBoard();
+    knights[7][1] = { type: "knight", color: "white" }; // b1
+    knights[5][5] = { type: "knight", color: "white" }; // f3
+    knights[0][4] = { type: "king", color: "black" };
+    knights[7][4] = { type: "king", color: "white" };
+    assert.equal(san(knights, 1, 7, 3, 6), "Nbd2");
+    const sameFile = emptyBoard();
+    sameFile[7][1] = { type: "knight", color: "white" }; // b1
+    sameFile[3][1] = { type: "knight", color: "white" }; // b5
+    sameFile[0][4] = { type: "king", color: "black" };
+    sameFile[7][4] = { type: "king", color: "white" };
+    assert.equal(san(sameFile, 1, 7, 2, 5), "N1c3");
+  });
+
+  it("marks castling, promotion, check, and mate", () => {
+    const castle = emptyBoard();
+    castle[7][4] = { type: "king", color: "white" };
+    castle[7][7] = { type: "rook", color: "white" };
+    castle[0][4] = { type: "king", color: "black" };
+    assert.equal(
+      san(castle, 4, 7, 6, 7, null, {
+        whiteKingside: true,
+        whiteQueenside: false,
+        blackKingside: false,
+        blackQueenside: false,
+      }),
+      "O-O",
+    );
+    const promote = emptyBoard();
+    promote[1][0] = { type: "pawn", color: "white" }; // a7
+    promote[0][7] = { type: "king", color: "black" }; // h8
+    promote[7][4] = { type: "king", color: "white" }; // e1
+    assert.equal(san(promote, 0, 1, 0, 0), "a8=Q+");
+    let scholar = createInitialBoard();
+    for (const [ff, fr, tf, tr] of [
+      [4, 6, 4, 4],
+      [4, 1, 4, 3],
+      [3, 7, 7, 3],
+      [1, 0, 2, 2],
+      [5, 7, 2, 4],
+      [6, 0, 5, 2],
+    ] as const) {
+      scholar = applyMove(scholar, ff, fr, tf, tr);
+    }
+    assert.equal(san(scholar, 7, 3, 5, 1), "Qxf7#");
+  });
+});

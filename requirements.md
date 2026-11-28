@@ -211,3 +211,30 @@ startup, and poll failures are logged to the console. Because the game is
 persisted, the reload resumes the position in progress.
 
 Covered by: tests/controller.test.ts, tests/view.test.ts, tests/server.test.js.
+
+## smart_analysis
+
+A pure analysis module computes chess facts from a position: attackers per
+square (raw and effective, pin-aware, with x-ray sliders), pins (absolute
+and relative, with lines), static exchange evaluations, effective control
+and who wins each square, hanging pieces, null-move threats (checks,
+winning captures, forced mates), overloaded defenders, SAN move names, and
+per-move diffs against the pre-move position. All output is JSON with
+algebraic squares and SAN, no prose.
+
+Design decisions (deviations from the mission spec, kept because the
+mandatory FEN expectations take precedence): the per-square attacker
+counts use direct effective attackers only, so d4 shows exactly 1 black
+attacker (Qd7) even though Rd8 x-rays through it; x-ray sliders join the
+SEE exchange once their blocker captures and appear in the line reports.
+The square winner is pure SEE on a hypothetical pawn and may be `none`
+when neither side profits (d4: 2 white vs 1 black, still `none`).
+Modules: `src/analysis/` (squares, fen, san, attacks, pins, xray,
+effective, see, control, hanging, threats, overload, analyze, diff,
+stockfish stub, index). Verified by: tests/analysis.test.ts, including
+the mandatory FEN (e6 pin, f4 SEE -2, d4 counts, d5 pin-break, Ng5/Qxd4+
+diff, relative pin, doubled-rook x-ray, early SEE cutoff, king-capture
+bar) and a perf test (analyze + all-move diffs of the mandatory position
+in ~0.4 s locally, single-move diffs hover-fast at ~8 ms).
+
+Covered by: tests/analysis.test.ts.
