@@ -378,3 +378,13 @@ with its share. Strings are computed by pure helpers and rendered as-is.
 
 Covered by: tests/hints.test.ts (verdicts, plain-word evals, frequency
 words, row rendering) and tests/opponent.test.ts (hint refresh).
+
+## last_move_highlight
+
+The from and to squares of the latest move keep a background tint until
+the next move, a new game, or a reload. The tint is a translucent overlay
+so light and dark squares stay apart, and it never replays the move
+animation.
+
+Covered by: tests/last_move.test.ts (tinted squares, tint-over-color rule,
+follow/clear behavior).

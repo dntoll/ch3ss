@@ -122,6 +122,12 @@ export function renderBoard(board, container, doc, options) {
     const diffGain = new Set(options?.diff?.gain ?? []);
     const diffLost = new Set(options?.diff?.lost ?? []);
     const diffThreats = new Set(options?.diff?.threats ?? []);
+    // REQ: last_move_highlight - tint the latest move's from and to squares.
+    const lastMoveSquares = new Set();
+    for (const move of options?.lastMove ?? []) {
+        lastMoveSquares.add(`${move.fromFile},${move.fromRow}`);
+        lastMoveSquares.add(`${move.toFile},${move.toRow}`);
+    }
     const squareRect = container.getBoundingClientRect?.();
     const squareWidth = squareRect === undefined || squareRect === null ? null : squareRect.width / BOARD_SIZE;
     const squareHeight = squareRect === undefined || squareRect === null ? null : squareRect.height / BOARD_SIZE;
@@ -150,6 +156,8 @@ export function renderBoard(board, container, doc, options) {
                 classes.push("diff-lost");
             if (diffThreats.has(name))
                 classes.push("diff-threat");
+            if (lastMoveSquares.has(`${file},${row}`))
+                classes.push("last-move");
             // REQ: control_hints - green where you attack, red where the
             // opponent attacks, split where both do, with attacker counts.
             const ownControl = options?.control?.own[row]?.[file] ?? 0;

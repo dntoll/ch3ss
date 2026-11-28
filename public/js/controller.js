@@ -52,6 +52,7 @@ export function createGame() {
         hintFen: null,
         hintEval: null,
         animation: null,
+        lastMove: null,
     };
 }
 // REQ: computer_opponent
@@ -150,6 +151,7 @@ function advanceAfterMove(state, fromFile, fromRow, toFile, toRow) {
         hintFen: null,
         hintEval: state.hintEval,
         animation,
+        lastMove: animation,
     };
 }
 // REQ: computer_opponent
@@ -529,6 +531,7 @@ export function loadGame(storage) {
             hintFen: null,
             hintEval: null,
             animation: null,
+            lastMove: null,
         };
     }
     catch {
@@ -726,6 +729,7 @@ export function startGame(container, doc, options) {
             check: checkedKing,
             orientation: state.orientation,
             animation: state.animation,
+            lastMove: state.lastMove,
             control: counts,
             arrows,
             hanging: state.showHanging

@@ -101,6 +101,7 @@ export interface GameState {
   readonly hintFen: string | null;
   readonly hintEval: HintEval | null;
   readonly animation: Move[] | null;
+  readonly lastMove: Move[] | null;
 }
 
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent, smart_hints, hint_layers, engine_opponent, engine_hints
@@ -136,6 +137,7 @@ export function createGame(): GameState {
     hintFen: null,
     hintEval: null,
     animation: null,
+    lastMove: null,
   };
 }
 
@@ -252,6 +254,7 @@ function advanceAfterMove(
     hintFen: null,
     hintEval: state.hintEval,
     animation,
+    lastMove: animation,
   };
 }
 
@@ -695,6 +698,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       hintFen: null,
       hintEval: null,
       animation: null,
+      lastMove: null,
     };
   } catch {
     return null;
@@ -945,6 +949,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       check: checkedKing,
       orientation: state.orientation,
       animation: state.animation,
+      lastMove: state.lastMove,
       control: counts,
       arrows,
       hanging:
