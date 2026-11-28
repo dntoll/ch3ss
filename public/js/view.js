@@ -89,6 +89,13 @@ export function renderBoard(board, container, doc, options) {
     const flipped = options?.orientation === "black";
     const rows = Array.from({ length: BOARD_SIZE }, (_, row) => (flipped ? BOARD_SIZE - 1 - row : row));
     const files = Array.from({ length: BOARD_SIZE }, (_, file) => flipped ? BOARD_SIZE - 1 - file : file);
+    const flights = new Map();
+    for (const flight of options?.animation ?? []) {
+        flights.set(`${flight.toFile},${flight.toRow}`, flight);
+    }
+    const squareRect = container.getBoundingClientRect?.();
+    const squareWidth = squareRect === undefined || squareRect === null ? null : squareRect.width / BOARD_SIZE;
+    const squareHeight = squareRect === undefined || squareRect === null ? null : squareRect.height / BOARD_SIZE;
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
         const row = rows[rowIndex];
         for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
@@ -145,6 +152,14 @@ export function renderBoard(board, container, doc, options) {
                 glyph.setAttribute("data-piece", `${piece.color}-${piece.type}`);
                 glyph.setAttribute("aria-label", labelFor(piece));
                 square.appendChild(glyph);
+                // REQ: move_animation - glide the landed glyph in from its origin
+                // square. Needs a measurable container; otherwise render statically.
+                const flight = flights.get(`${file},${row}`);
+                if (flight !== undefined && squareWidth !== null && squareHeight !== null) {
+                    const dx = (flight.fromFile - file) * squareWidth;
+                    const dy = (flight.fromRow - row) * squareHeight;
+                    glyph.animate?.([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+                }
             }
             if (options?.onSquareClick !== undefined) {
                 const clickedFile = file;

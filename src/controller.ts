@@ -2,6 +2,7 @@ import {
   allLegalMoves,
   applyMove,
   capturedSummary,
+  castlingRookMove,
   controlCounts,
   createInitialBoard,
   findKing,
@@ -33,6 +34,7 @@ export interface GameState {
   readonly mode: GameMode;
   readonly humanColor: Color;
   readonly aiLevel: EngineLevel;
+  readonly animation: Move[] | null;
 }
 
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent
@@ -53,6 +55,7 @@ export function createGame(): GameState {
     mode: "two-player",
     humanColor: "white",
     aiLevel: 3,
+    animation: null,
   };
 }
 
@@ -130,6 +133,14 @@ function advanceAfterMove(
   const turn = state.turn === "white" ? "black" : "white";
   const enPassantTarget = doubleStep ? { file: toFile, row: (fromRow + toRow) / 2 } : null;
   const outcome = gameStatus(board, turn, enPassantTarget, rights);
+  // REQ: move_animation - the primary flight plus the rook's when castling.
+  const animation: Move[] = [{ fromFile, fromRow, toFile, toRow }];
+  if (moved?.type === "king") {
+    const rook = castlingRookMove(fromFile, fromRow, toFile, toRow);
+    if (rook !== null) {
+      animation.push({ fromFile: rook.fromFile, fromRow, toFile: rook.toFile, toRow: fromRow });
+    }
+  }
   return {
     board,
     turn,
@@ -146,6 +157,7 @@ function advanceAfterMove(
     mode: state.mode,
     humanColor: state.humanColor,
     aiLevel: state.aiLevel,
+    animation,
   };
 }
 
@@ -337,6 +349,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       mode,
       humanColor,
       aiLevel,
+      animation: null,
     };
   } catch {
     return null;
@@ -433,6 +446,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           state = maybeComputerMove(state, choose);
           persist();
           render();
+          state = { ...state, animation: null };
         },
         options?.computerDelayMs ?? 400,
       );
@@ -449,6 +463,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       legalTargets: state.legalTargets,
       check: checkedKing,
       orientation: state.orientation,
+      animation: state.animation,
       control:
         counts === null
           ? null
@@ -459,6 +474,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         state = handleSquareClick(state, file, row);
         persist();
         render();
+        state = { ...state, animation: null };
         scheduleComputerMove();
       },
     });

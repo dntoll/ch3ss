@@ -358,6 +358,17 @@ function pseudoMoves(
   }
 }
 
+// REQ: piece_moves
+export function castlingRookMove(
+  fromFile: number,
+  fromRow: number,
+  toFile: number,
+  toRow: number,
+): { fromFile: number; toFile: number } | null {
+  if (toRow !== fromRow || Math.abs(toFile - fromFile) !== 2) return null;
+  return toFile > fromFile ? { fromFile: 7, toFile: 5 } : { fromFile: 0, toFile: 3 };
+}
+
 function applyUnchecked(
   board: Board,
   fromFile: number,
@@ -383,11 +394,12 @@ function applyUnchecked(
     next[fromRow][toFile] = null;
   }
   // REQ: piece_moves - castling carries the rook along.
-  if (piece?.type === "king" && Math.abs(toFile - fromFile) === 2) {
-    const rookFrom = toFile > fromFile ? 7 : 0;
-    const rookTo = toFile > fromFile ? 5 : 3;
-    next[fromRow][rookTo] = next[fromRow][rookFrom];
-    next[fromRow][rookFrom] = null;
+  if (piece?.type === "king") {
+    const rook = castlingRookMove(fromFile, fromRow, toFile, toRow);
+    if (rook !== null) {
+      next[fromRow][rook.toFile] = next[fromRow][rook.fromFile];
+      next[fromRow][rook.fromFile] = null;
+    }
   }
   return next;
 }

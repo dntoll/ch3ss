@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInitialBoard } from "../src/model.ts";
+import { applyMove, createInitialBoard } from "../src/model.ts";
 import {
   glyphFor,
   isLightSquare,
@@ -18,6 +18,7 @@ interface FakeEl extends ElementLike {
   children: FakeEl[];
   attrs: Record<string, string>;
   listeners: Record<string, (() => void)[]>;
+  animations: { keyframes: { transform?: string }[]; options?: { duration?: number; easing?: string } }[];
   click(): void;
 }
 
@@ -29,6 +30,7 @@ function makeFakeElement(): FakeEl {
     children: [],
     attrs: {},
     listeners: {},
+    animations: [],
     appendChild(child: ElementLike) {
       el.children.push(child as FakeEl);
     },
@@ -37,6 +39,12 @@ function makeFakeElement(): FakeEl {
     },
     addEventListener(type: string, listener: () => void) {
       (el.listeners[type] ??= []).push(listener);
+    },
+    animate(keyframes: { transform?: string }[], options?: { duration?: number; easing?: string }) {
+      el.animations.push({ keyframes, options });
+    },
+    getBoundingClientRect() {
+      return { left: 0, top: 0, width: 800, height: 800 };
     },
     click() {
       for (const listener of el.listeners["click"] ?? []) listener();
@@ -530,6 +538,65 @@ describe("board coordinates", () => {
     assert.match(css, /\.coordinate\s*\{[^}]*position\s*:\s*absolute/);
     assert.match(css, /\.square\.light\s+\.coordinate\s*\{[^}]*\}/);
     assert.match(css, /\.square\.dark\s+\.coordinate\s*\{[^}]*\}/);
+  });
+});
+
+// REQ: move_animation
+describe("move animation", () => {
+  function glyphOf(container: FakeEl, square: string): FakeEl {
+    const sq = container.children.find((child) => child.attrs["data-square"] === square)!;
+    return sq.children.find((child) => child.attrs["data-piece"] !== undefined)!;
+  }
+
+  it("slides the moved glyph from its origin square", () => {
+    const container = makeFakeElement();
+    const board = applyMove(createInitialBoard(), 4, 6, 4, 4); // e2-e4 already played
+    renderBoard(board, container, fakeDoc, {
+      animation: [{ fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 }],
+    });
+    const glyph = glyphOf(container, "e4");
+    assert.equal(glyph.animations.length, 1);
+    assert.deepEqual(glyph.animations[0].keyframes, [
+      { transform: "translate(0px, 200px)" },
+      { transform: "none" },
+    ]);
+    assert.equal(glyph.animations[0].options?.duration, 180);
+  });
+
+  it("animates both king and rook when castling", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      animation: [
+        { fromFile: 4, fromRow: 7, toFile: 6, toRow: 7 },
+        { fromFile: 7, fromRow: 7, toFile: 5, toRow: 7 },
+      ],
+    });
+    assert.equal(glyphOf(container, "g1").animations.length, 1);
+    assert.equal(glyphOf(container, "f1").animations.length, 1);
+    assert.deepEqual(glyphOf(container, "g1").animations[0].keyframes, [
+      { transform: "translate(-200px, 0px)" },
+      { transform: "none" },
+    ]);
+  });
+
+  it("renders normally when the container cannot be measured", () => {
+    const bare: ElementLike = {
+      className: "",
+      textContent: null,
+      innerHTML: "",
+      appendChild() {},
+      setAttribute() {},
+      addEventListener() {},
+    };
+    const bareDoc: DocumentLike = {
+      createElement() {
+        return makeFakeElement();
+      },
+    };
+    renderBoard(createInitialBoard(), bare, bareDoc, {
+      animation: [{ fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 }],
+    });
+    assert.equal(bare.innerHTML, "");
   });
 });
 

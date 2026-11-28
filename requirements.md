@@ -168,6 +168,14 @@ dark squares apart.
 
 Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 
+## move_animation
+
+A moved piece glides from its origin to its destination square in about
+180 ms; castling animates both the king and the rook. The animation plays
+once per move.
+
+Covered by: tests/view.test.ts, tests/controller.test.ts.
+
 ## move_piece_ui
 
 Clicking a highlighted legal square moves the selected piece there

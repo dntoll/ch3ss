@@ -42,6 +42,7 @@ interface FakeSquare extends ElementLike {
   children: FakeSquare[];
   attrs: Record<string, string>;
   listeners: Record<string, (() => void)[]>;
+  animations: { keyframes: { transform?: string }[]; options?: { duration?: number; easing?: string } }[];
   click(): void;
 }
 
@@ -53,6 +54,7 @@ function makeSquare(): FakeSquare {
   const listeners: Record<string, (() => void)[]> = {};
   const children: FakeSquare[] = [];
   const attrs: Record<string, string> = {};
+  const animations: FakeSquare["animations"] = [];
   const el: FakeSquare = {
     className: "",
     textContent: null,
@@ -60,6 +62,7 @@ function makeSquare(): FakeSquare {
     children,
     attrs,
     listeners,
+    animations,
     appendChild(child: ElementLike) {
       children.push(child as FakeSquare);
     },
@@ -68,6 +71,9 @@ function makeSquare(): FakeSquare {
     },
     addEventListener(type: string, listener: () => void) {
       (listeners[type] ??= []).push(listener);
+    },
+    animate(keyframes, options) {
+      animations.push({ keyframes, options });
     },
     click() {
       for (const listener of listeners["click"] ?? []) listener();
@@ -95,6 +101,9 @@ function makeContainer(): FakeContainer {
     },
     setAttribute() {},
     addEventListener() {},
+    getBoundingClientRect() {
+      return { left: 0, top: 0, width: 800, height: 800 };
+    },
   };
   return el;
 }
@@ -1007,6 +1016,65 @@ describe("mode selection", () => {
     });
     assert.equal(loadGame(storage)?.mode, "two-player");
     assert.equal(loadGame(storage)?.humanColor, "white");
+  });
+});
+
+// REQ: move_animation
+describe("move animation state", () => {
+  it("starts with no pending animation", () => {
+    assert.equal(createGame().animation, null);
+  });
+
+  it("records the flight on a normal move", () => {
+    let game = newGame("vs-computer", "white");
+    game = handleSquareClick(game, 4, 6);
+    game = handleSquareClick(game, 4, 4); // e2-e4
+    assert.deepEqual(game.animation, [{ fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 }]);
+  });
+
+  it("records both flights when castling", () => {
+    let game = newGame("two-player", "white");
+    for (const [fromFile, fromRow, toFile, toRow] of [
+      [6, 7, 5, 5], // Ng1-f3
+      [4, 1, 4, 3], // e7-e5
+      [4, 6, 4, 5], // e2-e3
+      [1, 0, 2, 2], // Nb8-c6
+      [5, 7, 2, 4], // Bf1-c4
+      [6, 0, 5, 2], // Ng8-f6
+      [4, 7, 6, 7], // O-O
+    ]) {
+      game = handleSquareClick(game, fromFile, fromRow);
+      game = handleSquareClick(game, toFile, toRow);
+    }
+    assert.deepEqual(game.animation, [
+      { fromFile: 4, fromRow: 7, toFile: 6, toRow: 7 },
+      { fromFile: 7, fromRow: 7, toFile: 5, toRow: 7 },
+    ]);
+  });
+});
+
+// REQ: move_animation
+describe("move animation playback", () => {
+  function glyphAnimations(container: FakeContainer, square: string): number {
+    const glyph = squareByName(container, square).children.find(
+      (child) => child.attrs["data-piece"] !== undefined,
+    );
+    return glyph?.animations.length ?? 0;
+  }
+
+  it("animates the move once, not on later renders", () => {
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), {});
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      assert.equal(glyphAnimations(container, "e4"), 1);
+      squareByName(container, "e7").click();
+      assert.equal(glyphAnimations(container, "e4"), 0);
+      assert.equal(glyphAnimations(container, "e7"), 0);
+    } finally {
+      stop();
+    }
   });
 });
 
