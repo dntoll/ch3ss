@@ -1,0 +1,71 @@
+# Third-party licenses
+
+Our own code is MIT-licensed (see `LICENSE`). The chess engines and
+runtimes below keep their own licenses. Nothing below is re-licensed;
+when an engine binary or weight file is bundled with the app, its full
+license text ships next to the file.
+
+## Stockfish — GPL-3.0-only
+
+- What: chess engine used as opponent and analysis safety net (Fas 2).
+- Source: <https://github.com/official-stockfish/Stockfish>
+- License: GNU General Public License v3.0 (`GPL-3.0-only`), confirmed via
+  the repository's GitHub license field. The full `Copying.txt` ships with
+  the WASM binary once it is bundled.
+- Consequence: distributing the app with the Stockfish binary is
+  distribution of GPL software — offer the corresponding source.
+
+## Maia-3 code — AGPL-3.0-only
+
+- What: human-like move-prediction model code (Fas 3). We follow the
+  official implementation, not third-party re-exports.
+- Source: <https://github.com/CSSLab/maia3>
+- License: GNU Affero General Public License v3.0 (`AGPL-3.0-only`),
+  confirmed via the repository's GitHub license field; the model cards
+  (e.g. `UofTCSSLab/Maia3-79M`) name AGPLv3 for the weights as well.
+
+## Maia-3 weights (5M) — AGPL-3.0-only
+
+- What: smallest Maia-3 checkpoint, run in the browser via
+  onnxruntime-web (Fas 3).
+- Sources: <https://github.com/CSSLab/maia3> and
+  <https://huggingface.co/UofTCSSLab/Maia3-5M>
+  (also mirrored as `MaiaChess/maia3`).
+- License: `AGPL-3.0-only` (same license the `maia3` repository and model
+  cards name for code and weights). Re-verify the model card at download
+  time; the weights are open (no non-commercial restriction found).
+- Consequence: AGPL §13 covers network use — serving the app with the
+  model requires offering the corresponding source. Keep the model file
+  unmodified and clearly attributed.
+
+## maia-platform-frontend — GPL-3.0-only (reference only)
+
+- What: official reference for running Maia in the browser.
+  Used as documentation, not bundled.
+- Source: <https://github.com/CSSLab/maia-platform-frontend>
+- License: GNU General Public License v3.0 (`GPL-3.0-only`), confirmed via
+  the repository's GitHub license field.
+
+## onnxruntime-web — MIT
+
+- What: runs the Maia-3 model in the browser (Fas 3).
+- Source: <https://github.com/microsoft/onnxruntime>
+  (npm package `onnxruntime-web`).
+- License: MIT (npm registry license field, Microsoft).
+
+## js-chess-engine — MIT (current opponent)
+
+- What: the in-app computer opponent today (levels 1–5), kept as an
+  alternative alongside Stockfish and Maia.
+- Source: <https://github.com/josefjadrny/js-chess-engine> (npm package
+  `js-chess-engine@2.4.6`).
+- License: MIT (npm registry license field and bundled `LICENSE` file).
+
+## Compatibility verdict (Fas 0)
+
+- No non-commercial restriction found on any weight or code we plan to
+  use — nothing forbids this integration, so work continues.
+- GPL (Stockfish) and AGPL (Maia-3) are copyleft: the combined
+  distribution must offer the corresponding engine sources, and AGPL §13
+  applies when the app is served over the network. Our own MIT code stays
+  MIT; the engine artifacts stay under their licenses.

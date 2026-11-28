@@ -286,3 +286,19 @@ validation/lichess_measure.ts with fixtures under validation/fixtures/.
 Full report: validation/REPORT.md.
 
 Covered by: tests/perft.test.ts, tests/analysis.test.ts.
+
+## engine_licenses
+
+The app discloses every chess engine it uses or plans to use: a bundled
+MIT LICENSE for our own code, a THIRD_PARTY_LICENSES file recording each
+engine's license (Stockfish GPL-3.0, Maia-3 code and weights AGPL-3.0,
+maia-platform-frontend GPL-3.0, onnxruntime-web MIT, js-chess-engine MIT)
+with links to the official sources, the same source links in the README,
+and an in-app About section listing the engines with license and link.
+License texts for bundled engine binaries ship with the binaries in
+Fas 2/3. The AGPL copyleft on Maia-3 (including network use) and the GPL
+copyleft on Stockfish trigger source-offer obligations on distribution;
+neither forbids our use, so integration continues.
+
+Covered by: tests/licenses.test.ts (file-existence/content checks, not
+unit tests of behavior).
