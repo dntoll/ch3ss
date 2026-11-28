@@ -165,8 +165,9 @@ Covered by: tests/controller.test.ts.
 
 The client polls the server version uncached and reloads the page when a
 new client version is available. The polled version is shown in the page
-footer, the endpoint sends uncached responses, and poll failures are logged
-to the console. Because the game is persisted, the reload resumes the
-position in progress.
+footer (a checking placeholder until the first successful poll), the
+endpoint sends uncached responses, the server logs its client version on
+startup, and poll failures are logged to the console. Because the game is
+persisted, the reload resumes the position in progress.
 
 Covered by: tests/controller.test.ts, tests/view.test.ts, tests/server.test.js.

@@ -72,6 +72,7 @@ function createServer() {
 if (require.main === module) {
   createServer().listen(PORT, HOST, () => {
     console.log(`Listening on http://${HOST}:${PORT}`);
+    console.log(`Client version ${computeVersion()}`);
   });
 }
 

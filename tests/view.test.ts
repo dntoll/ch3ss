@@ -349,6 +349,7 @@ describe("page layout", () => {
     const versionAt = html.indexOf('id="client-version"');
     assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1);
     assert.ok(flipAt !== -1 && autoFlipAt !== -1 && newGameAt !== -1 && versionAt !== -1);
+    assert.ok(html.includes("checking for updates"));
     assert.ok(statusAt < boardAt && boardAt < capturedAt);
     assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < newGameAt);
     assert.ok(newGameAt < versionAt);
