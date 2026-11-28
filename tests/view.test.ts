@@ -361,10 +361,23 @@ describe("page layout", () => {
     assert.match(css, /\.captured[^{]*\{[^}]*\}/);
   });
 
-  it("shows captures on a light tray with overlapping groups", () => {
+  it("overlaps grouped captures", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
-    assert.match(css, /\.captured\s*\{[^}]*background/);
+    assert.match(css, /\.captured\s*\{[^}]*\}/);
     assert.match(css, /\.captured\s+\.piece\s*\+\s*\.piece\s*\{[^}]*margin-left\s*:\s*-/);
+  });
+
+  it("gives white and black captures different tray backgrounds", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const white = css.match(/\.captured\.white\s*\{([^}]*)\}/);
+    const black = css.match(/\.captured\.black\s*\{([^}]*)\}/);
+    assert.ok(white, "white captures have their own rule");
+    assert.ok(black, "black captures have their own rule");
+    const background = (block: string): string | undefined =>
+      block.match(/background\s*:\s*([^;]+)/)?.[1].trim();
+    assert.ok(background(white[1]), "white tray sets a background");
+    assert.ok(background(black[1]), "black tray sets a background");
+    assert.notEqual(background(white[1]), background(black[1]));
   });
 
   it("styles the new game button", () => {
