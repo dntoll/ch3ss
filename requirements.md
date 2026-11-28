@@ -270,3 +270,19 @@ bar) and a perf test (analyze + all-move diffs of the mandatory position
 in ~0.4 s locally, single-move diffs hover-fast at ~8 ms).
 
 Covered by: tests/analysis.test.ts.
+
+## validation_oracles
+
+Independent-oracle validation of move generation and the analysis module:
+perft node counts against https://chessprogramming.org/Perft_Results
+(startpos, Kiwipete, positions 3-6; promotion-heavy depths use queen-only
+counts since our generator promotes to queen only), FEN handling
+(capturable-only en passant, corner-rook castling flags), geometric-vs-check
+attack agreement, pin-line invariants, null-move threat sets, overload
+sets, full diff line/threat sets, and SEE king-recapture cases (a king may
+recapture when the first capturer vacated the only defense). The Lichess
+puzzle measurement is a separate quality script, not a pass/fail test:
+validation/lichess_measure.ts with fixtures under validation/fixtures/.
+Full report: validation/REPORT.md.
+
+Covered by: tests/perft.test.ts, tests/analysis.test.ts.

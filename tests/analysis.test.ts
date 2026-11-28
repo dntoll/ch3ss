@@ -15,10 +15,13 @@ import { analyzePosition } from "../src/analysis/analyze.ts";
 import { diffAllMoves, diffMove } from "../src/analysis/diff.ts";
 import { findPins } from "../src/analysis/pins.ts";
 import { findXrays } from "../src/analysis/xray.ts";
-import { applyMove, createInitialBoard, toFen } from "../src/model.ts";
+import { applyMove, createInitialBoard, isInCheck, legalMoves, toFen } from "../src/model.ts";
 import type { Board } from "../src/model.ts";
 
 const MANDATORY = "1rbr2k1/1ppqp3/p3n1pb/P3Pp1p/2QP1P2/B4NP1/3N3P/R4RK1 w - - 0 1";
+// Canonical perft positions: https://chessprogramming.org/Perft_Results
+const POS4 = "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1";
+const POS5 = "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8";
 
 function emptyBoard(): Board {
   return Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => null));
@@ -184,6 +187,39 @@ describe("pins", () => {
     assert.deepEqual(findPins(start, "white"), []);
     assert.deepEqual(findPins(start, "black"), []);
   });
+
+  it("keeps every absolutely pinned piece on its pin line across perft positions", () => {
+    // REQ: validation_oracles - control 3: removal-oracle invariant over
+    // startpos, Kiwipete, positions 3-6 and the mandatory FEN. Relative pins
+    // may legally leave their line, so only absolute pins are constrained.
+    const fens = [
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+      "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+      POS4,
+      POS5,
+      "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 1",
+      MANDATORY,
+    ];
+    for (const fen of fens) {
+      const pos = parseFen(fen);
+      for (const color of ["white", "black"] as const) {
+        for (const pin of findPins(pos.board, color).filter((p) => p.absolute)) {
+          const onLine = new Set(pin.line.map((s) => `${s.file},${s.row}`));
+          const moves = legalMoves(
+            pos.board,
+            pin.pinned.file,
+            pin.pinned.row,
+            pos.enPassantTarget,
+            pos.castlingRights,
+          );
+          for (const m of moves) {
+            assert.ok(onLine.has(`${m.file},${m.row}`), `${fen} ${color} pin ${m.file},${m.row} off line`);
+          }
+        }
+      }
+    }
+  });
 });
 
 describe("xray", () => {
@@ -282,6 +318,20 @@ describe("see", () => {
     // Nxd5 wins the pawn; Qxd5 would hang the queen to Rxd5, so black stops.
     assert.equal(seeValue(board, 3, 3, "white"), 1);
   });
+
+  it("lets the king recapture when the first capturer vacates the only defense", () => {
+    // REQ: validation_oracles - oracle class (a): pos5 Bxf7, Kxf7 is legal
+    // because the c4 bishop stops defending f7 once it moves there (was +1).
+    const board = parseFen(POS5).board;
+    assert.equal(seeValue(board, 5, 1, "white"), -2);
+  });
+
+  it("lets the king recapture the queen on d1", () => {
+    // REQ: validation_oracles - oracle class (a): pos5 black Nxd1, Kxd1 is
+    // legal (was 9).
+    const board = parseFen(POS5).board;
+    assert.equal(seeValue(board, 3, 7, "black"), 6);
+  });
 });
 
 describe("control", () => {
@@ -336,6 +386,91 @@ describe("threats", () => {
   });
 });
 
+describe("oracle contracts", () => {
+  it("excludes the relatively pinned pawn though dxc8 is legal", () => {
+    // REQ: validation_oracles - oracle class (b): relative pins count only
+    // along their line by design, while legalMoves allows them (king safe).
+    const pos = parseFen(POS5);
+    const moves = legalMoves(pos.board, 3, 1, pos.enPassantTarget, pos.castlingRights);
+    assert.ok(moves.some((m) => m.file === 2 && m.row === 0));
+    assert.deepEqual(effectiveAttackers(pos.board, 2, 0, "white"), []);
+  });
+
+  it("lists static attackers in check positions without legality filtering", () => {
+    // REQ: validation_oracles - documented scope: control pools are
+    // turn-agnostic; pos4 white is in check from Bb6, yet Bb4 still counts.
+    const pos = parseFen(POS4);
+    assert.equal(isInCheck(pos.board, "white"), true);
+    const a5 = effectiveAttackers(pos.board, 0, 3, "white");
+    assert.ok(a5.some((a) => a.from.file === 1 && a.from.row === 4));
+    const bb4 = legalMoves(pos.board, 1, 4, pos.enPassantTarget, pos.castlingRights);
+    assert.deepEqual(
+      bb4.map((m) => `${m.file},${m.row}`),
+      ["2,3"],
+    );
+  });
+
+  it("reports the Qd7-Ne6 battery while its removal exposes check", () => {
+    // REQ: validation_oracles - the x-ray is real even though the battery
+    // cannot recapture while the pin holds the line shut.
+    const pos = parseFen(MANDATORY);
+    assert.ok(
+      findXrays(pos.board, "black").some(
+        (x) =>
+          x.slider.file === 3 &&
+          x.slider.row === 1 &&
+          x.blocker.file === 4 &&
+          x.blocker.row === 2 &&
+          x.target.file === 5 &&
+          x.target.row === 3,
+      ),
+    );
+    const removed = pos.board.map((rank) => rank.slice());
+    removed[2][4] = null;
+    assert.equal(isInCheck(removed, "black"), true);
+  });
+
+  it("matches the null-move oracle threat sets on the mandatory position", () => {
+    // REQ: validation_oracles - control 8: brute-force oracle over legal
+    // moves, side swapped.
+    const pos = parseFen(MANDATORY);
+    assert.deepEqual(findThreats(pos.board, "black", pos.enPassantTarget, pos.castlingRights), {
+      checks: ["Qxd4+"],
+      captures: [],
+      mateIn1: [],
+      mateIn2: [],
+    });
+  });
+
+  it("keeps Qxd4+ as a checking capture after Ng5", () => {
+    // REQ: validation_oracles - control 8/10: Qxd4+ was already a check
+    // before Ng5; it becomes a capturing threat once d4 loses its defender.
+    const pos = parseFen(MANDATORY);
+    const after = applyMove(pos.board, 5, 5, 6, 3, pos.enPassantTarget, pos.castlingRights);
+    assert.deepEqual(findThreats(after, "black", null, null), {
+      checks: ["Qxd4+"],
+      captures: [{ san: "Qxd4+", see: 1 }],
+      mateIn1: [],
+      mateIn2: [],
+    });
+  });
+
+  it("names Qb7# and Qa6+ on the mate fixture", () => {
+    // REQ: validation_oracles - control 8: oracle-confirmed mate lists.
+    const board = parseFen("k7/8/1QK5/8/8/8/8/8 w - - 0 1").board;
+    const threats = findThreats(board, "white", null, null);
+    assert.deepEqual(threats.mateIn1, ["Qb7#"]);
+    assert.deepEqual(threats.mateIn2, ["Qa6+"]);
+  });
+
+  it("matches the oracle overload sets on the mandatory position", () => {
+    // REQ: validation_oracles - control 9: sole-effective-defender oracle.
+    const board = parseFen(MANDATORY).board;
+    assert.deepEqual(findOverloaded(board, "white"), []);
+    assert.deepEqual(findOverloaded(board, "black"), [{ piece: "d7", defends: ["c7", "e7", "e6"] }]);
+  });
+});
+
 describe("overload", () => {
   it("flags a knight that solely defends two attacked pawns", () => {
     const board = emptyBoard();
@@ -376,6 +511,14 @@ describe("diff", () => {
     assert.ok(facts.linesClosed.includes("c4-d5-e6-f7-g8"));
     assert.equal(facts.from, "d4");
     assert.equal(facts.to, "d5");
+    // REQ: validation_oracles - control 10: full oracle line set.
+    assert.deepEqual(facts.linesClosed, [
+      "c4-d4-e4",
+      "c4-d4-e4-f4",
+      "c4-d5-e6-f7-g8",
+      "d8-d7-d6-d5-d4",
+    ]);
+    assert.deepEqual([...facts.breaksPins].sort(), ["d4", "e6"]);
   });
 
   it("drops a d4 defender and hands black Qxd4+ after Ng5", () => {
@@ -384,6 +527,14 @@ describe("diff", () => {
     assert.ok(facts.newThreats.checks.includes("Qxd4+"));
     assert.equal(facts.isCheck, false);
     assert.equal(facts.isMate, false);
+    // REQ: validation_oracles - control 10: full oracle threat set.
+    assert.deepEqual([...facts.droppedDefenses].sort(), ["d2", "d4", "g1", "h2"]);
+    assert.deepEqual(facts.newThreats, {
+      checks: ["Qxd4+"],
+      captures: [{ san: "Qxd4+", see: 1 }],
+      mateIn1: [],
+      mateIn2: [],
+    });
   });
 
   it("diffs every legal move within a few milliseconds", () => {

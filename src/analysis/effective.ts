@@ -21,15 +21,17 @@ function usableFrom(
   row: number,
   candidates: Attacker[],
   pins: Pin[],
+  kingBoard: Board | null = null,
 ): Attacker[] {
   const target = { file, row };
+  const shield = kingBoard ?? board;
   return candidates.filter((attacker) => {
     const pin = pins.find((p) => p.pinned.file === attacker.from.file && p.pinned.row === attacker.from.row);
     if (pin !== undefined && !onLine(pin.line, target)) return false;
     if (attacker.piece === "king") {
       // REQ: smart_analysis - the king only attacks squares nobody defends.
       const enemy: Color = attacker.color === "white" ? "black" : "white";
-      if (isSquareAttacked(board, file, row, enemy)) return false;
+      if (isSquareAttacked(shield, file, row, enemy)) return false;
     }
     return true;
   });
@@ -42,8 +44,9 @@ export function usableDirectAttackers(
   row: number,
   color: Color,
   pins: Pin[],
+  kingBoard: Board | null = null,
 ): Attacker[] {
-  return usableFrom(board, file, row, attackersOf(board, file, row, color), pins);
+  return usableFrom(board, file, row, attackersOf(board, file, row, color), pins, kingBoard);
 }
 
 export function effectiveAttackers(board: Board, file: number, row: number, color: Color): Attacker[] {

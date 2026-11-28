@@ -33,6 +33,19 @@ export function seeValue(board, file, row, attacker, victimOverride) {
     }
     if (pools[attacker].length === 0)
         return null;
+    // REQ: validation_oracles - the first capturer vacates its square, so a
+    // king recapture is legal when that capturer was the only defender: kings
+    // sort last, so the cheapest entry is the first capturer regardless of the
+    // static king filter. Rebuild both pools judging kings against the board
+    // with the first capturer's origin emptied.
+    const first = pools[attacker][0];
+    const opened = board.map((rank) => rank.slice());
+    opened[first.from.row][first.from.file] = null;
+    for (const color of ["white", "black"]) {
+        pools[color] = usableDirectAttackers(board, file, row, color, ctx.pins[color], opened)
+            .map((a) => ({ value: orderValue(a.piece), piece: a.piece, from: a.from }))
+            .sort((a, b) => a.value - b.value || a.from.row - b.from.row || a.from.file - b.from.file);
+    }
     const hidden = ctx.xrays.white
         .concat(ctx.xrays.black)
         .filter((x) => x.target.file === file && x.target.row === row);

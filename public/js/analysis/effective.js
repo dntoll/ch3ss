@@ -11,8 +11,9 @@ import { getContext } from "./context.js";
 function onLine(line, square) {
     return line.some((p) => p.file === square.file && p.row === square.row);
 }
-function usableFrom(board, file, row, candidates, pins) {
+function usableFrom(board, file, row, candidates, pins, kingBoard = null) {
     const target = { file, row };
+    const shield = kingBoard ?? board;
     return candidates.filter((attacker) => {
         const pin = pins.find((p) => p.pinned.file === attacker.from.file && p.pinned.row === attacker.from.row);
         if (pin !== undefined && !onLine(pin.line, target))
@@ -20,15 +21,15 @@ function usableFrom(board, file, row, candidates, pins) {
         if (attacker.piece === "king") {
             // REQ: smart_analysis - the king only attacks squares nobody defends.
             const enemy = attacker.color === "white" ? "black" : "white";
-            if (isSquareAttacked(board, file, row, enemy))
+            if (isSquareAttacked(shield, file, row, enemy))
                 return false;
         }
         return true;
     });
 }
 /** Geometric attackers that may legally move to (file, row). */
-export function usableDirectAttackers(board, file, row, color, pins) {
-    return usableFrom(board, file, row, attackersOf(board, file, row, color), pins);
+export function usableDirectAttackers(board, file, row, color, pins, kingBoard = null) {
+    return usableFrom(board, file, row, attackersOf(board, file, row, color), pins, kingBoard);
 }
 export function effectiveAttackers(board, file, row, color) {
     const ctx = getContext(board);
