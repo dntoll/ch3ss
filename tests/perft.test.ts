@@ -30,7 +30,7 @@ function perft(
   board: Board,
   turn: Color,
   ep: Position | null,
-  rights: CastlingRights | null,
+  rights: CastlingRights,
   depth: number,
 ): number {
   if (depth === 0) return 1;
