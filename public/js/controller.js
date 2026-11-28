@@ -498,9 +498,10 @@ export function startGame(container, doc, options) {
                 ? smartControlCounts(state.board, perspective)
                 : rawControlCounts(state.board, perspective);
         // REQ: hint_layers - pins, hanging pieces, and best-capture arrows.
-        // Only the enabled layers render; diff arrows join while hovering.
+        // Each layer renders on its own switch, independently of Hints;
+        // diff arrows join while hovering.
         const arrows = [];
-        if (state.hints && state.showPins) {
+        if (state.showPins) {
             for (const color of ["white", "black"]) {
                 for (const pin of findPins(state.board, color)) {
                     arrows.push({
@@ -511,7 +512,7 @@ export function startGame(container, doc, options) {
                 }
             }
         }
-        if (state.hints && state.showThreats) {
+        if (state.showThreats) {
             for (const threat of threatArrows(state.board, enemy, state.enPassantTarget, state.castlingRights)) {
                 arrows.push({ from: threat.from, to: threat.to, kind: "threat" });
             }
@@ -532,10 +533,10 @@ export function startGame(container, doc, options) {
             animation: state.animation,
             control: counts,
             arrows,
-            hanging: state.hints && state.showHanging
+            hanging: state.showHanging
                 ? findHanging(state.board, perspective).map((s) => algebraic(s.file, s.row))
                 : [],
-            overloaded: state.hints && state.showOverload
+            overloaded: state.showOverload
                 ? findOverloaded(state.board, perspective).map((o) => o.piece)
                 : [],
             diff: state.hoverDiff === null

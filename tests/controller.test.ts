@@ -1311,3 +1311,98 @@ describe("smart hints", () => {
     assert.equal(loadGame(legacy)?.showThreats, false);
   });
 });
+
+// REQ: hint_layers - each layer renders on its own switch, without the
+// master Hints toggle. Only the control tints stay behind Hints.
+describe("independent hint layers", () => {
+  const MANDATORY = "1rbr2k1/1ppqp3/p3n1pb/P3Pp1p/2QP1P2/B4NP1/3N3P/R4RK1 w - - 0 1";
+  const HANGING = "k7/8/8/3q4/3P4/8/8/4K3 w - - 0 1";
+  const OVERLOAD = "k7/8/8/8/2b3b1/1P3P2/3N4/6K1 w - - 0 1";
+
+  function storageWith(fen: string, patch: Record<string, unknown>): ReturnType<typeof memoryStorage> {
+    const storage = memoryStorage();
+    const pos = parseFen(fen);
+    storage.store["chess-game-v2"] = JSON.stringify({
+      board: pos.board,
+      turn: pos.turn,
+      enPassantTarget: pos.enPassantTarget,
+      castlingRights: pos.castlingRights,
+      orientation: "white",
+      autoFlip: false,
+      hints: false,
+      mode: "two-player",
+      humanColor: "white",
+      aiLevel: 3,
+      ...patch,
+    });
+    return storage;
+  }
+
+  function arrowsOf(container: FakeContainer): { from: string; to: string; kind: string }[] {
+    const layer = container.squares.find((sq) => sq.className.includes("arrow-layer"));
+    if (layer === undefined) return [];
+    return layer.children.map((a) => ({
+      from: a.attrs["data-from"],
+      to: a.attrs["data-to"],
+      kind: a.className,
+    }));
+  }
+
+  it("draws pin arrows while Hints is off", () => {
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), { storage: storageWith(MANDATORY, {}) });
+    try {
+      assert.ok(
+        arrowsOf(container).some(
+          (a) => a.from === "c4" && a.to === "g8" && a.kind.includes("pin-absolute"),
+        ),
+        `expected c4-g8 pin arrow, got ${JSON.stringify(arrowsOf(container))}`,
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it("marks hanging pieces while Hints is off", () => {
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), { storage: storageWith(HANGING, {}) });
+    try {
+      assert.match(squareByName(container, "d4").className, /hanging/);
+    } finally {
+      stop();
+    }
+  });
+
+  it("draws threat arrows while Hints is off", () => {
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), { storage: storageWith(HANGING, { showThreats: true }) });
+    try {
+      assert.ok(
+        arrowsOf(container).some((a) => a.from === "d5" && a.to === "d4" && a.kind.includes("threat")),
+        `expected d5-d4 threat arrow, got ${JSON.stringify(arrowsOf(container))}`,
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it("marks overloaded defenders while Hints is off", () => {
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), { storage: storageWith(OVERLOAD, { showOverload: true }) });
+    try {
+      assert.match(squareByName(container, "d2").className, /overloaded/);
+    } finally {
+      stop();
+    }
+  });
+
+  it("keeps the control tints behind the Hints toggle", () => {
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), { storage: storageWith(MANDATORY, {}) });
+    try {
+      assert.doesNotMatch(squareByName(container, "d4").className, /controls-/);
+    } finally {
+      stop();
+    }
+  });
+});

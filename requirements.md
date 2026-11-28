@@ -182,6 +182,8 @@ Covered by: tests/view.test.ts, tests/controller.test.ts.
 Separate toggleable layers mark pin lines (arrows from pinner to target,
 solid for absolute pins, dashed for relative ones), hanging pieces, the
 enemy's best captures (up to three arrows), and overloaded defenders.
+Each layer renders on its own switch, independently of the Hints toggle,
+which now controls only the control tints and counts.
 Pins and hanging pieces show by default; threats and overload stay off so
 at most the counts plus two layers compete for attention.
 
