@@ -370,7 +370,7 @@ describe("control hints", () => {
     });
     const squares = rowsOf(container);
     assert.match(squares.get("d3")!.className, /controls-own/);
-    assert.deepEqual(countOf(squares.get("d3")!), { text: "(2)", kind: "control-count own" });
+    assert.deepEqual(countOf(squares.get("d3")!), { text: "(2/0)", kind: "control-count own" });
     assert.equal(countOf(squares.get("e4")!), undefined);
     assert.doesNotMatch(squares.get("e4")!.className, /controls/);
   });
@@ -382,7 +382,7 @@ describe("control hints", () => {
     });
     const squares = rowsOf(container);
     assert.match(squares.get("e6")!.className, /controls-enemy/);
-    assert.deepEqual(countOf(squares.get("e6")!), { text: "(3)", kind: "control-count enemy" });
+    assert.deepEqual(countOf(squares.get("e6")!), { text: "(0/3)", kind: "control-count enemy" });
   });
 
   it("shows one combined count where both attack", () => {
@@ -393,6 +393,16 @@ describe("control hints", () => {
     const e4 = rowsOf(container).get("e4")!;
     assert.match(e4.className, /controls-both/);
     assert.deepEqual(countOf(e4), { text: "(1/3)", kind: "control-count both" });
+  });
+
+  it("shows nothing on squares neither side attacks", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      control: controlAt([], []),
+    });
+    const squares = rowsOf(container);
+    assert.equal(countOf(squares.get("e4")!), undefined);
+    assert.doesNotMatch(squares.get("e4")!.className, /controls/);
   });
 
   it("styles the control tints and counts", () => {

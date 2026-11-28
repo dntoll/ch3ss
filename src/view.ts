@@ -207,7 +207,7 @@ export function renderBoard(
         const count = doc.createElement("span");
         const both = ownControl > 0 && enemyControl > 0;
         count.className = `control-count ${both ? "both" : ownControl > 0 ? "own" : "enemy"}`;
-        count.textContent = both ? `(${ownControl}/${enemyControl})` : `(${Math.max(ownControl, enemyControl)})`;
+        count.textContent = `(${ownControl}/${enemyControl})`;
         square.appendChild(count);
       }
       const piece = board[row][file];

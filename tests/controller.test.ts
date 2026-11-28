@@ -708,9 +708,9 @@ describe("control hints wiring", () => {
     startGame(container, makeDoc(), { hintsElement: checkbox });
     checkbox.setChecked(true);
     assert.match(squareClasses(container, "d3"), /controls-own/);
-    assert.deepEqual(countTexts(container, "d3"), ["(2)"]);
+    assert.deepEqual(countTexts(container, "d3"), ["(2/0)"]);
     assert.match(squareClasses(container, "e6"), /controls-enemy/);
-    assert.deepEqual(countTexts(container, "e6"), ["(2)"]);
+    assert.deepEqual(countTexts(container, "e6"), ["(0/2)"]);
     assert.doesNotMatch(squareClasses(container, "e4"), /controls/);
     assert.deepEqual(countTexts(container, "e4"), []);
   });
