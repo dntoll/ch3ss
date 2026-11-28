@@ -74,11 +74,15 @@ describe("piece glyphs", () => {
 
 // REQ: starting_position
 describe("renderBoard", () => {
+  function glyphOf(sq: FakeEl): FakeEl | undefined {
+    return sq.children.find((child) => child.attrs["data-piece"] !== undefined);
+  }
+
   it("renders 64 squares with 32 pieces", () => {
     const container = makeFakeElement();
     renderBoard(createInitialBoard(), container, fakeDoc);
     assert.equal(container.children.length, 64);
-    const withPiece = container.children.filter((sq) => sq.children.length === 1);
+    const withPiece = container.children.filter((sq) => glyphOf(sq) !== undefined);
     assert.equal(withPiece.length, 32);
   });
 
@@ -93,21 +97,21 @@ describe("renderBoard", () => {
     ];
     assert.equal(a8.attrs["data-square"], "a8");
     assert.match(a8.className, /light/);
-    assert.equal(a8.children[0].attrs["data-piece"], "black-rook");
-    assert.equal(h8.children[0].attrs["data-piece"], "black-rook");
+    assert.equal(glyphOf(a8)?.attrs["data-piece"], "black-rook");
+    assert.equal(glyphOf(h8)?.attrs["data-piece"], "black-rook");
     assert.match(a1.className, /dark/);
-    assert.equal(a1.children[0].attrs["data-piece"], "white-rook");
-    assert.equal(h1.children[0].attrs["data-piece"], "white-rook");
+    assert.equal(glyphOf(a1)?.attrs["data-piece"], "white-rook");
+    assert.equal(glyphOf(h1)?.attrs["data-piece"], "white-rook");
   });
 
   it("puts the kings and queens on their starting squares", () => {
     const container = makeFakeElement();
     renderBoard(createInitialBoard(), container, fakeDoc);
     const bySquare = new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
-    assert.equal(bySquare.get("d8")?.children[0].attrs["data-piece"], "black-queen");
-    assert.equal(bySquare.get("e8")?.children[0].attrs["data-piece"], "black-king");
-    assert.equal(bySquare.get("d1")?.children[0].attrs["data-piece"], "white-queen");
-    assert.equal(bySquare.get("e1")?.children[0].attrs["data-piece"], "white-king");
+    assert.equal(glyphOf(bySquare.get("d8")!)?.attrs["data-piece"], "black-queen");
+    assert.equal(glyphOf(bySquare.get("e8")!)?.attrs["data-piece"], "black-king");
+    assert.equal(glyphOf(bySquare.get("d1")!)?.attrs["data-piece"], "white-queen");
+    assert.equal(glyphOf(bySquare.get("e1")!)?.attrs["data-piece"], "white-king");
   });
 });
 
@@ -310,8 +314,12 @@ describe("board orientation", () => {
     const container = makeFakeElement();
     renderBoard(createInitialBoard(), container, fakeDoc, { orientation: "black" });
     const bySquare = new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
-    assert.equal(bySquare.get("a8")!.children[0].attrs["data-piece"], "black-rook");
-    assert.equal(bySquare.get("h1")!.children[0].attrs["data-piece"], "white-rook");
+    const glyphOf = (name: string): string | undefined =>
+      bySquare
+        .get(name)!
+        .children.find((child) => child.attrs["data-piece"] !== undefined)?.attrs["data-piece"];
+    assert.equal(glyphOf("a8"), "black-rook");
+    assert.equal(glyphOf("h1"), "white-rook");
   });
 
   it("still reports clicks by file and row when flipped", () => {
@@ -355,6 +363,48 @@ describe("page layout", () => {
   it("styles the new game button", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     assert.match(css, /#new-game\s*\{[^}]*cursor\s*:\s*pointer/);
+  });
+});
+
+// REQ: board_coordinates
+describe("board coordinates", () => {
+  function labelOf(sq: FakeEl, kind: string): string | undefined {
+    return sq.children.find((child) => child.className === `coordinate ${kind}`)?.textContent ?? undefined;
+  }
+
+  function bySquare(container: FakeEl): Map<string, FakeEl> {
+    return new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
+  }
+
+  it("labels the left edge with ranks and the bottom with files", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    const squares = bySquare(container);
+    assert.equal(labelOf(squares.get("a8")!, "rank"), "8");
+    assert.equal(labelOf(squares.get("a1")!, "rank"), "1");
+    assert.equal(labelOf(squares.get("a1")!, "file"), "a");
+    assert.equal(labelOf(squares.get("h1")!, "file"), "h");
+    assert.equal(labelOf(squares.get("e4")!, "rank"), undefined);
+    assert.equal(labelOf(squares.get("e4")!, "file"), undefined);
+  });
+
+  it("mirrors the coordinates when flipped", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, { orientation: "black" });
+    const names = container.children.map((sq) => sq.attrs["data-square"]);
+    assert.equal(names[0], "h1");
+    assert.equal(names[56], "h8");
+    assert.equal(labelOf(container.children[0], "rank"), "1");
+    assert.equal(labelOf(container.children[0], "file"), undefined);
+    assert.equal(labelOf(container.children[56], "rank"), "8");
+    assert.equal(labelOf(container.children[56], "file"), "h");
+  });
+
+  it("styles the coordinates to contrast with their square", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /\.coordinate\s*\{[^}]*position\s*:\s*absolute/);
+    assert.match(css, /\.square\.light\s+\.coordinate\s*\{[^}]*\}/);
+    assert.match(css, /\.square\.dark\s+\.coordinate\s*\{[^}]*\}/);
   });
 });
 

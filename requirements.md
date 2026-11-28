@@ -111,6 +111,14 @@ every move. The orientation choice is saved and restored with the game.
 
 Covered by: tests/controller.test.ts, tests/view.test.ts.
 
+## board_coordinates
+
+Edge squares carry chess coordinates: rank numbers down the left edge and
+file letters along the bottom edge, mirrored correctly when the board is
+flipped.
+
+Covered by: tests/view.test.ts.
+
 ## en_passant
 
 When an enemy pawn double-steps onto the square beside your pawn, your pawn

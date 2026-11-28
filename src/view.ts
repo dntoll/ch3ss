@@ -161,8 +161,10 @@ export function renderBoard(
   const files = Array.from({ length: BOARD_SIZE }, (_, file) =>
     flipped ? BOARD_SIZE - 1 - file : file,
   );
-  for (const row of rows) {
-    for (const file of files) {
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex];
+    for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
+      const file = files[fileIndex];
       const square = doc.createElement("div");
       const classes = [`square ${isLightSquare(file, row) ? "light" : "dark"}`];
       if (isSelected(options?.selected, file, row)) classes.push("selected");
@@ -170,6 +172,20 @@ export function renderBoard(
       if (isSelected(options?.check, file, row)) classes.push("check");
       square.className = classes.join(" ");
       square.setAttribute("data-square", squareName(file, row));
+      // REQ: board_coordinates - ranks down the shown left edge, files
+      // along the shown bottom edge, so flipping mirrors them too.
+      if (fileIndex === 0) {
+        const rankLabel = doc.createElement("span");
+        rankLabel.className = "coordinate rank";
+        rankLabel.textContent = String(BOARD_SIZE - row);
+        square.appendChild(rankLabel);
+      }
+      if (rowIndex === rows.length - 1) {
+        const fileLabel = doc.createElement("span");
+        fileLabel.className = "coordinate file";
+        fileLabel.textContent = FILES[file];
+        square.appendChild(fileLabel);
+      }
       const piece = board[row][file];
       if (piece !== null) {
         const glyph = doc.createElement("span");
