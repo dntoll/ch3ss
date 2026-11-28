@@ -4,6 +4,7 @@ import {
   BOARD_SIZE,
   allLegalMoves,
   applyMove,
+  attackSquares,
   capturedSummary,
   controlCounts,
   createInitialBoard,
@@ -388,6 +389,35 @@ describe("castling", () => {
     assert.deepEqual(queenside[7][3], { type: "rook", color: "white" });
     assert.equal(queenside[7][0], null);
     assert.equal(queenside[7][4], null);
+  });
+});
+
+// REQ: control_hints
+describe("attack squares", () => {
+  it("lists knight jumps and pawn diagonals", () => {
+    const knightBoard = emptyBoard();
+    knightBoard[4][4] = { type: "knight", color: "white" }; // e4
+    assert.deepEqual(sortedMoves(attackSquares(knightBoard, 4, 4)), [
+      "2,3",
+      "2,5",
+      "3,2",
+      "3,6",
+      "5,2",
+      "5,6",
+      "6,3",
+      "6,5",
+    ]);
+    const pawnBoard = emptyBoard();
+    pawnBoard[6][4] = { type: "pawn", color: "white" }; // e2
+    assert.deepEqual(sortedMoves(attackSquares(pawnBoard, 4, 6)), ["3,5", "5,5"]);
+  });
+
+  it("slides through to the first blocker, including it", () => {
+    const board = emptyBoard();
+    board[7][0] = { type: "rook", color: "white" }; // a1
+    board[5][0] = { type: "pawn", color: "white" }; // a3 own
+    board[7][1] = { type: "pawn", color: "black" }; // b1 enemy
+    assert.deepEqual(sortedMoves(attackSquares(board, 0, 7)), ["0,5", "0,6", "1,7"]);
   });
 });
 

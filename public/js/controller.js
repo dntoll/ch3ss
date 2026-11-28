@@ -1,4 +1,5 @@
-import { allLegalMoves, applyMove, capturedSummary, castlingRookMove, controlCounts, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
+import { BOARD_SIZE, allLegalMoves, applyMove, capturedSummary, castlingRookMove, controlCounts, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
+import { attackSquares } from "./model.js";
 import { engineChooseMove, parseEngineLevel } from "./engine.js";
 import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.js";
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent
@@ -20,6 +21,8 @@ export function createGame() {
         humanColor: "white",
         aiLevel: 3,
         animation: null,
+        lastMover: null,
+        previousControl: null,
     };
 }
 // REQ: computer_opponent
@@ -79,6 +82,7 @@ function advanceAfterMove(state, fromFile, fromRow, toFile, toRow) {
     const turn = state.turn === "white" ? "black" : "white";
     const enPassantTarget = doubleStep ? { file: toFile, row: (fromRow + toRow) / 2 } : null;
     const outcome = gameStatus(board, turn, enPassantTarget, rights);
+    const previousControl = controlCounts(state.board);
     // REQ: move_animation - the primary flight plus the rook's when castling.
     const animation = [{ fromFile, fromRow, toFile, toRow }];
     if (moved?.type === "king") {
@@ -104,7 +108,25 @@ function advanceAfterMove(state, fromFile, fromRow, toFile, toRow) {
         humanColor: state.humanColor,
         aiLevel: state.aiLevel,
         animation,
+        lastMover: state.turn,
+        previousControl,
     };
+}
+// REQ: control_hints
+export function changedSquares(current, previous) {
+    const changed = [];
+    for (let row = 0; row < BOARD_SIZE; row++) {
+        for (let file = 0; file < BOARD_SIZE; file++) {
+            if (current.white[row][file] !== previous.white[row][file] ||
+                current.black[row][file] !== previous.black[row][file]) {
+                changed.push({ file, row });
+            }
+        }
+    }
+    return changed;
+}
+function maskCounts(counts, keep) {
+    return counts.map((rank, row) => rank.map((count, file) => (keep.has(`${file},${row}`) ? count : 0)));
 }
 // REQ: computer_opponent
 export function chooseRandomMove(moves, random = Math.random) {
@@ -276,6 +298,8 @@ export function loadGame(storage) {
             humanColor,
             aiLevel,
             animation: null,
+            lastMover: null,
+            previousControl: null,
         };
     }
     catch {
@@ -354,17 +378,37 @@ export function startGame(container, doc, options) {
         // REQ: control_hints - hints always use the human's point of view
         // against the computer, even on the computer's turn.
         const perspective = state.mode === "vs-computer" ? state.humanColor : state.turn;
+        let own = null;
+        let enemy = null;
+        if (counts !== null) {
+            const mine = perspective === "white" ? counts.white : counts.black;
+            const theirs = perspective === "white" ? counts.black : counts.white;
+            if (state.selected !== null) {
+                // A selected piece spotlights its own reach.
+                const keep = new Set(attackSquares(state.board, state.selected.file, state.selected.row).map((square) => `${square.file},${square.row}`));
+                own = maskCounts(mine, keep);
+                enemy = maskCounts(theirs, keep);
+            }
+            else if (state.lastMover !== null &&
+                state.lastMover !== perspective &&
+                state.previousControl !== null) {
+                // After the opponent's move, show only what changed.
+                const keep = new Set(changedSquares(counts, state.previousControl).map((square) => `${square.file},${square.row}`));
+                own = maskCounts(mine, keep);
+                enemy = maskCounts(theirs, keep);
+            }
+            else {
+                own = mine;
+                enemy = theirs;
+            }
+        }
         renderBoard(state.board, container, doc, {
             selected: state.selected,
             legalTargets: state.legalTargets,
             check: checkedKing,
             orientation: state.orientation,
             animation: state.animation,
-            control: counts === null
-                ? null
-                : perspective === "white"
-                    ? { own: counts.white, enemy: counts.black }
-                    : { own: counts.black, enemy: counts.white },
+            control: own === null || enemy === null ? null : { own, enemy },
             onSquareClick(file, row) {
                 state = handleSquareClick(state, file, row);
                 persist();
