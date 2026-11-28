@@ -1,0 +1,32 @@
+[
+  {
+    "fen": "1r2kr2/pp3p1p/2b1pn2/4N3/2P5/1N1B4/P3KP1P/6R1 b - - 4 21",
+    "moves": "f6e4 e5c6 b7c6 d3e4",
+    "themes": "capturingDefender",
+    "detail": "noOverloadOnLine len=3 sol=Nxc6"
+  },
+  {
+    "fen": "1rb2rk1/4bppp/p1n1p3/1p1qP3/7N/P5P1/1PQ2PBP/R1B2RK1 b - - 1 15",
+    "moves": "d5c5 c2c5 e7c5 g2c6",
+    "themes": "capturingDefender",
+    "detail": "noOverloadOnLine len=3 sol=Qxc5"
+  },
+  {
+    "fen": "3r1rk1/pp3pp1/2p2b1p/4p3/4Pnb1/2P2NN1/PP2BPK1/R1B1R3 w - - 2 19",
+    "moves": "g2h2 f4e2 g3e2 g4f3",
+    "themes": "capturingDefender",
+    "detail": "noOverloadOnLine len=3 sol=Nxe2"
+  },
+  {
+    "fen": "r3k2r/pp1b1ppp/2n1pq2/1B1p1n2/Qb1P4/2N1B3/PP2NPPP/R4RK1 b kq - 7 12",
+    "moves": "e8g8 b5c6 d7c6 a4b4",
+    "themes": "capturingDefender",
+    "detail": "noOverloadOnLine len=3 sol=Bxc6"
+  },
+  {
+    "fen": "r4rk1/BRp2pp1/3b3p/8/2P2P2/6P1/P6P/3R2K1 w - - 1 23",
+    "moves": "c4c5 a8a7 b7a7 d6c5 g1f1 c5a7",
+    "themes": "capturingDefender",
+    "detail": "noOverloadOnLine len=5 sol=Rxa7"
+  }
+]

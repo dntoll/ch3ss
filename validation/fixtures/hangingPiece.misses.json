@@ -1,0 +1,32 @@
+[
+  {
+    "fen": "2rr2k1/pp4bp/4qpp1/3Pp3/8/4Q2P/4B1P1/2RR3K b - - 0 26",
+    "moves": "c8c1 d5e6 d8d1 e2d1 c1d1 h1h2",
+    "themes": "hangingPiece",
+    "detail": "victim=e6 hangingOpp=[a7,c1] sol=dxe6"
+  },
+  {
+    "fen": "r2qk2r/pp1n1ppp/4pn2/3p2B1/1b1P4/2N1QN1P/PPb1BPP1/R4RK1 w kq - 0 12",
+    "moves": "c3d5 f6d5 g5d8 d5e3",
+    "themes": "hangingPiece",
+    "detail": "victim=d5 hangingOpp=[] sol=Nxd5"
+  },
+  {
+    "fen": "r3r1k1/1p3p1p/p1pq2p1/3pNn2/3P2b1/1PPQ4/P1B2PPP/R3R1K1 b - - 3 27",
+    "moves": "f5g7 e5g4 e8e1 a1e1",
+    "themes": "hangingPiece",
+    "detail": "victim=g4 hangingOpp=[] sol=Nxg4"
+  },
+  {
+    "fen": "r1bq1rk1/p4pbp/5np1/4p1B1/3p4/2N5/PPPQBPPP/2R2RK1 w - - 0 14",
+    "moves": "c3e4 f6e4 g5d8 e4d2",
+    "themes": "hangingPiece",
+    "detail": "victim=e4 hangingOpp=[] sol=Nxe4"
+  },
+  {
+    "fen": "2r2rk1/pp3ppp/2n5/q2p4/3Pn3/P1P2B2/2QB1PPP/R1R3K1 b - - 0 16",
+    "moves": "c6d4 c3d4 c8c2 d2a5",
+    "themes": "hangingPiece",
+    "detail": "victim=d4 hangingOpp=[e4] sol=cxd4"
+  }
+]

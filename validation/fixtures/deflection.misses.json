@@ -1,0 +1,32 @@
+[
+  {
+    "fen": "rn1qr1k1/ppp3pQ/3p1pP1/3Pp3/2P1P3/8/PP3PP1/R1B1K3 b Q - 2 16",
+    "moves": "g8f8 h7h8 f8e7 h8g7",
+    "themes": "deflection",
+    "detail": "noOverloadOnLine len=3 sol=Qh8+"
+  },
+  {
+    "fen": "1r3k2/5PbQ/p2p4/q2Pp1P1/8/3R4/2P1K3/8 b - - 0 32",
+    "moves": "a5b5 h7g8 f8e7 g8g7",
+    "themes": "deflection",
+    "detail": "noOverloadOnLine len=3 sol=Qg8+"
+  },
+  {
+    "fen": "8/7R/5p2/p7/7P/2p5/3k2r1/1K2N3 w - - 3 48",
+    "moves": "e1g2 c3c2 b1a2 c2c1q h7d7 d2e2",
+    "themes": "deflection",
+    "detail": "noOverloadOnLine len=5 sol=c2+"
+  },
+  {
+    "fen": "5kB1/4b3/4P3/2p2P2/2b5/8/p7/B6K w - - 4 48",
+    "moves": "g8f7 e7g5 f5f6 g5e3 a1e5 e3f4 e5f4 a2a1q",
+    "themes": "deflection",
+    "detail": "noOverloadOnLine len=7 sol=Bg5"
+  },
+  {
+    "fen": "7r/pp1k4/4p1b1/3pP1Np/3P1P1K/8/P7/2R5 b - - 7 42",
+    "moves": "h8f8 c1c7 d7c7 g5e6 c7b6 e6f8",
+    "themes": "deflection",
+    "detail": "noOverloadOnLine len=5 sol=Rc7+"
+  }
+]

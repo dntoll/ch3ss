@@ -1,0 +1,32 @@
+[
+  {
+    "fen": "8/1P6/8/7p/3P4/3k1p1P/4p3/3K4 w - - 0 49",
+    "moves": "d1e1 d3e3 h3h4 f3f2",
+    "themes": "mateIn2",
+    "detail": "sol=Ke3 mate2n=0 mate1n=0 checks=1"
+  },
+  {
+    "fen": "8/n7/P7/3k4/PK6/7P/5PP1/8 w - - 0 53",
+    "moves": "b4a5 d5c5 f2f3 a7c6",
+    "themes": "mateIn2",
+    "detail": "sol=Kc5 mate2n=0 mate1n=0 checks=1"
+  },
+  {
+    "fen": "8/8/8/3N3P/k1nP4/1p6/1p6/1K6 w - - 2 57",
+    "moves": "h5h6 a4a3 h6h7 c4d2",
+    "themes": "mateIn2",
+    "detail": "sol=Ka3 mate2n=0 mate1n=0 checks=2"
+  },
+  {
+    "fen": "4k3/4P3/2p1KP2/2N5/7r/8/p7/8 b - - 4 42",
+    "moves": "h4h6 c5e4 c6c5 e4d6",
+    "themes": "mateIn2",
+    "detail": "sol=Ne4 mate2n=0 mate1n=0 checks=0"
+  },
+  {
+    "fen": "8/3k4/3p1p2/2pK1P2/p2p2P1/P2P4/2P5/8 w - - 0 34",
+    "moves": "d5c4 d7c6 c2c3 d6d5",
+    "themes": "mateIn2",
+    "detail": "sol=Kc6 mate2n=0 mate1n=0 checks=1"
+  }
+]
