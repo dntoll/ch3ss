@@ -5,9 +5,9 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "build": "tsc -p tsconfig.build.json && esbuild vendor/js-chess-engine-entry.js --bundle --format=esm --outfile=public/js/js-chess-engine.js --log-level=error",
+    "build": "tsc -p tsconfig.build.json && esbuild vendor/js-chess-engine-entry.js --bundle --format=esm --outfile=public/js/js-chess-engine.js --log-level=error && esbuild src/engines/js_worker.ts --bundle --format=iife --outfile=public/js/workers/js-engine.js --log-level=error",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/model.test.ts tests/view.test.ts tests/controller.test.ts tests/engine.test.ts tests/analysis.test.ts tests/perft.test.ts tests/server.test.js tests/requirements.test.js"
+    "test": "node --test tests/model.test.ts tests/view.test.ts tests/controller.test.ts tests/engine.test.ts tests/analysis.test.ts tests/perft.test.ts tests/server.test.js tests/requirements.test.js tests/licenses.test.ts tests/engines.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

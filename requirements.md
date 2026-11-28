@@ -302,3 +302,19 @@ neither forbids our use, so integration continues.
 
 Covered by: tests/licenses.test.ts (file-existence/content checks, not
 unit tests of behavior).
+
+## engine_interface
+
+Every playing and analysis engine sits behind one `Engine` interface
+(`src/engines/`): `bestMove(fen, opts)` for play, `analyse(fen, opts)` for
+evaluation (Stockfish fills score in centipawns plus MultiPV lines;
+Maia fills per-move probabilities; the bundled js-chess-engine reports
+the best move with null score), plus `stop()` and `dispose()`. All
+engines run in Web Workers behind a message port: each request is stamped
+with id and FEN, answers for unknown ids are discarded, `stop()` aborts
+ongoing calculations when the position changes, and the existing
+js-chess-engine opponent is kept as one implementation of the interface.
+
+Covered by: tests/engines.test.ts (protocol guard, id/FEN stamping,
+stale-answer discard, stop/dispose, a real worker-thread round-trip, and
+the js-chess-engine adapter returning legal moves).

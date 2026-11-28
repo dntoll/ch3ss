@@ -1,0 +1,73 @@
+// REQ: engine_interface - the common engine contract. Stockfish and Maia
+// sit behind this interface so the UI and hints never care which engine
+// answers. Moves are language-neutral LAN (e2e4, promotion suffix q/r/b/n).
+import type { EngineLevel } from "../engine.ts";
+
+export type EngineKind = "js-chess-engine" | "stockfish" | "maia";
+
+export interface EngineMove {
+  readonly from: string;
+  readonly to: string;
+  readonly promotion?: string;
+}
+
+export interface ScoredMove {
+  readonly move: EngineMove;
+  readonly probability: number;
+}
+
+export interface EngineScore {
+  /** Centipawns from the side-to-move's perspective (UCI convention). */
+  readonly cp: number;
+  /** Signed distance to mate in moves, or null when no mate is seen. */
+  readonly mate: number | null;
+}
+
+export interface BestMoveResult {
+  readonly id: number;
+  readonly fen: string;
+  readonly move: EngineMove | null;
+}
+
+export interface EngineAnalysis {
+  readonly id: number;
+  readonly fen: string;
+  readonly best: EngineMove | null;
+  /** Stockfish fills this; engines without an evaluation report null. */
+  readonly score: EngineScore | null;
+  /** Search depth in plies; null when the engine reports none. */
+  readonly depth: number | null;
+  /** Principal variation lines as LAN strings; Stockfish MultiPV first. */
+  readonly pv: readonly string[];
+  /** Most likely human moves with probabilities; Maia fills this. */
+  readonly moveProbs: readonly ScoredMove[];
+}
+
+export interface EngineLimits {
+  readonly level?: number;
+  readonly elo?: number;
+  readonly skill?: number;
+  readonly movetimeMs?: number;
+  readonly depth?: number;
+  readonly multipv?: number;
+  readonly topK?: number;
+}
+
+export type { EngineLevel };
+
+export class EngineCancelledError extends Error {
+  constructor(reason: string) {
+    super(`Engine request cancelled: ${reason}`);
+    this.name = "EngineCancelledError";
+  }
+}
+
+export interface Engine {
+  readonly kind: EngineKind;
+  bestMove(fen: string, limits?: EngineLimits): Promise<BestMoveResult>;
+  analyse(fen: string, limits?: EngineLimits): Promise<EngineAnalysis>;
+  /** Abort ongoing calculations; pending promises reject as cancelled. */
+  stop(): void;
+  /** Abort everything and release the engine for good. */
+  dispose(): void;
+}
