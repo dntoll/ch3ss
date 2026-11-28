@@ -403,6 +403,16 @@ describe("control hints", () => {
     assert.match(css, /\.control-count\s*\{[^}]*bottom/);
   });
 
+  it("does not let the base square color wipe out tints", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    for (const shade of ["light", "dark"]) {
+      const rule = css.match(new RegExp(`\\.square\\.${shade}\\s*\\{([^}]*)\\}`));
+      assert.ok(rule, `.square.${shade} rule exists`);
+      assert.match(rule[1], /background-color\s*:/);
+      assert.doesNotMatch(rule[1], /background\s*:/);
+    }
+  });
+
   it("keeps the count itself neutral so only the tile carries color", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     const base = css.match(/\.control-count\s*\{([^}]*)\}/);
