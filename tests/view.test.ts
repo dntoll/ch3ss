@@ -336,6 +336,76 @@ describe("board orientation", () => {
   });
 });
 
+// REQ: control_hints
+describe("control hints", () => {
+  function zeroMap(): number[][] {
+    return Array.from({ length: 8 }, () => Array<number>(8).fill(0));
+  }
+
+  function controlAt(own: [number, number, number][], enemy: [number, number, number][]): {
+    own: number[][];
+    enemy: number[][];
+  } {
+    const ownMap = zeroMap();
+    const enemyMap = zeroMap();
+    for (const [file, row, count] of own) ownMap[row][file] = count;
+    for (const [file, row, count] of enemy) enemyMap[row][file] = count;
+    return { own: ownMap, enemy: enemyMap };
+  }
+
+  function rowsOf(container: FakeEl): Map<string, FakeEl> {
+    return new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
+  }
+
+  function countOf(sq: FakeEl, kind: string): string | undefined {
+    return sq.children.find((child) => child.className === `control-count ${kind}`)?.textContent ?? undefined;
+  }
+
+  it("tints green where only you attack and shows your count", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      control: controlAt([[3, 5, 2]], []), // d3 attacked twice by white
+    });
+    const squares = rowsOf(container);
+    assert.match(squares.get("d3")!.className, /controls-own/);
+    assert.equal(countOf(squares.get("d3")!, "own"), "2");
+    assert.equal(countOf(squares.get("d3")!, "enemy"), undefined);
+    assert.doesNotMatch(squares.get("e4")!.className, /controls/);
+    assert.equal(countOf(squares.get("e4")!, "own"), undefined);
+  });
+
+  it("tints red where only the opponent attacks", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      control: controlAt([], [[4, 2, 3]]), // e6 attacked three times by black
+    });
+    const squares = rowsOf(container);
+    assert.match(squares.get("e6")!.className, /controls-enemy/);
+    assert.equal(countOf(squares.get("e6")!, "enemy"), "3");
+    assert.equal(countOf(squares.get("e6")!, "own"), undefined);
+  });
+
+  it("splits green and red with both counts where both attack", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      control: controlAt([[4, 4, 1]], [[4, 4, 2]]), // e4 contested
+    });
+    const e4 = rowsOf(container).get("e4")!;
+    assert.match(e4.className, /controls-both/);
+    assert.equal(countOf(e4, "own"), "1");
+    assert.equal(countOf(e4, "enemy"), "2");
+  });
+
+  it("styles the control tints and counts", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /\.square\.controls-own\s*\{[^}]*background-image/);
+    assert.match(css, /\.square\.controls-enemy\s*\{[^}]*background-image/);
+    assert.match(css, /\.square\.controls-both\s*\{[^}]*linear-gradient/);
+    assert.match(css, /\.control-count\.own\s*\{[^}]*\}/);
+    assert.match(css, /\.control-count\.enemy\s*\{[^}]*\}/);
+  });
+});
+
 // REQ: turn_display, captured_pieces, new_game, flip_board
 describe("page layout", () => {
   it("keeps the status line above the board, captures below, and new game last", () => {
@@ -345,13 +415,14 @@ describe("page layout", () => {
     const capturedAt = html.indexOf('id="captured"');
     const flipAt = html.indexOf('id="flip-board"');
     const autoFlipAt = html.indexOf('id="auto-flip"');
+    const hintsAt = html.indexOf('id="hints"');
     const newGameAt = html.indexOf('id="new-game"');
     const versionAt = html.indexOf('id="client-version"');
     assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1);
-    assert.ok(flipAt !== -1 && autoFlipAt !== -1 && newGameAt !== -1 && versionAt !== -1);
+    assert.ok(flipAt !== -1 && autoFlipAt !== -1 && hintsAt !== -1 && newGameAt !== -1 && versionAt !== -1);
     assert.ok(html.includes("checking for updates"));
     assert.ok(statusAt < boardAt && boardAt < capturedAt);
-    assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < newGameAt);
+    assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < hintsAt && hintsAt < newGameAt);
     assert.ok(newGameAt < versionAt);
   });
 

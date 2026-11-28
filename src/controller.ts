@@ -1,6 +1,7 @@
 import {
   applyMove,
   capturedSummary,
+  controlCounts,
   createInitialBoard,
   findKing,
   gameStatus,
@@ -23,9 +24,10 @@ export interface GameState {
   readonly inCheck: boolean;
   readonly orientation: Color;
   readonly autoFlip: boolean;
+  readonly hints: boolean;
 }
 
-// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board
+// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints
 export function createGame(): GameState {
   return {
     board: createInitialBoard(),
@@ -39,6 +41,7 @@ export function createGame(): GameState {
     inCheck: false,
     orientation: "white",
     autoFlip: false,
+    hints: false,
   };
 }
 
@@ -136,6 +139,7 @@ export function handleSquareClick(state: GameState, file: number, row: number): 
         inCheck: outcome.inCheck,
         orientation: state.autoFlip ? turn : state.orientation,
         autoFlip: state.autoFlip,
+        hints: state.hints,
       };
     }
     if (piece !== null && piece.color === state.turn) {
@@ -179,6 +183,7 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         castlingRights: state.castlingRights,
         orientation: state.orientation,
         autoFlip: state.autoFlip,
+        hints: state.hints,
       }),
     );
   } catch {
@@ -236,7 +241,7 @@ function isValidSave(
   return true;
 }
 
-// REQ: session_persistence, game_end, flip_board
+// REQ: session_persistence, game_end, flip_board, control_hints
 export function loadGame(storage: StorageLike): GameState | null {
   let raw: string | null;
   try {
@@ -249,9 +254,10 @@ export function loadGame(storage: StorageLike): GameState | null {
     const data: unknown = JSON.parse(raw);
     if (!isValidSave(data)) return null;
     const save = data as Record<string, unknown>;
-    // Orientation and auto-flip postdate older saves: default them.
+    // Orientation, auto-flip, and hints postdate older saves: default them.
     const orientation = save.orientation === "black" ? "black" : "white";
     const autoFlip = save.autoFlip === true;
+    const hints = save.hints === true;
     const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
     return {
       board: data.board,
@@ -265,6 +271,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       inCheck: outcome.inCheck,
       orientation,
       autoFlip,
+      hints,
     };
   } catch {
     return null;
@@ -330,6 +337,7 @@ export interface StartGameOptions {
   readonly newGameElement?: ElementLike | null;
   readonly flipElement?: ElementLike | null;
   readonly autoFlipElement?: ElementLike | null;
+  readonly hintsElement?: ElementLike | null;
   readonly versionElement?: ElementLike | null;
   readonly pollIntervalMs?: number;
   readonly getVersion?: () => Promise<string>;
@@ -344,11 +352,18 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   };
   const render = (): void => {
     const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;
+    const counts = state.hints ? controlCounts(state.board) : null;
     renderBoard(state.board, container, doc, {
       selected: state.selected,
       legalTargets: state.legalTargets,
       check: checkedKing,
       orientation: state.orientation,
+      control:
+        counts === null
+          ? null
+          : state.turn === "white"
+            ? { own: counts.white, enemy: counts.black }
+            : { own: counts.black, enemy: counts.white },
       onSquareClick(file, row) {
         state = handleSquareClick(state, file, row);
         persist();
@@ -372,7 +387,19 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.autoFlipElement) {
       options.autoFlipElement.checked = state.autoFlip;
     }
+    if (options?.hintsElement) {
+      options.hintsElement.checked = state.hints;
+    }
   };
+  // REQ: control_hints
+  if (options?.hintsElement) {
+    const checkbox = options.hintsElement;
+    checkbox.addEventListener("change", () => {
+      state = { ...state, hints: checkbox.checked === true };
+      persist();
+      render();
+    });
+  }
   // REQ: flip_board
   if (options?.flipElement) {
     const button = options.flipElement;

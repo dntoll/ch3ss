@@ -138,6 +138,15 @@ clicking an empty non-target square clears it.
 
 Covered by: tests/controller.test.ts, tests/view.test.ts.
 
+## control_hints
+
+A Hints checkbox tints squares by control from the side to move's point of
+view: green where it attacks, red where the opponent attacks, split
+half-and-half where both attack. Each tinted square also shows how many
+pieces of each side attack it; zeros are hidden.
+
+Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
+
 ## move_piece_ui
 
 Clicking a highlighted legal square moves the selected piece there

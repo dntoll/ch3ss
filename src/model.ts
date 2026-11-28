@@ -36,26 +36,38 @@ export function isOnBoard(file: number, row: number): boolean {
   return file >= 0 && file < BOARD_SIZE && row >= 0 && row < BOARD_SIZE;
 }
 
-function slideMoves(board: Board, file: number, row: number, directions: readonly (readonly [number, number])[]): Position[] {
-  const piece = board[row][file];
-  const moves: Position[] = [];
-  if (piece === null) return moves;
+function raySquares(board: Board, file: number, row: number, directions: readonly (readonly [number, number])[]): Position[] {
+  const squares: Position[] = [];
   for (const [dx, dy] of directions) {
     let f = file + dx;
     let r = row + dy;
     while (isOnBoard(f, r)) {
-      const target = board[r][f];
-      if (target === null) {
-        moves.push({ file: f, row: r });
-      } else {
-        if (target.color !== piece.color) moves.push({ file: f, row: r });
-        break;
-      }
+      squares.push({ file: f, row: r });
+      if (board[r][f] !== null) break;
       f += dx;
       r += dy;
     }
   }
-  return moves;
+  return squares;
+}
+
+function slideMoves(board: Board, file: number, row: number, directions: readonly (readonly [number, number])[]): Position[] {
+  const piece = board[row][file];
+  if (piece === null) return [];
+  return raySquares(board, file, row, directions).filter((square) => {
+    const target = board[square.row][square.file];
+    return target === null || target.color !== piece.color;
+  });
+}
+
+function stepSquares(file: number, row: number, offsets: readonly (readonly [number, number])[]): Position[] {
+  const squares: Position[] = [];
+  for (const [dx, dy] of offsets) {
+    const f = file + dx;
+    const r = row + dy;
+    if (isOnBoard(f, r)) squares.push({ file: f, row: r });
+  }
+  return squares;
 }
 
 const ROOK_DIRECTIONS = [
@@ -101,16 +113,66 @@ const KING_OFFSETS = [
 
 function stepMoves(board: Board, file: number, row: number, offsets: readonly (readonly [number, number])[]): Position[] {
   const piece = board[row][file];
-  const moves: Position[] = [];
-  if (piece === null) return moves;
-  for (const [dx, dy] of offsets) {
+  if (piece === null) return [];
+  return stepSquares(file, row, offsets).filter((square) => {
+    const target = board[square.row][square.file];
+    return target === null || target.color !== piece.color;
+  });
+}
+
+function pawnAttacks(file: number, row: number, color: Color): Position[] {
+  const forward = color === "white" ? -1 : 1;
+  const squares: Position[] = [];
+  for (const dx of [-1, 1]) {
     const f = file + dx;
-    const r = row + dy;
-    if (!isOnBoard(f, r)) continue;
-    const target = board[r][f];
-    if (target === null || target.color !== piece.color) moves.push({ file: f, row: r });
+    const r = row + forward;
+    if (isOnBoard(f, r)) squares.push({ file: f, row: r });
   }
-  return moves;
+  return squares;
+}
+
+// REQ: control_hints - every square the piece attacks, whether occupied or
+// not. Pawns only attack diagonally; the king's castling leap is not an
+// attack.
+function attackSquares(board: Board, file: number, row: number): Position[] {
+  const piece = board[row][file];
+  if (piece === null) return [];
+  switch (piece.type) {
+    case "pawn":
+      return pawnAttacks(file, row, piece.color);
+    case "knight":
+      return stepSquares(file, row, KNIGHT_OFFSETS);
+    case "king":
+      return stepSquares(file, row, KING_OFFSETS);
+    case "bishop":
+      return raySquares(board, file, row, BISHOP_DIRECTIONS);
+    case "rook":
+      return raySquares(board, file, row, ROOK_DIRECTIONS);
+    case "queen":
+      return raySquares(board, file, row, QUEEN_DIRECTIONS);
+  }
+}
+
+export interface ControlCounts {
+  readonly white: number[][];
+  readonly black: number[][];
+}
+
+// REQ: control_hints
+export function controlCounts(board: Board): ControlCounts {
+  const empty = (): number[][] =>
+    Array.from({ length: BOARD_SIZE }, () => Array<number>(BOARD_SIZE).fill(0));
+  const counts: Record<Color, number[][]> = { white: empty(), black: empty() };
+  for (let row = 0; row < BOARD_SIZE; row++) {
+    for (let file = 0; file < BOARD_SIZE; file++) {
+      const piece = board[row][file];
+      if (piece === null) continue;
+      for (const square of attackSquares(board, file, row)) {
+        counts[piece.color][square.row][square.file] += 1;
+      }
+    }
+  }
+  return counts;
 }
 
 function opposite(color: Color): Color {

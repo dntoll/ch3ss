@@ -1,6 +1,6 @@
-import { applyMove, capturedSummary, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
+import { applyMove, capturedSummary, controlCounts, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
 import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.js";
-// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board
+// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints
 export function createGame() {
     return {
         board: createInitialBoard(),
@@ -14,6 +14,7 @@ export function createGame() {
         inCheck: false,
         orientation: "white",
         autoFlip: false,
+        hints: false,
     };
 }
 function rookHomeRight(file, row) {
@@ -92,6 +93,7 @@ export function handleSquareClick(state, file, row) {
                 inCheck: outcome.inCheck,
                 orientation: state.autoFlip ? turn : state.orientation,
                 autoFlip: state.autoFlip,
+                hints: state.hints,
             };
         }
         if (piece !== null && piece.color === state.turn) {
@@ -123,6 +125,7 @@ export function saveGame(state, storage) {
             castlingRights: state.castlingRights,
             orientation: state.orientation,
             autoFlip: state.autoFlip,
+            hints: state.hints,
         }));
     }
     catch {
@@ -176,7 +179,7 @@ function isValidSave(data) {
     }
     return true;
 }
-// REQ: session_persistence, game_end, flip_board
+// REQ: session_persistence, game_end, flip_board, control_hints
 export function loadGame(storage) {
     let raw;
     try {
@@ -192,9 +195,10 @@ export function loadGame(storage) {
         if (!isValidSave(data))
             return null;
         const save = data;
-        // Orientation and auto-flip postdate older saves: default them.
+        // Orientation, auto-flip, and hints postdate older saves: default them.
         const orientation = save.orientation === "black" ? "black" : "white";
         const autoFlip = save.autoFlip === true;
+        const hints = save.hints === true;
         const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
         return {
             board: data.board,
@@ -208,6 +212,7 @@ export function loadGame(storage) {
             inCheck: outcome.inCheck,
             orientation,
             autoFlip,
+            hints,
         };
     }
     catch {
@@ -265,11 +270,17 @@ export function startGame(container, doc, options) {
     };
     const render = () => {
         const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;
+        const counts = state.hints ? controlCounts(state.board) : null;
         renderBoard(state.board, container, doc, {
             selected: state.selected,
             legalTargets: state.legalTargets,
             check: checkedKing,
             orientation: state.orientation,
+            control: counts === null
+                ? null
+                : state.turn === "white"
+                    ? { own: counts.white, enemy: counts.black }
+                    : { own: counts.black, enemy: counts.white },
             onSquareClick(file, row) {
                 state = handleSquareClick(state, file, row);
                 persist();
@@ -290,7 +301,19 @@ export function startGame(container, doc, options) {
         if (options?.autoFlipElement) {
             options.autoFlipElement.checked = state.autoFlip;
         }
+        if (options?.hintsElement) {
+            options.hintsElement.checked = state.hints;
+        }
     };
+    // REQ: control_hints
+    if (options?.hintsElement) {
+        const checkbox = options.hintsElement;
+        checkbox.addEventListener("change", () => {
+            state = { ...state, hints: checkbox.checked === true };
+            persist();
+            render();
+        });
+    }
     // REQ: flip_board
     if (options?.flipElement) {
         const button = options.flipElement;

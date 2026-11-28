@@ -21,6 +21,7 @@ startGame(container, document, {
   newGameElement: document.getElementById("new-game"),
   flipElement: document.getElementById("flip-board"),
   autoFlipElement: document.getElementById("auto-flip"),
+  hintsElement: document.getElementById("hints"),
   storage: getStorage(),
   versionElement: document.getElementById("client-version"),
   pollIntervalMs: 5000,

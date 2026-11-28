@@ -102,6 +102,19 @@ export function renderBoard(board, container, doc, options) {
                 classes.push("legal-move");
             if (isSelected(options?.check, file, row))
                 classes.push("check");
+            // REQ: control_hints - green where you attack, red where the
+            // opponent attacks, split where both do, with attacker counts.
+            const ownControl = options?.control?.own[row]?.[file] ?? 0;
+            const enemyControl = options?.control?.enemy[row]?.[file] ?? 0;
+            if (ownControl > 0 && enemyControl > 0) {
+                classes.push("controls-both");
+            }
+            else if (ownControl > 0) {
+                classes.push("controls-own");
+            }
+            else if (enemyControl > 0) {
+                classes.push("controls-enemy");
+            }
             square.className = classes.join(" ");
             square.setAttribute("data-square", squareName(file, row));
             // REQ: board_coordinates - ranks down the shown left edge, files
@@ -117,6 +130,18 @@ export function renderBoard(board, container, doc, options) {
                 fileLabel.className = "coordinate file";
                 fileLabel.textContent = FILES[file];
                 square.appendChild(fileLabel);
+            }
+            if (ownControl > 0) {
+                const ownCount = doc.createElement("span");
+                ownCount.className = "control-count own";
+                ownCount.textContent = String(ownControl);
+                square.appendChild(ownCount);
+            }
+            if (enemyControl > 0) {
+                const enemyCount = doc.createElement("span");
+                enemyCount.className = "control-count enemy";
+                enemyCount.textContent = String(enemyControl);
+                square.appendChild(enemyCount);
             }
             const piece = board[row][file];
             if (piece !== null) {

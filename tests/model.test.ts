@@ -4,6 +4,7 @@ import {
   BOARD_SIZE,
   applyMove,
   capturedSummary,
+  controlCounts,
   createInitialBoard,
   gameStatus,
   initialCastlingRights,
@@ -475,6 +476,34 @@ describe("captured pieces", () => {
     assert.deepEqual(summary.white, []);
     assert.deepEqual(summary.black, []);
     assert.equal(summary.lead, 0);
+  });
+});
+
+// REQ: control_hints
+describe("control counts", () => {
+  it("counts pawn attacks on the starting position", () => {
+    const { white, black } = controlCounts(createInitialBoard());
+    assert.equal(white[5][3], 2); // d3 attacked by the c2 and e2 pawns
+    assert.equal(black[2][4], 2); // e6 attacked by the d7 and f7 pawns
+    assert.equal(white[4][4], 0); // e4 attacked by nothing yet
+    assert.equal(black[4][4], 0);
+  });
+
+  it("adds up multiple attackers on one square", () => {
+    const board = emptyBoard();
+    board[5][2] = { type: "knight", color: "white" }; // c3
+    board[5][4] = { type: "knight", color: "white" }; // e3
+    const { white } = controlCounts(board);
+    assert.equal(white[3][3], 2); // d5 attacked by both knights
+  });
+
+  it("slides attacks through to the first blocker", () => {
+    const board = emptyBoard();
+    board[0][4] = { type: "rook", color: "black" }; // e8
+    const { black, white } = controlCounts(board);
+    assert.equal(black[4][4], 1); // e4 in the rook's line
+    assert.equal(black[0][4], 0); // the rook does not attack its own square
+    assert.deepEqual(white.flat().every((count) => count === 0), true);
   });
 });
 

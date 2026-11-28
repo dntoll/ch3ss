@@ -685,6 +685,80 @@ describe("turning the board", () => {
   });
 });
 
+// REQ: control_hints
+describe("control hints wiring", () => {
+  function squareClasses(container: FakeContainer, name: string): string {
+    return squareByName(container, name).className;
+  }
+
+  function countTexts(container: FakeContainer, name: string): string[] {
+    return squareByName(container, name)
+      .children.filter((child) => child.className.startsWith("control-count"))
+      .map((child) => child.textContent ?? "")
+      .sort();
+  }
+
+  it("is off by default", () => {
+    assert.equal(createGame().hints, false);
+  });
+
+  it("tints squares the side to move attacks with attacker counts", () => {
+    const container = makeContainer();
+    const checkbox = makeCheckbox();
+    startGame(container, makeDoc(), { hintsElement: checkbox });
+    checkbox.setChecked(true);
+    assert.match(squareClasses(container, "d3"), /controls-own/);
+    assert.deepEqual(countTexts(container, "d3"), ["2"]);
+    assert.match(squareClasses(container, "e6"), /controls-enemy/);
+    assert.deepEqual(countTexts(container, "e6"), ["2"]);
+    assert.doesNotMatch(squareClasses(container, "e4"), /controls/);
+    assert.deepEqual(countTexts(container, "e4"), []);
+  });
+
+  it("clears the tints when hints are turned off", () => {
+    const container = makeContainer();
+    const checkbox = makeCheckbox();
+    startGame(container, makeDoc(), { hintsElement: checkbox });
+    checkbox.setChecked(true);
+    assert.match(squareClasses(container, "d3"), /controls-own/);
+    checkbox.setChecked(false);
+    assert.doesNotMatch(squareClasses(container, "d3"), /controls/);
+    assert.deepEqual(countTexts(container, "d3"), []);
+  });
+
+  it("restores hints from the save", () => {
+    const storage = memoryStorage();
+    const container = makeContainer();
+    const checkbox = makeCheckbox();
+    startGame(container, makeDoc(), { storage, hintsElement: checkbox });
+    checkbox.setChecked(true);
+    squareByName(container, "e2").click();
+    squareByName(container, "e4").click();
+    const fresh = makeContainer();
+    const freshBox = makeCheckbox();
+    startGame(fresh, makeDoc(), { storage, hintsElement: freshBox });
+    assert.equal(freshBox.checked, true);
+    assert.match(squareByName(fresh, "d3").className, /controls-enemy/);
+  });
+
+  it("loads saves from before hints existed", () => {
+    const storage = memoryStorage();
+    storage.store["chess-game-v2"] = JSON.stringify({
+      board: createInitialBoard(),
+      turn: "black",
+      enPassantTarget: null,
+      castlingRights: {
+        whiteKingside: true,
+        whiteQueenside: true,
+        blackKingside: true,
+        blackQueenside: true,
+      },
+    });
+    const restored = loadGame(storage);
+    assert.equal(restored?.hints, false);
+  });
+});
+
 // REQ: select_piece, move_piece_ui
 describe("startGame", () => {
   it("renders 64 clickable squares and plays e2-e4 through clicks", () => {
