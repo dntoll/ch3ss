@@ -5,12 +5,16 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && esbuild vendor/js-chess-engine-entry.js --bundle --format=esm --outfile=public/js/js-chess-engine.js --log-level=error",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/model.test.ts tests/view.test.ts tests/controller.test.ts tests/server.test.js tests/requirements.test.js"
+    "test": "node --test tests/model.test.ts tests/view.test.ts tests/controller.test.ts tests/engine.test.ts tests/server.test.js tests/requirements.test.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "js-chess-engine": "^2.4.6"
   }
 }

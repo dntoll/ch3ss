@@ -12,6 +12,7 @@ import {
   isInCheck,
   legalMoves,
   materialScore,
+  toFen,
 } from "../src/model.ts";
 import type { Board } from "../src/model.ts";
 
@@ -526,6 +527,41 @@ describe("control counts", () => {
     assert.equal(black[4][4], 1); // e4 in the rook's line
     assert.equal(black[0][4], 0); // the rook does not attack its own square
     assert.deepEqual(white.flat().every((count) => count === 0), true);
+  });
+});
+
+// REQ: computer_opponent
+describe("FEN export", () => {
+  it("exports the starting position", () => {
+    assert.equal(
+      toFen(createInitialBoard(), "white", initialCastlingRights(), null),
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    );
+  });
+
+  it("exports the side to move and an en passant square", () => {
+    const board = emptyBoard();
+    board[3][4] = { type: "pawn", color: "white" }; // e5
+    board[3][3] = { type: "pawn", color: "black" }; // d5
+    assert.equal(
+      toFen(board, "white", null, { file: 3, row: 2 }),
+      "8/8/8/3pP3/8/8/8/8 w - d6 0 1",
+    );
+  });
+
+  it("omits an en passant square nobody can take", () => {
+    const board = emptyBoard();
+    board[4][4] = { type: "pawn", color: "white" }; // e4
+    assert.equal(toFen(board, "black", null, { file: 4, row: 5 }), "8/8/8/8/4P3/8/8/8 b - - 0 1");
+  });
+
+  it("drops castling rights without a corner rook", () => {
+    const board = createInitialBoard();
+    board[7][7] = null; // h1 rook gone
+    assert.equal(
+      toFen(board, "white", initialCastlingRights(), null),
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBN1 w Qkq - 0 1",
+    );
   });
 });
 

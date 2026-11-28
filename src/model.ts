@@ -12,6 +12,8 @@ export type Board = Square[][];
 // REQ: board_dimensions
 export const BOARD_SIZE = 8;
 
+export const FILES = "abcdefgh";
+
 const BACK_RANK: PieceType[] = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"];
 
 function backRank(color: Color): Square[] {
@@ -452,6 +454,71 @@ export function allLegalMoves(
     }
   }
   return moves;
+}
+
+const FEN_PIECES: Record<PieceType, string> = {
+  king: "k",
+  queen: "q",
+  rook: "r",
+  bishop: "b",
+  knight: "n",
+  pawn: "p",
+};
+
+function isCornerRook(board: Board, file: number, row: number, color: Color): boolean {
+  const piece = isOnBoard(file, row) ? board[row][file] : null;
+  return piece?.type === "rook" && piece.color === color;
+}
+
+// REQ: computer_opponent
+export function toFen(
+  board: Board,
+  turn: Color,
+  castlingRights: CastlingRights | null,
+  enPassantTarget: Position | null,
+): string {
+  const ranks: string[] = [];
+  for (let row = 0; row < BOARD_SIZE; row++) {
+    let rank = "";
+    let empty = 0;
+    for (let file = 0; file < BOARD_SIZE; file++) {
+      const piece = board[row][file];
+      if (piece === null) {
+        empty += 1;
+        continue;
+      }
+      if (empty > 0) {
+        rank += String(empty);
+        empty = 0;
+      }
+      const letter = FEN_PIECES[piece.type];
+      rank += piece.color === "white" ? letter.toUpperCase() : letter;
+    }
+    if (empty > 0) rank += String(empty);
+    ranks.push(rank);
+  }
+  let castling = "";
+  if (castlingRights?.whiteKingside && isCornerRook(board, 7, 7, "white")) castling += "K";
+  if (castlingRights?.whiteQueenside && isCornerRook(board, 0, 7, "white")) castling += "Q";
+  if (castlingRights?.blackKingside && isCornerRook(board, 7, 0, "black")) castling += "k";
+  if (castlingRights?.blackQueenside && isCornerRook(board, 0, 0, "black")) castling += "q";
+  // List the passed-over square only when the side to move can actually
+  // capture on it, as FEN requires.
+  const forward = turn === "white" ? -1 : 1;
+  const capturable =
+    enPassantTarget !== null &&
+    enPassantTarget !== undefined &&
+    [-1, 1].some((dx) => {
+      const hunter = isOnBoard(enPassantTarget.file + dx, enPassantTarget.row - forward)
+        ? board[enPassantTarget.row - forward][enPassantTarget.file + dx]
+        : null;
+      return hunter?.type === "pawn" && hunter.color === turn;
+    });
+  const target =
+    capturable && enPassantTarget
+      ? `${FILES[enPassantTarget.file]}${BOARD_SIZE - enPassantTarget.row}`
+      : "-";
+  return `${ranks.join("/")} ${turn === "white" ? "w" : "b"} ${castling === "" ? "-" : castling} ${target} 0 1`;
 }
 
 // REQ: game_end

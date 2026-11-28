@@ -120,10 +120,11 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 
 The player can face the computer as White or Black, or two players can
 share the board. The mode dropdown chooses player-vs-player or which
-color the human plays; the computer replies to every human move with a
-random legal move after a short delay.
+color the human plays; the computer (js-chess-engine, level 3) replies to
+every human move after a short delay, falling back to a random legal move
+if its suggestion is illegal. Our board converts to FEN for the engine.
 
-Covered by: tests/model.test.ts, tests/controller.test.ts.
+Covered by: tests/model.test.ts, tests/controller.test.ts, tests/engine.test.ts.
 
 ## board_coordinates
 

@@ -1,4 +1,4 @@
-import { BOARD_SIZE } from "./model.ts";
+import { BOARD_SIZE, FILES } from "./model.ts";
 import type {
   Board,
   CapturedSummary,
@@ -37,8 +37,6 @@ export interface RenderOptions {
   readonly control?: ControlHints | null;
   readonly onSquareClick?: (file: number, row: number) => void;
 }
-
-const FILES = "abcdefgh";
 
 const GLYPHS: Record<Piece["type"], Record<Piece["color"], string>> = {
   king: { white: "♔", black: "♚" },

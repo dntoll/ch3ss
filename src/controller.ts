@@ -10,6 +10,8 @@ import {
   legalMoves,
 } from "./model.ts";
 import type { Board, CastlingRights, Color, GameOutcome, Move, Position } from "./model.ts";
+import { engineChooseMove } from "./engine.ts";
+import type { EngineChooser } from "./engine.ts";
 import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { DocumentLike, ElementLike } from "./view.ts";
 
@@ -150,15 +152,28 @@ export function chooseRandomMove(moves: readonly Move[], random: () => number = 
   return moves[Math.floor(random() * moves.length) % moves.length];
 }
 
+function sameMove(a: Move, b: Move): boolean {
+  return (
+    a.fromFile === b.fromFile &&
+    a.fromRow === b.fromRow &&
+    a.toFile === b.toFile &&
+    a.toRow === b.toRow
+  );
+}
+
 // REQ: computer_opponent
-export function maybeComputerMove(state: GameState, random: () => number = Math.random): GameState {
+export function maybeComputerMove(
+  state: GameState,
+  choose: EngineChooser = engineChooseMove,
+  random: () => number = Math.random,
+): GameState {
   if (state.mode !== "vs-computer" || state.turn === state.humanColor || state.status !== "playing") {
     return state;
   }
-  const move = chooseRandomMove(
-    allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights),
-    random,
-  );
+  const all = allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights);
+  if (all.length === 0) return state;
+  const pick = choose(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+  const move = pick !== null && all.some((m) => sameMove(m, pick)) ? pick : chooseRandomMove(all, random);
   if (move === null) return state;
   return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
 }

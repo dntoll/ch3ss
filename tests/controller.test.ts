@@ -792,11 +792,37 @@ describe("computer opponent", () => {
     let game = newGame("vs-computer", "white");
     game = handleSquareClick(game, 4, 6);
     game = handleSquareClick(game, 4, 4); // e4
-    const reply = maybeComputerMove(game, () => 0);
+    const reply = maybeComputerMove(game, () => null, () => 0);
     assert.equal(reply.turn, "white");
     assert.equal(reply.status, "playing");
     assert.notDeepEqual(reply.board, game.board);
     assert.equal(reply.board.flat().filter((s) => s !== null).length, 32);
+  });
+
+  it("prefers the engine move when it is legal", () => {
+    let game = newGame("vs-computer", "white");
+    game = handleSquareClick(game, 4, 6);
+    game = handleSquareClick(game, 4, 4); // e4
+    const reply = maybeComputerMove(
+      game,
+      () => ({ fromFile: 4, fromRow: 1, toFile: 4, toRow: 3 }), // e7-e5
+      () => 0,
+    );
+    assert.deepEqual(reply.board[3][4], { type: "pawn", color: "black" });
+    assert.equal(reply.turn, "white");
+  });
+
+  it("falls back to random when the engine suggests an illegal move", () => {
+    let game = newGame("vs-computer", "white");
+    game = handleSquareClick(game, 4, 6);
+    game = handleSquareClick(game, 4, 4); // e4
+    const reply = maybeComputerMove(
+      game,
+      () => ({ fromFile: 4, fromRow: 6, toFile: 4, toRow: 5 }), // e2-e3: empty origin
+      () => 0,
+    );
+    assert.equal(reply.turn, "white");
+    assert.notDeepEqual(reply.board, game.board);
   });
 
   it("picks among moves using the injected random source", () => {

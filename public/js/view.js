@@ -1,5 +1,4 @@
-import { BOARD_SIZE } from "./model.js";
-const FILES = "abcdefgh";
+import { BOARD_SIZE, FILES } from "./model.js";
 const GLYPHS = {
     king: { white: "♔", black: "♚" },
     queen: { white: "♕", black: "♛" },

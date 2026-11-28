@@ -1,4 +1,5 @@
 import { allLegalMoves, applyMove, capturedSummary, controlCounts, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
+import { engineChooseMove } from "./engine.js";
 import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.js";
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints
 export function createGame() {
@@ -99,12 +100,22 @@ export function chooseRandomMove(moves, random = Math.random) {
         return null;
     return moves[Math.floor(random() * moves.length) % moves.length];
 }
+function sameMove(a, b) {
+    return (a.fromFile === b.fromFile &&
+        a.fromRow === b.fromRow &&
+        a.toFile === b.toFile &&
+        a.toRow === b.toRow);
+}
 // REQ: computer_opponent
-export function maybeComputerMove(state, random = Math.random) {
+export function maybeComputerMove(state, choose = engineChooseMove, random = Math.random) {
     if (state.mode !== "vs-computer" || state.turn === state.humanColor || state.status !== "playing") {
         return state;
     }
-    const move = chooseRandomMove(allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights), random);
+    const all = allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights);
+    if (all.length === 0)
+        return state;
+    const pick = choose(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    const move = pick !== null && all.some((m) => sameMove(m, pick)) ? pick : chooseRandomMove(all, random);
     if (move === null)
         return state;
     return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
