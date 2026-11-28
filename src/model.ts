@@ -136,7 +136,7 @@ function pawnAttacks(file: number, row: number, color: Color): Position[] {
 // REQ: control_hints - every square the piece attacks, whether occupied or
 // not. Pawns only attack diagonally; the king's castling leap is not an
 // attack.
-export function attackSquares(board: Board, file: number, row: number): Position[] {
+function attackSquares(board: Board, file: number, row: number): Position[] {
   const piece = board[row][file];
   if (piece === null) return [];
   switch (piece.type) {

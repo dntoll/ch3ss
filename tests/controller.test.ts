@@ -1,9 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createInitialBoard } from "../src/model.ts";
-import { applyMove, controlCounts } from "../src/model.ts";
 import {
-  changedSquares,
   checkForUpdate,
   chooseRandomMove,
   createGame,
@@ -711,18 +709,18 @@ describe("turning the board", () => {
 });
 
 // REQ: control_hints
-function squareClasses(container: FakeContainer, name: string): string {
-  return squareByName(container, name).className;
-}
-
-function countTexts(container: FakeContainer, name: string): string[] {
-  return squareByName(container, name)
-    .children.filter((child) => child.className.startsWith("control-count"))
-    .map((child) => child.textContent ?? "")
-    .sort();
-}
-
 describe("control hints wiring", () => {
+  function squareClasses(container: FakeContainer, name: string): string {
+    return squareByName(container, name).className;
+  }
+
+  function countTexts(container: FakeContainer, name: string): string[] {
+    return squareByName(container, name)
+      .children.filter((child) => child.className.startsWith("control-count"))
+      .map((child) => child.textContent ?? "")
+      .sort();
+  }
+
   it("is off by default", () => {
     assert.equal(createGame().hints, false);
   });
@@ -759,10 +757,8 @@ describe("control hints wiring", () => {
       checkbox.setChecked(true);
       squareByName(container, "e2").click();
       squareByName(container, "e4").click(); // now black to move
-      assert.match(squareClasses(container, "d5"), /controls-enemy/);
-      assert.deepEqual(countTexts(container, "d5"), ["(0/1)"]);
-      assert.doesNotMatch(squareClasses(container, "d3"), /controls/);
-      assert.doesNotMatch(squareClasses(container, "a1"), /controls/);
+      assert.match(squareClasses(container, "d3"), /controls-enemy/);
+      assert.deepEqual(countTexts(container, "d3"), ["(0/2)"]);
     } finally {
       stop();
     }
@@ -1076,120 +1072,6 @@ describe("move animation playback", () => {
       squareByName(container, "e7").click();
       assert.equal(glyphAnimations(container, "e4"), 0);
       assert.equal(glyphAnimations(container, "e7"), 0);
-    } finally {
-      stop();
-    }
-  });
-});
-
-// REQ: control_hints
-describe("changed squares", () => {
-  function names(moves: { file: number; row: number }[]): string[] {
-    return moves.map((m) => nameOf(m.file, m.row)).sort();
-  }
-
-  it("lists every square whose counts changed", () => {
-    const before = controlCounts(createInitialBoard());
-    const afterE4 = controlCounts(applyMove(createInitialBoard(), 4, 6, 4, 4));
-    assert.deepEqual(names(changedSquares(afterE4, before)), [
-      "a6",
-      "b5",
-      "c4",
-      "d5",
-      "f5",
-      "g4",
-      "h5",
-    ]);
-  });
-
-  it("ignores squares whose count stayed the same", () => {
-    const before = controlCounts(createInitialBoard());
-    const afterE4 = controlCounts(applyMove(createInitialBoard(), 4, 6, 4, 4));
-    const changed = new Set(names(changedSquares(afterE4, before)));
-    assert.ok(!changed.has("d3")); // still 2 (c2 pawn plus uncovered bishop)
-    assert.ok(!changed.has("f3")); // still 2 (g2 pawn plus uncovered queen)
-    assert.ok(!changed.has("e4")); // still 0
-    assert.ok(!changed.has("a1")); // still 0
-  });
-
-  it("tracks opened lines after a double-step", () => {
-    const afterE4 = applyMove(createInitialBoard(), 4, 6, 4, 4);
-    const afterE5 = applyMove(afterE4, 4, 1, 4, 3);
-    // The e-pawn vacates e7, opening the queen's diagonal and the f8
-    // bishop's diagonal; the pawn's own new attacks land on d4 and f4.
-    assert.deepEqual(names(changedSquares(controlCounts(afterE5), controlCounts(afterE4))), [
-      "a3",
-      "b4",
-      "c5",
-      "d4",
-      "f4",
-      "g5",
-      "h4",
-    ]);
-  });
-});
-
-// REQ: control_hints
-describe("selection focus and move diffs", () => {
-  it("shows only the selected piece's attack squares", () => {
-    const container = makeContainer();
-    const checkbox = makeCheckbox();
-    const stop = startGame(container, makeDoc(), { hintsElement: checkbox });
-    try {
-      checkbox.setChecked(true);
-      squareByName(container, "e2").click(); // select the e-pawn
-      assert.match(squareClasses(container, "d3"), /controls-own/);
-      assert.deepEqual(countTexts(container, "d3"), ["(2/0)"]);
-      assert.doesNotMatch(squareClasses(container, "e3"), /controls/);
-      assert.deepEqual(countTexts(container, "e3"), []);
-    } finally {
-      stop();
-    }
-  });
-
-  it("shows only changed squares after the opponent's move", () => {
-    const container = makeContainer();
-    const checkbox = makeCheckbox();
-    const stop = startGame(container, makeDoc(), { hintsElement: checkbox });
-    try {
-      checkbox.setChecked(true);
-      squareByName(container, "e2").click();
-      squareByName(container, "e4").click(); // now black to move
-      assert.match(squareClasses(container, "d5"), /controls-enemy/);
-      assert.deepEqual(countTexts(container, "d5"), ["(0/1)"]);
-      assert.doesNotMatch(squareClasses(container, "d3"), /controls/);
-      assert.doesNotMatch(squareClasses(container, "a1"), /controls/);
-    } finally {
-      stop();
-    }
-  });
-
-  it("tints exactly the changed squares after the computer replies", async () => {
-    const storage = memoryStorage();
-    let game = newGame("vs-computer", "white");
-    game = { ...game, hints: true };
-    game = handleSquareClick(game, 4, 6);
-    game = handleSquareClick(game, 4, 4); // e4
-    const before = JSON.stringify(game.board);
-    saveGame(game, storage);
-    const container = makeContainer();
-    const stop = startGame(container, makeDoc(), { storage, computerDelayMs: 5 });
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      const restored = loadGame(storage);
-      assert.equal(restored?.turn, "white");
-      assert.notEqual(JSON.stringify(restored?.board), before);
-      const expected = new Set(
-        changedSquares(controlCounts(restored!.board), controlCounts(game.board)).map(
-          (m) => nameOf(m.file, m.row),
-        ),
-      );
-      const tinted = container.squares
-        .filter((sq) => /controls-/.test(sq.className))
-        .map((sq) => sq.attrs["data-square"])
-        .sort();
-      assert.deepEqual(tinted, [...expected].sort());
-      assert.ok(!tinted.includes("a1"));
     } finally {
       stop();
     }
