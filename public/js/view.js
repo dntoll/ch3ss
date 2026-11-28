@@ -43,6 +43,10 @@ export function statusText(game) {
 export function renderStatus(element, text) {
     element.textContent = text;
 }
+// REQ: auto_reload
+export function renderVersion(element, version) {
+    element.textContent = version === null ? "" : `v ${version}`;
+}
 function renderCapturedRow(doc, side, captured, score) {
     const row = doc.createElement("div");
     row.className = `captured ${side}`;

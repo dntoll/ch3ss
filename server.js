@@ -43,7 +43,7 @@ function requestHandler(req, res) {
     return;
   }
   if (req.url === "/version") {
-    res.writeHead(200, { "Content-Type": "application/json" });
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify({ version: computeVersion() }));
     return;
   }

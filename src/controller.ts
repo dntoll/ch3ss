@@ -8,7 +8,7 @@ import {
   legalMoves,
 } from "./model.ts";
 import type { Board, CastlingRights, Color, GameOutcome, Position } from "./model.ts";
-import { renderBoard, renderCaptured, renderStatus, statusText } from "./view.ts";
+import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { DocumentLike, ElementLike } from "./view.ts";
 
 export interface GameState {
@@ -294,6 +294,7 @@ export async function checkForUpdate(
 export interface UpdateWatcherOptions {
   readonly getVersion: () => Promise<string>;
   readonly onNewVersion: () => void;
+  readonly onVersion?: (version: string) => void;
   readonly pollIntervalMs: number;
 }
 
@@ -305,7 +306,10 @@ export function watchForUpdates(options: UpdateWatcherOptions): () => void {
     if (!active) return;
     const { changed, latest } = await checkForUpdate(currentVersion, options.getVersion);
     if (!active) return;
-    if (latest !== null) currentVersion = latest;
+    if (latest !== null) {
+      currentVersion = latest;
+      options.onVersion?.(latest);
+    }
     if (changed) {
       active = false;
       clearInterval(timer);
@@ -326,6 +330,7 @@ export interface StartGameOptions {
   readonly newGameElement?: ElementLike | null;
   readonly flipElement?: ElementLike | null;
   readonly autoFlipElement?: ElementLike | null;
+  readonly versionElement?: ElementLike | null;
   readonly pollIntervalMs?: number;
   readonly getVersion?: () => Promise<string>;
   readonly onNewVersion?: () => void;
@@ -404,9 +409,11 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     });
   }
   if (options?.getVersion && options?.onNewVersion && options?.pollIntervalMs) {
+    const versionElement = options.versionElement ?? null;
     return watchForUpdates({
       getVersion: options.getVersion,
       onNewVersion: options.onNewVersion,
+      onVersion: versionElement ? (version) => renderVersion(versionElement, version) : undefined,
       pollIntervalMs: options.pollIntervalMs,
     });
   }

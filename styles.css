@@ -121,6 +121,15 @@ body {
   cursor: pointer;
 }
 
+/* REQ: auto_reload */
+#client-version {
+  margin-top: 8px;
+  color: #8a8a8a;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  text-align: center;
+}
+
 /* REQ: piece_size */
 .piece {
   font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;

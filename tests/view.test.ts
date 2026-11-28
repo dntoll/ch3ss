@@ -9,6 +9,7 @@ import {
   renderBoard,
   renderCaptured,
   renderStatus,
+  renderVersion,
   statusText,
 } from "../src/view.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
@@ -199,6 +200,14 @@ describe("game status display", () => {
     assert.equal(el.textContent, "White to move.");
   });
 
+  it("writes the client version into the footer", () => {
+    const el = makeFakeElement();
+    renderVersion(el, "abc123");
+    assert.equal(el.textContent, "v abc123");
+    renderVersion(el, null);
+    assert.equal(el.textContent, "");
+  });
+
   it("marks the checked king's square", () => {
     const container = makeFakeElement();
     renderBoard(createInitialBoard(), container, fakeDoc, { check: { file: 4, row: 7 } });
@@ -329,10 +338,12 @@ describe("page layout", () => {
     const flipAt = html.indexOf('id="flip-board"');
     const autoFlipAt = html.indexOf('id="auto-flip"');
     const newGameAt = html.indexOf('id="new-game"');
+    const versionAt = html.indexOf('id="client-version"');
     assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1);
-    assert.ok(flipAt !== -1 && autoFlipAt !== -1 && newGameAt !== -1);
+    assert.ok(flipAt !== -1 && autoFlipAt !== -1 && newGameAt !== -1 && versionAt !== -1);
     assert.ok(statusAt < boardAt && boardAt < capturedAt);
     assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < newGameAt);
+    assert.ok(newGameAt < versionAt);
   });
 
   it("styles the captured panel", () => {

@@ -95,6 +95,11 @@ export function renderStatus(element: ElementLike, text: string): void {
   element.textContent = text;
 }
 
+// REQ: auto_reload
+export function renderVersion(element: ElementLike, version: string | null): void {
+  element.textContent = version === null ? "" : `v ${version}`;
+}
+
 function renderCapturedRow(
   doc: DocumentLike,
   side: Color,

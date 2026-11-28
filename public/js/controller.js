@@ -1,5 +1,5 @@
 import { applyMove, capturedSummary, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, } from "./model.js";
-import { renderBoard, renderCaptured, renderStatus, statusText } from "./view.js";
+import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.js";
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board
 export function createGame() {
     return {
@@ -240,8 +240,10 @@ export function watchForUpdates(options) {
         const { changed, latest } = await checkForUpdate(currentVersion, options.getVersion);
         if (!active)
             return;
-        if (latest !== null)
+        if (latest !== null) {
             currentVersion = latest;
+            options.onVersion?.(latest);
+        }
         if (changed) {
             active = false;
             clearInterval(timer);
@@ -326,9 +328,11 @@ export function startGame(container, doc, options) {
         });
     }
     if (options?.getVersion && options?.onNewVersion && options?.pollIntervalMs) {
+        const versionElement = options.versionElement ?? null;
         return watchForUpdates({
             getVersion: options.getVersion,
             onNewVersion: options.onNewVersion,
+            onVersion: versionElement ? (version) => renderVersion(versionElement, version) : undefined,
             pollIntervalMs: options.pollIntervalMs,
         });
     }

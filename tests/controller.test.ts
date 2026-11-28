@@ -377,6 +377,52 @@ describe("detecting a new client version", () => {
       stop();
     }
   });
+
+  it("reports every polled version and stays silent on failure", async () => {
+    const seen: string[] = [];
+    let version: string | null = "aaa";
+    const stop = watchForUpdates({
+      getVersion: async () => {
+        if (version === null) throw new Error("offline");
+        return version;
+      },
+      onNewVersion: () => {},
+      onVersion: (latest) => {
+        seen.push(latest);
+      },
+      pollIntervalMs: 5,
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      assert.ok(seen.length > 0 && seen.every((v) => v === "aaa"));
+      version = null;
+      const count = seen.length;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      assert.equal(seen.length, count);
+    } finally {
+      stop();
+    }
+  });
+
+  it("shows the polled version in the footer", async () => {
+    let version = "aaa";
+    const footer = makeStatusElement();
+    const stop = startGame(makeContainer(), makeDoc(), {
+      versionElement: footer,
+      getVersion: async () => version,
+      onNewVersion: () => {},
+      pollIntervalMs: 5,
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(footer.textContent, "v aaa");
+      version = "bbb";
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(footer.textContent, "v bbb");
+    } finally {
+      stop();
+    }
+  });
 });
 
 // REQ: piece_moves

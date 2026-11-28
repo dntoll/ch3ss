@@ -22,7 +22,18 @@ startGame(container, document, {
   flipElement: document.getElementById("flip-board"),
   autoFlipElement: document.getElementById("auto-flip"),
   storage: getStorage(),
+  versionElement: document.getElementById("client-version"),
   pollIntervalMs: 5000,
-  getVersion: () => fetchVersion(),
-  onNewVersion: () => location.reload(),
+  getVersion: async () => {
+    try {
+      return await fetchVersion();
+    } catch (error) {
+      console.warn("version poll failed", error);
+      throw error;
+    }
+  },
+  onNewVersion: () => {
+    console.info("new client version available; reloading");
+    location.reload();
+  },
 });

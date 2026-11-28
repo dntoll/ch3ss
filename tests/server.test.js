@@ -42,6 +42,7 @@ describe("client version", () => {
     const version = await handle({ method: "GET", url: "/version" });
     assert.equal(version.status, 200);
     assert.match(version.headers["Content-Type"], /application\/json/);
+    assert.equal(version.headers["Cache-Control"], "no-store");
     assert.equal(JSON.parse(version.body).version, computeVersion());
     assert.equal((await handle({ method: "GET", url: "/nope" })).status, 404);
   });
