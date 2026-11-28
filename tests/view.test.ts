@@ -357,8 +357,10 @@ describe("control hints", () => {
     return new Map(container.children.map((sq) => [sq.attrs["data-square"], sq]));
   }
 
-  function countOf(sq: FakeEl, kind: string): string | undefined {
-    return sq.children.find((child) => child.className === `control-count ${kind}`)?.textContent ?? undefined;
+  function countOf(sq: FakeEl): { text: string; kind: string } | undefined {
+    const found = sq.children.find((child) => child.className.startsWith("control-count"));
+    if (found === undefined) return undefined;
+    return { text: found.textContent ?? "", kind: found.className };
   }
 
   it("tints green where only you attack and shows your count", () => {
@@ -368,10 +370,9 @@ describe("control hints", () => {
     });
     const squares = rowsOf(container);
     assert.match(squares.get("d3")!.className, /controls-own/);
-    assert.equal(countOf(squares.get("d3")!, "own"), "2");
-    assert.equal(countOf(squares.get("d3")!, "enemy"), undefined);
+    assert.deepEqual(countOf(squares.get("d3")!), { text: "(2)", kind: "control-count own" });
+    assert.equal(countOf(squares.get("e4")!), undefined);
     assert.doesNotMatch(squares.get("e4")!.className, /controls/);
-    assert.equal(countOf(squares.get("e4")!, "own"), undefined);
   });
 
   it("tints red where only the opponent attacks", () => {
@@ -381,19 +382,17 @@ describe("control hints", () => {
     });
     const squares = rowsOf(container);
     assert.match(squares.get("e6")!.className, /controls-enemy/);
-    assert.equal(countOf(squares.get("e6")!, "enemy"), "3");
-    assert.equal(countOf(squares.get("e6")!, "own"), undefined);
+    assert.deepEqual(countOf(squares.get("e6")!), { text: "(3)", kind: "control-count enemy" });
   });
 
-  it("splits green and red with both counts where both attack", () => {
+  it("shows one combined count where both attack", () => {
     const container = makeFakeElement();
     renderBoard(createInitialBoard(), container, fakeDoc, {
-      control: controlAt([[4, 4, 1]], [[4, 4, 2]]), // e4 contested
+      control: controlAt([[4, 4, 1]], [[4, 4, 3]]), // e4: you once, opponent three times
     });
     const e4 = rowsOf(container).get("e4")!;
     assert.match(e4.className, /controls-both/);
-    assert.equal(countOf(e4, "own"), "1");
-    assert.equal(countOf(e4, "enemy"), "2");
+    assert.deepEqual(countOf(e4), { text: "(1/3)", kind: "control-count both" });
   });
 
   it("styles the control tints and counts", () => {
@@ -401,8 +400,8 @@ describe("control hints", () => {
     assert.match(css, /\.square\.controls-own\s*\{[^}]*background-image/);
     assert.match(css, /\.square\.controls-enemy\s*\{[^}]*background-image/);
     assert.match(css, /\.square\.controls-both\s*\{[^}]*linear-gradient/);
-    assert.match(css, /\.control-count\.own\s*\{[^}]*\}/);
-    assert.match(css, /\.control-count\.enemy\s*\{[^}]*\}/);
+    assert.match(css, /\.control-count\s*\{[^}]*bottom/);
+    assert.match(css, /\.control-count\.both\s*\{[^}]*\}/);
   });
 });
 

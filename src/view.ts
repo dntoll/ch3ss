@@ -203,17 +203,12 @@ export function renderBoard(
         fileLabel.textContent = FILES[file];
         square.appendChild(fileLabel);
       }
-      if (ownControl > 0) {
-        const ownCount = doc.createElement("span");
-        ownCount.className = "control-count own";
-        ownCount.textContent = String(ownControl);
-        square.appendChild(ownCount);
-      }
-      if (enemyControl > 0) {
-        const enemyCount = doc.createElement("span");
-        enemyCount.className = "control-count enemy";
-        enemyCount.textContent = String(enemyControl);
-        square.appendChild(enemyCount);
+      if (ownControl > 0 || enemyControl > 0) {
+        const count = doc.createElement("span");
+        const both = ownControl > 0 && enemyControl > 0;
+        count.className = `control-count ${both ? "both" : ownControl > 0 ? "own" : "enemy"}`;
+        count.textContent = both ? `(${ownControl}/${enemyControl})` : `(${Math.max(ownControl, enemyControl)})`;
+        square.appendChild(count);
       }
       const piece = board[row][file];
       if (piece !== null) {

@@ -140,10 +140,11 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 
 ## control_hints
 
-A Hints checkbox tints squares by control from the side to move's point of
-view: green where it attacks, red where the opponent attacks, split
-half-and-half where both attack. Each tinted square also shows how many
-pieces of each side attack it; zeros are hidden.
+A Hints checkbox tints the tiles themselves by control from the side to
+move's point of view: a slight green tint where it attacks, red where the
+opponent attacks, split half-and-half where both attack. Each tinted square
+shows one combined attacker count below the piece as (own/enemy), or a
+single count when only one side attacks; zeros are hidden.
 
 Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 
