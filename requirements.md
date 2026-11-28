@@ -155,14 +155,16 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 
 ## control_hints
 
-A Hints checkbox tints the tiles themselves by control from the side to
-move's point of view: a slight green tint where it attacks, red where the
-opponent attacks, split half-and-half where both attack. Each tinted square
-shows one combined attacker count below the piece as (own/enemy),
-zeros included, so (0/2) means only the opponent attacks there; squares
-neither side attacks show nothing. The count itself is neutral dark;
-only the tile carries color, in a single green and a single red shade
-translucent enough to keep light and dark squares apart.
+A Hints checkbox tints the tiles themselves by control: a slight green
+tint where you attack, red where the opponent attacks, split half-and-half
+where both attack. Against the computer the hints always use the human
+player's point of view, even on the computer's turn; in player-vs-player
+games they follow the side to move. Each tinted square shows one combined
+attacker count below the piece as (own/enemy), zeros included, so (0/2)
+means only the opponent attacks there; squares neither side attacks show
+nothing. The count itself is neutral dark; only the tile carries color, in
+a single green and a single red shade translucent enough to keep light and
+dark squares apart.
 
 Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 

@@ -740,6 +740,38 @@ describe("control hints wiring", () => {
     assert.deepEqual(countTexts(container, "d3"), []);
   });
 
+  it("follows the side to move in player vs player", () => {
+    const container = makeContainer();
+    const checkbox = makeCheckbox();
+    const stop = startGame(container, makeDoc(), { hintsElement: checkbox });
+    try {
+      checkbox.setChecked(true);
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click(); // now black to move
+      assert.match(squareClasses(container, "d3"), /controls-enemy/);
+      assert.deepEqual(countTexts(container, "d3"), ["(0/2)"]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("keeps hints on the human side on the computer's turn", () => {
+    const storage = memoryStorage();
+    let game = newGame("vs-computer", "white");
+    game = { ...game, hints: true };
+    game = handleSquareClick(game, 4, 6);
+    game = handleSquareClick(game, 4, 4); // e4, now black (computer) to move
+    saveGame(game, storage);
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), { storage });
+    try {
+      assert.match(squareClasses(container, "d3"), /controls-own/);
+      assert.deepEqual(countTexts(container, "d3"), ["(2/0)"]);
+    } finally {
+      stop();
+    }
+  });
+
   it("restores hints from the save", () => {
     const storage = memoryStorage();
     const container = makeContainer();

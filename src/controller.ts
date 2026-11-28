@@ -441,6 +441,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   const render = (): void => {
     const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;
     const counts = state.hints ? controlCounts(state.board) : null;
+    // REQ: control_hints - hints always use the human's point of view
+    // against the computer, even on the computer's turn.
+    const perspective = state.mode === "vs-computer" ? state.humanColor : state.turn;
     renderBoard(state.board, container, doc, {
       selected: state.selected,
       legalTargets: state.legalTargets,
@@ -449,7 +452,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       control:
         counts === null
           ? null
-          : state.turn === "white"
+          : perspective === "white"
             ? { own: counts.white, enemy: counts.black }
             : { own: counts.black, enemy: counts.white },
       onSquareClick(file, row) {
