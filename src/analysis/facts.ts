@@ -56,11 +56,22 @@ export interface OverloadedDefender {
   defends: string[];
 }
 
+export interface MaiaTopMove {
+  uci: string;
+  prob: number;
+}
+
+export interface MaiaEval {
+  rating: number;
+  top: MaiaTopMove[];
+}
+
 export interface PositionFacts {
   fen: string;
   turn: "w" | "b";
   inCheck: boolean;
   outcome: "playing" | "checkmate" | "stalemate";
+  maia?: MaiaEval;
   attackers: Record<string, { white: AttackerInfo[]; black: AttackerInfo[] }>;
   effective: Record<string, { white: AttackerInfo[]; black: AttackerInfo[] }>;
   pins: PinInfo[];
@@ -89,6 +100,8 @@ export interface MoveFacts {
   seeDelta: number;
   controlSwing: { square: string; before: "white" | "black" | "none"; after: "white" | "black" | "none" }[];
   stockfishDelta?: { cp: number; pv: string[] };
+  /** Probability the mover's move has at the position's Maia rating. */
+  maiaDelta?: { prob: number };
 }
 
 export interface StockfishEval {

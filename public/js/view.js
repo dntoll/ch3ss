@@ -55,6 +55,21 @@ export function renderStatus(element, text) {
 export function renderVersion(element, version) {
     element.textContent = version === null ? "" : `v ${version}`;
 }
+export function renderEngineHints(element, doc, hints) {
+    element.innerHTML = "";
+    const rows = [
+        ["engine-hint stockfish-hint", hints.stockfish],
+        ["engine-hint maia-hint", hints.maia],
+    ];
+    for (const [className, text] of rows) {
+        if (text === null)
+            continue;
+        const row = doc.createElement("div");
+        row.className = className;
+        row.textContent = text;
+        element.appendChild(row);
+    }
+}
 function renderCapturedRow(doc, side, captured, score) {
     const row = doc.createElement("div");
     row.className = `captured ${side}`;

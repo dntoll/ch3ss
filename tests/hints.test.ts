@@ -1,0 +1,156 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  describeEval,
+  maiaFrequencyWord,
+  moveEvalLoss,
+  moveStockfishDelta,
+  moveVerdict,
+  withMaiaEval,
+} from "../src/hints/engine_hints.ts";
+import { renderEngineHints } from "../src/view.ts";
+import type { DocumentLike, ElementLike } from "../src/view.ts";
+
+interface FakeEl extends ElementLike {
+  children: FakeEl[];
+  appendChild(child: FakeEl): void;
+}
+
+function makeFakeElement(): FakeEl {
+  const el = {
+    className: "",
+    textContent: null as string | null,
+    innerHTML: "",
+    children: [] as FakeEl[],
+    appendChild(child: FakeEl): void {
+      el.children.push(child);
+    },
+    setAttribute(): void {},
+    addEventListener(): void {},
+  };
+  return el;
+}
+
+const fakeDoc: DocumentLike = {
+  createElement(_tag: string): ElementLike {
+    return makeFakeElement();
+  },
+};
+
+const START = {
+  fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  turn: "w",
+  inCheck: false,
+  outcome: "playing",
+  attackers: {},
+  effective: {},
+  pins: [],
+  xray: [],
+  see: [],
+  control: [],
+  hanging: [],
+  threats: { checks: [], captures: [], mateIn1: [], mateIn2: [] },
+} as unknown as Parameters<typeof withMaiaEval>[0];
+
+// REQ: engine_hints
+describe("stockfish verdicts in plain words", () => {
+  it("describes the evaluation from the side to move", () => {
+    assert.equal(describeEval({ cp: 0, mate: null }, "w"), "Level for White");
+    assert.equal(describeEval({ cp: 40, mate: null }, "w"), "White is slightly better");
+    assert.equal(describeEval({ cp: 120, mate: null }, "b"), "Black is better");
+    assert.equal(describeEval({ cp: -250, mate: null }, "w"), "Black is clearly better");
+    assert.equal(describeEval({ cp: 400, mate: null }, "w"), "White is winning");
+    assert.equal(describeEval({ cp: 900, mate: null }, "b"), "Black is completely winning");
+  });
+
+  it("names checkmate before any number", () => {
+    assert.equal(describeEval({ cp: 0, mate: 1 }, "w"), "White mates in 1");
+    assert.equal(describeEval({ cp: -500, mate: -3 }, "w"), "Black mates in 3");
+  });
+
+  it("grades moves by centipawns lost", () => {
+    const loss = (beforeCp: number, afterCp: number): string | null =>
+      moveVerdict(moveEvalLoss({ cp: beforeCp, mate: null }, { cp: afterCp, mate: null }));
+    assert.equal(loss(50, -60), "best move");
+    assert.equal(loss(50, -20), "good move");
+    assert.equal(loss(50, 20), "inaccuracy");
+    assert.equal(loss(50, 100), "mistake");
+    assert.equal(loss(50, 300), "blunder");
+    assert.equal(moveVerdict(2), "best move");
+  });
+
+  it("calls missed mates and being mated blunders", () => {
+    // Mover had mate in 1, then let the opponent take over at +300.
+    assert.equal(
+      moveVerdict(moveEvalLoss({ cp: 0, mate: 1 }, { cp: 300, mate: null })),
+      "blunder",
+    );
+    // Mover walked into mate in 1.
+    assert.equal(
+      moveVerdict(moveEvalLoss({ cp: 100, mate: null }, { cp: 0, mate: 1 })),
+      "blunder",
+    );
+    // Mover delivered mate in 1.
+    assert.equal(
+      moveVerdict(moveEvalLoss({ cp: 300, mate: null }, { cp: 0, mate: -1 })),
+      "best move",
+    );
+  });
+
+  it("reports nothing without both evaluations", () => {
+    assert.equal(moveEvalLoss(null, { cp: 0, mate: null }), null);
+    assert.equal(moveEvalLoss({ cp: 0, mate: null }, null), null);
+    assert.equal(moveVerdict(null), null);
+  });
+
+  it("derives the move delta for MoveFacts", () => {
+    assert.deepEqual(moveStockfishDelta({ cp: 20, mate: null, pv: ["e7e5"] }), {
+      cp: -20,
+      pv: ["e7e5"],
+    });
+    assert.equal(moveStockfishDelta(null), null);
+    assert.deepEqual(moveStockfishDelta({ cp: 0, mate: -2, pv: ["h5f7"] }), {
+      cp: 99800,
+      pv: ["h5f7"],
+    });
+  });
+});
+
+// REQ: engine_hints
+describe("engine hint rows", () => {
+  it("renders one row per enabled engine hint", () => {
+    const element = makeFakeElement();
+    renderEngineHints(element, fakeDoc, {
+      stockfish: "Mistake — Black is winning",
+      maia: "Most players at 1500 play e4 (64%)",
+    });
+    assert.equal(element.children.length, 2);
+    assert.equal(element.children[0].className, "engine-hint stockfish-hint");
+    assert.equal(element.children[0].textContent, "Mistake — Black is winning");
+    assert.equal(element.children[1].className, "engine-hint maia-hint");
+    assert.equal(element.children[1].textContent, "Most players at 1500 play e4 (64%)");
+  });
+
+  it("renders nothing when both hints are off", () => {
+    const element = makeFakeElement();
+    renderEngineHints(element, fakeDoc, { stockfish: null, maia: null });
+    assert.equal(element.children.length, 0);
+  });
+});
+
+// REQ: engine_hints
+describe("maia hint words", () => {
+  it("turns probabilities into frequency words", () => {
+    assert.equal(maiaFrequencyWord(0.5), "most");
+    assert.equal(maiaFrequencyWord(0.3), "many");
+    assert.equal(maiaFrequencyWord(0.15), "some");
+    assert.equal(maiaFrequencyWord(0.03), "few");
+  });
+
+  it("attaches maia facts without mutating the input", () => {
+    const top = [{ uci: "e2e4", prob: 0.64 }];
+    const out = withMaiaEval(START, 1500, top);
+    assert.deepEqual(out.maia, { rating: 1500, top });
+    assert.equal("maia" in START, false);
+  });
+});

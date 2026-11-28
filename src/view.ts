@@ -150,6 +150,32 @@ export function renderVersion(element: ElementLike, version: string | null): voi
   element.textContent = version === null ? "" : `v ${version}`;
 }
 
+// REQ: engine_hints - the two toggleable engine hint rows. Rendering only:
+// the controller computes the strings from PositionFacts and MoveFacts.
+export interface EngineHintTexts {
+  readonly stockfish: string | null;
+  readonly maia: string | null;
+}
+
+export function renderEngineHints(
+  element: ElementLike,
+  doc: DocumentLike,
+  hints: EngineHintTexts,
+): void {
+  element.innerHTML = "";
+  const rows: [string, string | null][] = [
+    ["engine-hint stockfish-hint", hints.stockfish],
+    ["engine-hint maia-hint", hints.maia],
+  ];
+  for (const [className, text] of rows) {
+    if (text === null) continue;
+    const row = doc.createElement("div");
+    row.className = className;
+    row.textContent = text;
+    element.appendChild(row);
+  }
+}
+
 function renderCapturedRow(
   doc: DocumentLike,
   side: Color,

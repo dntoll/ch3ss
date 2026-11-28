@@ -1,4 +1,6 @@
 import { fetchVersion, startGame } from "./controller.js";
+import { PortEngine, wrapBrowserWorker } from "./engines/runner.js";
+import { StockfishEngine, wrapUciWorker } from "./engines/stockfish_engine.js";
 const container = document.getElementById("board");
 if (container === null) {
     throw new Error("Missing #board element");
@@ -11,7 +13,32 @@ function getStorage() {
         return undefined;
     }
 }
-// REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, computer_opponent
+const engines = new Map();
+// REQ: engine_opponent - worker engines are created once and reused; the
+// classic engine needs no worker.
+function createEngine(kind) {
+    if (kind === "classic")
+        return null;
+    const cached = engines.get(kind);
+    if (cached !== undefined)
+        return cached;
+    const engine = kind === "stockfish"
+        ? new StockfishEngine(wrapUciWorker(new Worker("/stockfish/stockfish-19-lite-single.js")))
+        : new PortEngine(wrapBrowserWorker(new Worker("/js/workers/maia-engine.js")), "maia");
+    engines.set(kind, engine);
+    return engine;
+}
+function stopEngines() {
+    for (const engine of engines.values()) {
+        try {
+            engine.stop();
+        }
+        catch {
+            // A stopped engine stays usable; ignore teardown noise.
+        }
+    }
+}
+// REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, computer_opponent, engine_opponent, engine_hints
 startGame(container, document, {
     statusElement: document.getElementById("status"),
     capturedElement: document.getElementById("captured"),
@@ -26,6 +53,13 @@ startGame(container, document, {
     overloadElement: document.getElementById("overload"),
     levelElement: document.getElementById("ai-level"),
     modeElement: document.getElementById("game-mode"),
+    engineElement: document.getElementById("engine"),
+    ratingElement: document.getElementById("maia-rating"),
+    sfHintsElement: document.getElementById("sf-hints"),
+    maiaHintsElement: document.getElementById("maia-hints"),
+    engineHintsElement: document.getElementById("engine-hints"),
+    createEngine,
+    stopEngines,
     storage: getStorage(),
     versionElement: document.getElementById("client-version"),
     pollIntervalMs: 5000,

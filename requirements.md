@@ -357,3 +357,24 @@ order vs the official data file), tests/maia_policy.test.ts (softmax,
 sampling, top-k, elo clamping) and tests/maia.test.ts (worker handling
 with canned and live engines: probs sum to ~1, argmax matches the
 official implementation, download cache and progress).
+
+## engine_opponent
+
+The computer side can be the classic bundled engine, Stockfish (levels)
+or Maia (rating 600-2600) playing as White or Black. Worker engines
+answer through the Engine interface with per-engine limits; stale or
+failed answers fall back to the classic engine so the game never stalls.
+The choice, rating and hint toggles persist across reloads.
+
+Covered by: tests/opponent.test.ts (limits, parsing, engine replies,
+fallback, stale answers, persistence).
+
+## engine_hints
+
+Two toggleable hint rows computed from PositionFacts and MoveFacts, never
+from UI logic: Stockfish grades the last move and states the evaluation
+in plain words, Maia names the most common move at the player's rating
+with its share. Strings are computed by pure helpers and rendered as-is.
+
+Covered by: tests/hints.test.ts (verdicts, plain-word evals, frequency
+words, row rendering) and tests/opponent.test.ts (hint refresh).

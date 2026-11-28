@@ -1,8 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import * as ort from "onnxruntime-web";
+
+const serverRequire = createRequire(import.meta.url)("../server.js") as {
+  requestHandler: (req: unknown, res: unknown) => void;
+  resolveFile: (url: string) => string | null;
+};
 import { createMaiaHandler } from "../src/engines/maia_handler.ts";
 import type { MaiaInfer } from "../src/engines/maia_handler.ts";
 import { loadModelBytes } from "../src/engines/maia_worker.ts";
@@ -151,6 +157,42 @@ describe("maia request handling", () => {
     assert.equal(second.byteLength, 6);
     assert.equal(fetches, 1);
     assert.deepEqual(new Uint8Array(second), new Uint8Array([1, 2, 3, 4, 5, 6]));
+  });
+});
+
+// REQ: maia_engine
+describe("maia static routes", () => {
+  it("serves the model and runtime with isolation headers", async () => {
+    assert.equal(
+      serverRequire.resolveFile("/maia/maia3-5m.onnx"),
+      ["public", "maia", "maia3-5m.onnx"].join("/"),
+    );
+    assert.equal(
+      serverRequire.resolveFile("/maia/ort/ort-wasm-simd-threaded.wasm"),
+      ["public", "maia", "ort", "ort-wasm-simd-threaded.wasm"].join("/"),
+    );
+    assert.equal(serverRequire.resolveFile("/maia/other.bin"), null);
+    const seen = await new Promise<{ status: number; headers: Record<string, string> }>(
+      (resolve) => {
+        const res = { status: 0, headers: {} as Record<string, string> };
+        serverRequire.requestHandler(
+          { method: "GET", url: "/maia/ort/ort-wasm-simd-threaded.wasm" },
+          {
+            writeHead(status: number, headers: Record<string, string>) {
+              res.status = status;
+              res.headers = headers;
+            },
+            end() {
+              resolve(res);
+            },
+          },
+        );
+      },
+    );
+    assert.equal(seen.status, 200);
+    assert.match(seen.headers["Content-Type"], /application\/wasm/);
+    assert.equal(seen.headers["Cross-Origin-Opener-Policy"], "same-origin");
+    assert.equal(seen.headers["Cross-Origin-Embedder-Policy"], "require-corp");
   });
 });
 

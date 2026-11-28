@@ -14,6 +14,13 @@ import {
 import type { Board, CastlingRights, Color, GameOutcome, Move, Position } from "./model.ts";
 import { engineChooseMove, parseEngineLevel } from "./engine.ts";
 import type { EngineChooser, EngineLevel } from "./engine.ts";
+import type { BestMoveResult, Engine, EngineLimits, EngineScore } from "./engines/types.ts";
+import {
+  describeEval,
+  maiaFrequencyWord,
+  moveEvalLoss,
+  moveVerdict,
+} from "./hints/engine_hints.ts";
 import { controlOf } from "./analysis/control.ts";
 import { diffMove } from "./analysis/diff.ts";
 import { findHanging } from "./analysis/hanging.ts";
@@ -22,10 +29,25 @@ import { findPins } from "./analysis/pins.ts";
 import { toSan } from "./analysis/san.ts";
 import { algebraic } from "./analysis/squares.ts";
 import { findThreats } from "./analysis/threats.ts";
-import { renderBoard, renderCaptured, renderStatus, renderVersion, statusText } from "./view.ts";
+import { renderBoard, renderCaptured, renderEngineHints, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { BoardArrow, DocumentLike, ElementLike } from "./view.ts";
 
 export type GameMode = "two-player" | "vs-computer";
+
+// REQ: engine_opponent - which engine answers for the computer side.
+// Classic is the bundled js-chess-engine; the others run behind the
+// Engine interface in Web Workers.
+export type OpponentKind = "classic" | "stockfish" | "maia";
+
+export function parseOpponentKind(value: unknown): OpponentKind {
+  return value === "stockfish" || value === "maia" ? value : "classic";
+}
+
+export function parseMaiaRating(value: unknown): number {
+  const rating = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(rating)) return 1500;
+  return Math.min(2600, Math.max(600, Math.round(rating)));
+}
 
 // REQ: diff_preview - preview of the hovered candidate move: control
 // swings, weakened squares, new threat targets, and opened/closed lines.
@@ -41,6 +63,11 @@ export interface HoverDiff {
   readonly threats: readonly string[];
   readonly opened: readonly LineEndpoints[];
   readonly closed: readonly LineEndpoints[];
+}
+
+export interface HintEval {
+  readonly fen: string;
+  readonly score: EngineScore | null;
 }
 
 export interface GameState {
@@ -65,10 +92,18 @@ export interface GameState {
   readonly mode: GameMode;
   readonly humanColor: Color;
   readonly aiLevel: EngineLevel;
+  readonly opponent: OpponentKind;
+  readonly maiaRating: number;
+  readonly showStockfishHints: boolean;
+  readonly showMaiaHints: boolean;
+  readonly stockfishHint: string | null;
+  readonly maiaHint: string | null;
+  readonly hintFen: string | null;
+  readonly hintEval: HintEval | null;
   readonly animation: Move[] | null;
 }
 
-// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent, smart_hints, hint_layers
+// REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent, smart_hints, hint_layers, engine_opponent, engine_hints
 export function createGame(): GameState {
   return {
     board: createInitialBoard(),
@@ -92,6 +127,14 @@ export function createGame(): GameState {
     mode: "two-player",
     humanColor: "white",
     aiLevel: 3,
+    opponent: "classic",
+    maiaRating: 1500,
+    showStockfishHints: false,
+    showMaiaHints: false,
+    stockfishHint: null,
+    maiaHint: null,
+    hintFen: null,
+    hintEval: null,
     animation: null,
   };
 }
@@ -200,6 +243,14 @@ function advanceAfterMove(
     mode: state.mode,
     humanColor: state.humanColor,
     aiLevel: state.aiLevel,
+    opponent: state.opponent,
+    maiaRating: state.maiaRating,
+    showStockfishHints: state.showStockfishHints,
+    showMaiaHints: state.showMaiaHints,
+    stockfishHint: null,
+    maiaHint: null,
+    hintFen: null,
+    hintEval: state.hintEval,
     animation,
   };
 }
@@ -234,6 +285,121 @@ export function maybeComputerMove(
   const move = pick !== null && all.some((m) => sameMove(m, pick)) ? pick : chooseRandomMove(all, random);
   if (move === null) return state;
   return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
+}
+
+// REQ: engine_opponent - per-engine play limits for the Engine interface.
+export function engineLimitsFor(kind: OpponentKind, state: GameState): EngineLimits {
+  if (kind === "stockfish") return { level: state.aiLevel };
+  if (kind === "maia") return { elo: state.maiaRating, temperature: 1 };
+  return {};
+}
+
+// REQ: engine_opponent - one computer reply through an Engine. A stale or
+// failed answer falls back to the classic synchronous engine so the game
+// never stalls on the computer's turn.
+export async function engineComputerMove(
+  state: GameState,
+  engine: Engine,
+  fallback: EngineChooser = (board, turn, rights, target) =>
+    engineChooseMove(board, turn, rights, target, state.aiLevel),
+  random: () => number = Math.random,
+): Promise<GameState> {
+  if (state.mode !== "vs-computer" || state.turn === state.humanColor || state.status !== "playing") {
+    return state;
+  }
+  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+  let result: BestMoveResult | null = null;
+  try {
+    result = await engine.bestMove(fen, engineLimitsFor(state.opponent, state));
+  } catch {
+    result = null;
+  }
+  if (result === null || result.fen !== fen || result.move === null) {
+    return maybeComputerMove(state, fallback, random);
+  }
+  const all = allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights);
+  const match = all.find(
+    (move) =>
+      algebraic(move.fromFile, move.fromRow) === result.move?.from &&
+      algebraic(move.toFile, move.toRow) === result.move?.to,
+  );
+  const move = match ?? chooseRandomMove(all, random);
+  if (move === null) return state;
+  return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
+}
+
+// REQ: engine_hints
+export interface EngineHintDeps {
+  readonly stockfish?: Engine | null;
+  readonly maia?: Engine | null;
+  readonly stockfishLevel?: EngineLevel;
+  readonly maiaRating?: number;
+}
+
+function sanForUci(state: GameState, from: string, to: string): string | null {
+  for (const move of allLegalMoves(
+    state.board,
+    state.turn,
+    state.enPassantTarget,
+    state.castlingRights,
+  )) {
+    if (algebraic(move.fromFile, move.fromRow) === from && algebraic(move.toFile, move.toRow) === to) {
+      return toSan(state.board, move, state.enPassantTarget, state.castlingRights);
+    }
+  }
+  return null;
+}
+
+function capitalize(word: string): string {
+  return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
+}
+
+// REQ: engine_hints - refresh the toggleable engine hint rows. Pure facts
+// in, rendered strings out; stale answers (wrong fen) are ignored and
+// engine failures keep the previous strings.
+export async function refreshEngineHints(state: GameState, deps: EngineHintDeps): Promise<GameState> {
+  if ((!state.showStockfishHints && !state.showMaiaHints) || state.status !== "playing") {
+    return state;
+  }
+  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+  if (state.hintFen === fen) return state;
+  let { stockfishHint, maiaHint, hintEval } = state;
+  if (state.showStockfishHints && deps.stockfish) {
+    try {
+      const analysis = await deps.stockfish.analyse(fen, {
+        level: deps.stockfishLevel ?? state.aiLevel,
+        multipv: 1,
+        depth: 12,
+      });
+      if (analysis.fen === fen && analysis.score !== null) {
+        const words = describeEval(analysis.score, state.turn === "white" ? "w" : "b");
+        const previous =
+          state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
+        const verdict = moveVerdict(moveEvalLoss(previous, analysis.score));
+        stockfishHint = verdict === null ? words : `${capitalize(verdict)} — ${words}`;
+        hintEval = { fen, score: analysis.score };
+      }
+    } catch {
+      // Keep the previous hint strings when the engine fails.
+    }
+  }
+  if (state.showMaiaHints && deps.maia) {
+    try {
+      const rating = deps.maiaRating ?? state.maiaRating;
+      const analysis = await deps.maia.analyse(fen, { elo: rating, multipv: 3 });
+      const top = analysis.moveProbs[0];
+      if (analysis.fen === fen && top !== undefined) {
+        const san =
+          sanForUci(state, top.move.from, top.move.to) ??
+          `${top.move.from}${top.move.to}${top.move.promotion ?? ""}`;
+        const percent = Math.round(top.probability * 100);
+        maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${rating} play ${san} (${percent}%)`;
+      }
+    } catch {
+      // Keep the previous hint strings when the engine fails.
+    }
+  }
+  return { ...state, stockfishHint, maiaHint, hintFen: fen, hintEval };
 }
 
 export interface ThreatArrow {
@@ -404,6 +570,10 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         mode: state.mode,
         humanColor: state.humanColor,
         aiLevel: state.aiLevel,
+        opponent: state.opponent,
+        maiaRating: state.maiaRating,
+        showStockfishHints: state.showStockfishHints,
+        showMaiaHints: state.showMaiaHints,
       }),
     );
   } catch {
@@ -487,6 +657,10 @@ export function loadGame(storage: StorageLike): GameState | null {
     const mode = save.mode === "vs-computer" ? "vs-computer" : "two-player";
     const humanColor = save.humanColor === "black" ? "black" : "white";
     const aiLevel = parseEngineLevel(save.aiLevel);
+    const opponent = parseOpponentKind(save.opponent);
+    const maiaRating = parseMaiaRating(save.maiaRating);
+    const showStockfishHints = save.showStockfishHints === true;
+    const showMaiaHints = save.showMaiaHints === true;
     const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
     return {
       board: data.board,
@@ -510,6 +684,14 @@ export function loadGame(storage: StorageLike): GameState | null {
       mode,
       humanColor,
       aiLevel,
+      opponent,
+      maiaRating,
+      showStockfishHints,
+      showMaiaHints,
+      stockfishHint: null,
+      maiaHint: null,
+      hintFen: null,
+      hintEval: null,
       animation: null,
     };
   } catch {
@@ -612,6 +794,13 @@ export interface StartGameOptions {
   readonly overloadElement?: ElementLike | null;
   readonly modeElement?: ElementLike | null;
   readonly levelElement?: ElementLike | null;
+  readonly engineElement?: ElementLike | null;
+  readonly ratingElement?: ElementLike | null;
+  readonly sfHintsElement?: ElementLike | null;
+  readonly maiaHintsElement?: ElementLike | null;
+  readonly engineHintsElement?: ElementLike | null;
+  readonly createEngine?: (kind: OpponentKind) => Engine | null;
+  readonly stopEngines?: () => void;
   readonly versionElement?: ElementLike | null;
   readonly computerDelayMs?: number;
   readonly pollIntervalMs?: number;
@@ -626,12 +815,51 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   const persist = (): void => {
     if (options?.storage) saveGame(state, options.storage);
   };
+  const engineFor = (kind: OpponentKind): Engine | null =>
+    kind === "classic" ? null : (options?.createEngine?.(kind) ?? null);
+  // REQ: engine_opponent - worker engines answer asynchronously; a stale
+  // answer (the position moved on) is dropped by fen comparison.
+  const scheduleEngineMove = (engine: Engine): void => {
+    if (computerTimer !== undefined) {
+      clearTimeout(computerTimer);
+      computerTimer = undefined;
+    }
+    engine.stop();
+    const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    const pending = state;
+    computerTimer = setTimeout(
+      () => {
+        computerTimer = undefined;
+        void engineComputerMove(pending, engine).then((next) => {
+          if (
+            next === pending ||
+            toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen
+          ) {
+            return;
+          }
+          state = next;
+          persist();
+          render();
+          refreshHints();
+          state = { ...state, animation: null };
+        });
+      },
+      options?.computerDelayMs ?? 400,
+    );
+  };
   const scheduleComputerMove = (): void => {
     if (computerTimer !== undefined) {
       clearTimeout(computerTimer);
       computerTimer = undefined;
     }
     if (state.mode === "vs-computer" && state.turn !== state.humanColor && state.status === "playing") {
+      if (state.opponent !== "classic") {
+        const engine = engineFor(state.opponent);
+        if (engine !== null) {
+          scheduleEngineMove(engine);
+          return;
+        }
+      }
       const choose: EngineChooser = (board, turn, rights, target) =>
         engineChooseMove(board, turn, rights, target, state.aiLevel);
       computerTimer = setTimeout(
@@ -645,6 +873,27 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         options?.computerDelayMs ?? 400,
       );
     }
+  };
+  // REQ: engine_hints - refresh the hint rows after every position change.
+  // Late answers for a previous position are dropped by fen comparison.
+  const refreshHints = (): void => {
+    if (!state.showStockfishHints && !state.showMaiaHints) return;
+    if (state.status !== "playing") return;
+    const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    const pending = state;
+    const deps = {
+      stockfish: state.showStockfishHints ? engineFor("stockfish") : null,
+      maia: state.showMaiaHints ? engineFor("maia") : null,
+    };
+    if (deps.stockfish === null && deps.maia === null) return;
+    void refreshEngineHints(pending, deps).then((next) => {
+      if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
+        return;
+      }
+      state = next;
+      persist();
+      render();
+    });
   };
   const render = (): void => {
     const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;
@@ -717,6 +966,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         render();
         state = { ...state, animation: null };
         scheduleComputerMove();
+        refreshHints();
       },
       onSquareHover(file, row) {
         const next = hoverCandidate(state, file, row);
@@ -739,6 +989,18 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     }
     if (options?.capturedElement) {
       renderCaptured(options.capturedElement, doc, capturedSummary(state.board));
+    }
+    if (options?.engineHintsElement) {
+      renderEngineHints(
+        options.engineHintsElement,
+        doc,
+        state.showStockfishHints || state.showMaiaHints
+          ? {
+              stockfish: state.showStockfishHints ? state.stockfishHint : null,
+              maia: state.showMaiaHints ? state.maiaHint : null,
+            }
+          : { stockfish: null, maia: null },
+      );
     }
     if (options?.autoFlipElement) {
       options.autoFlipElement.checked = state.autoFlip;
@@ -770,6 +1032,25 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   const syncLevelElement = (): void => {
     if (options?.levelElement) {
       options.levelElement.value = String(state.aiLevel);
+    }
+  };
+  // REQ: engine_opponent, engine_hints
+  const syncEngineElement = (): void => {
+    if (options?.engineElement) {
+      options.engineElement.value = state.opponent;
+    }
+  };
+  const syncRatingElement = (): void => {
+    if (options?.ratingElement) {
+      options.ratingElement.value = String(state.maiaRating);
+    }
+  };
+  const syncEngineHintToggles = (): void => {
+    if (options?.sfHintsElement) {
+      options.sfHintsElement.checked = state.showStockfishHints;
+    }
+    if (options?.maiaHintsElement) {
+      options.maiaHintsElement.checked = state.showMaiaHints;
     }
   };
   // REQ: control_hints
@@ -826,6 +1107,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   render();
   syncModeElement();
   syncLevelElement();
+  syncEngineElement();
+  syncRatingElement();
+  syncEngineHintToggles();
   // REQ: computer_opponent
   if (options?.levelElement) {
     const select = options.levelElement;
@@ -843,11 +1127,75 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       const humanColor: Color = selection === "black" ? "black" : "white";
       const mode: GameMode = selection === "two-player" || selection === undefined ? "two-player" : "vs-computer";
       state = newGame(mode, humanColor, parseEngineLevel(Number(options.levelElement?.value)));
+      options?.stopEngines?.();
+      if (options?.engineElement) {
+        state = { ...state, opponent: parseOpponentKind(options.engineElement.value) };
+      }
+      if (options?.ratingElement) {
+        state = { ...state, maiaRating: parseMaiaRating(options.ratingElement.value) };
+      }
       if (options?.storage) clearSave(options.storage);
       render();
       syncModeElement();
       syncLevelElement();
+      syncEngineElement();
+      syncRatingElement();
       scheduleComputerMove();
+      refreshHints();
+    });
+  }
+  // REQ: engine_opponent
+  if (options?.engineElement) {
+    const select = options.engineElement;
+    select.addEventListener("change", () => {
+      options?.stopEngines?.();
+      // A new engine answers differently: drop cached strings and refetch.
+      state = {
+        ...state,
+        opponent: parseOpponentKind(select.value),
+        stockfishHint: null,
+        maiaHint: null,
+        hintFen: null,
+      };
+      persist();
+      render();
+      scheduleComputerMove();
+      refreshHints();
+    });
+  }
+  // REQ: engine_opponent
+  if (options?.ratingElement) {
+    const select = options.ratingElement;
+    select.addEventListener("change", () => {
+      // A new rating changes Maia's answers: refetch on the same position.
+      state = { ...state, maiaRating: parseMaiaRating(select.value), hintFen: null };
+      persist();
+      render();
+      refreshHints();
+    });
+  }
+  // REQ: engine_hints
+  const hintToggles: [ElementLike | null | undefined, (on: boolean) => Partial<GameState>][] = [
+    [options?.sfHintsElement, (on) => ({ showStockfishHints: on })],
+    [options?.maiaHintsElement, (on) => ({ showMaiaHints: on })],
+  ];
+  for (const [element, patch] of hintToggles) {
+    if (element === null || element === undefined) continue;
+    const checkbox = element;
+    checkbox.addEventListener("change", () => {
+      const on = checkbox.checked === true;
+      state = { ...state, ...patch(on) };
+      // Toggling refetches: enabling needs the newly enabled engine, and
+      // disabling clears everything so no stale row survives.
+      state = {
+        ...state,
+        stockfishHint: on ? state.stockfishHint : null,
+        maiaHint: on ? state.maiaHint : null,
+        hintFen: null,
+      };
+      persist();
+      render();
+      refreshHints();
     });
   }
   scheduleComputerMove();
