@@ -180,10 +180,17 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
   color: #f7f7f7;
   font-family: system-ui, sans-serif;
   font-size: 15px;
+}
+
+/* REQ: new_game */
+#new-game-row {
+  margin-top: 12px;
+  text-align: center;
 }
 
 /* REQ: flip_board */

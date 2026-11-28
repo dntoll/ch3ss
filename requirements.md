@@ -100,10 +100,11 @@ Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 
 ## new_game
 
-A New game button below the board restarts with the initial position and
-white to move, using the mode dropdown (player-vs-player or which color
-the human plays against the computer), and clears the saved game so a
-reload starts fresh too. When the human plays Black, the computer opens.
+A New game button on its own row below the other buttons restarts with the
+initial position and white to move, using the mode dropdown
+(player-vs-player or which color the human plays against the computer),
+and clears the saved game so a reload starts fresh too. When the human
+plays Black, the computer opens.
 
 Covered by: tests/controller.test.ts, tests/view.test.ts.
 
