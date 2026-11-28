@@ -144,7 +144,10 @@ A Hints checkbox tints the tiles themselves by control from the side to
 move's point of view: a slight green tint where it attacks, red where the
 opponent attacks, split half-and-half where both attack. Each tinted square
 shows one combined attacker count below the piece as (own/enemy), or a
-single count when only one side attacks; zeros are hidden.
+single count when only one side attacks; zeros are hidden. The count
+itself is neutral dark; only the tile carries color, in a single green
+and a single red shade translucent enough to keep light and dark
+squares apart.
 
 Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
 

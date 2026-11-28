@@ -401,7 +401,18 @@ describe("control hints", () => {
     assert.match(css, /\.square\.controls-enemy\s*\{[^}]*background-image/);
     assert.match(css, /\.square\.controls-both\s*\{[^}]*linear-gradient/);
     assert.match(css, /\.control-count\s*\{[^}]*bottom/);
-    assert.match(css, /\.control-count\.both\s*\{[^}]*\}/);
+  });
+
+  it("keeps the count itself neutral so only the tile carries color", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const base = css.match(/\.control-count\s*\{([^}]*)\}/);
+    assert.ok(base, "base count rule exists");
+    const color = base[1].match(/color\s*:\s*([^;]+)/)?.[1].trim();
+    assert.ok(color, "base count rule sets a color");
+    for (const kind of ["own", "enemy", "both"]) {
+      const rule = css.match(new RegExp(`\\.control-count\\.${kind}\\s*\\{([^}]*)\\}`));
+      assert.ok(!rule || !/color\s*:/.test(rule[1]), `${kind} count must not set its own color`);
+    }
   });
 });
 

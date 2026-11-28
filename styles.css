@@ -67,7 +67,8 @@ body {
   background-image: linear-gradient(135deg, rgba(46, 160, 67, 0.35) 50%, rgba(207, 34, 46, 0.35) 50%);
 }
 
-/* REQ: control_hints */
+/* REQ: control_hints - the count stays neutral dark; only the tile
+   itself carries the single green or red tint shade. */
 .control-count {
   position: absolute;
   bottom: 1px;
@@ -77,20 +78,6 @@ body {
   font-weight: bold;
   line-height: 1;
   pointer-events: none;
-}
-
-/* REQ: control_hints */
-.control-count.own {
-  color: #1a7f37;
-}
-
-/* REQ: control_hints */
-.control-count.enemy {
-  color: #cf222e;
-}
-
-/* REQ: control_hints */
-.control-count.both {
   color: #333;
 }
 
