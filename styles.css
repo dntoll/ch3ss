@@ -72,7 +72,7 @@ body {
    light and dark squares stay apart. Later in the file than the control
    tints, so the latest move wins where they overlap. */
 .square.last-move {
-  background-image: linear-gradient(rgba(246, 201, 69, 0.45), rgba(246, 201, 69, 0.45));
+  background-image: linear-gradient(rgba(246, 201, 69, 0.25), rgba(246, 201, 69, 0.25));
 }
 
 /* REQ: control_hints - the count stays neutral dark; only the tile

@@ -82,6 +82,7 @@ describe("last move highlight", () => {
     assert.ok(rule, "missing .square.last-move rule");
     assert.match(rule[1], /background-image/);
     assert.doesNotMatch(rule[1], /background-color/);
+    assert.match(rule[1], /0\.25/, "last-move tint should stay subtle");
   });
 
   it("follows every move and clears on new game and load", () => {
