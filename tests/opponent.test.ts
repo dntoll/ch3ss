@@ -60,19 +60,22 @@ class FakeEngine implements Engine {
   }
 }
 
-function stockfishEngine(score: { cp: number; mate: number | null }): FakeEngine {
+function stockfishEngine(
+  score: { cp: number; mate: number | null },
+  best: EngineMove = { from: "e2", to: "e4" },
+): FakeEngine {
   return new FakeEngine(
     "stockfish",
     {
       id: 7,
       fen: "",
-      best: { from: "e2", to: "e4" },
+      best,
       score,
       depth: 12,
       pv: ["e2e4"],
       moveProbs: [],
     },
-    { from: "e2", to: "e4" },
+    best,
   );
 }
 
@@ -311,78 +314,71 @@ describe("engine hint refresh", () => {
     const first = await refreshEngineHints(on, {
       stockfish: stockfishEngine({ cp: 120, mate: null }),
     });
-    assert.ok(first.stockfishHint !== null && !first.stockfishHint.includes("—"));
-    assert.ok(first.stockfishHint.includes("White is better"));
-    assert.ok(first.stockfishHint.includes("Best: e4"));
+    assert.equal(first.stockfishHint, "White is better. Best for White: e4.");
     // White plays e2e4, black is now slightly better: white lost ~150cp.
     const moved = applyMove(createInitialBoard(), 4, 6, 4, 4);
     const afterMove: GameState = {
       ...first,
       board: moved,
       turn: "black",
+      lastMoveSan: "e4",
       stockfishHint: null,
       hintFen: null,
     };
     const second = await refreshEngineHints(afterMove, {
       stockfish: stockfishEngine({ cp: 30, mate: null }),
     });
-    assert.ok(
-      second.stockfishHint?.startsWith("White's last move: mistake — "),
-      second.stockfishHint ?? "no hint",
+    assert.equal(
+      second.stockfishHint,
+      "White e4: mistake. Black is slightly better. Best for Black: e2e4.",
     );
-    assert.ok(second.stockfishHint?.includes("Try e2e4"));
   });
 
-  it("names whose last move is graded", async () => {
-    const moved = applyMove(applyMove(createInitialBoard(), 4, 6, 4, 4), 4, 1, 4, 3);
-    const old = { fen: "old", score: { cp: 0, mate: null } } as const;
-    const computerMoved: GameState = {
+  it("keeps both sides' verdicts and always recommends the next move", async () => {
+    // White e2e4 (mistake), then black e7e5 (best): both stay visible.
+    const afterWhite = applyMove(createInitialBoard(), 4, 6, 4, 4);
+    const afterBlack = applyMove(afterWhite, 4, 1, 4, 3);
+    const whiteMove: GameState = {
       ...createGame(),
-      mode: "vs-computer",
-      humanColor: "white",
-      turn: "white",
-      board: moved,
+      board: afterWhite,
+      turn: "black",
+      lastMoveSan: "e4",
       showStockfishHints: true,
-      hintEval: old,
+      hintEval: { fen: "old", score: { cp: 120, mate: null } },
     };
-    const computerGraded = await refreshEngineHints(computerMoved, {
-      stockfish: stockfishEngine({ cp: 150, mate: null }),
+    const gradedWhite = await refreshEngineHints(whiteMove, {
+      stockfish: stockfishEngine({ cp: 30, mate: null }, { from: "e7", to: "e5" }),
     });
-    assert.ok(
-      computerGraded.stockfishHint?.startsWith("Computer's last move: mistake — "),
-      computerGraded.stockfishHint ?? "no hint",
+    assert.equal(
+      gradedWhite.stockfishHint,
+      "White e4: mistake. Black is slightly better. Best for Black: e5.",
     );
-    const iMoved: GameState = {
-      ...computerMoved,
-      humanColor: "black",
+    const blackMove: GameState = {
+      ...gradedWhite,
+      board: afterBlack,
       turn: "white",
-      showStockfishHints: true,
+      lastMoveSan: "e5",
+      stockfishHint: null,
+      hintFen: null,
     };
-    const iGraded = await refreshEngineHints(
-      { ...iMoved, hintEval: old },
-      { stockfish: stockfishEngine({ cp: 50, mate: null }) },
-    );
-    assert.ok(
-      iGraded.stockfishHint?.startsWith("Your last move: good move — "),
-      iGraded.stockfishHint ?? "no hint",
+    const gradedBoth = await refreshEngineHints(blackMove, {
+      stockfish: stockfishEngine({ cp: -25, mate: null }, { from: "g1", to: "f3" }),
+    });
+    assert.equal(
+      gradedBoth.stockfishHint,
+      "White e4: mistake. Black e5: best move. Black is slightly better. Best for White: Nf3.",
     );
   });
 
-  it("skips the recommendation when the move was good and without a best move", async () => {
+  it("skips verdicts without a previous move and best moves without analysis", async () => {
     const on: GameState = { ...createGame(), showStockfishHints: true };
-    const good = await refreshEngineHints(
-      { ...on, hintEval: { fen: "old", score: { cp: 40, mate: null } } },
-      { stockfish: stockfishEngine({ cp: 10, mate: null }) },
-    );
-    assert.ok(good.stockfishHint?.includes("good move"), good.stockfishHint ?? "no hint");
-    assert.ok(!good.stockfishHint?.includes("Try"), good.stockfishHint ?? "no hint");
     const noBest = new FakeEngine(
       "stockfish",
       { id: 7, fen: "", best: null, score: { cp: 300, mate: null }, depth: 12, pv: [], moveProbs: [] },
       null,
     );
     const words = await refreshEngineHints(on, { stockfish: noBest });
-    assert.equal(words.stockfishHint, "White is winning");
+    assert.equal(words.stockfishHint, "White is winning.");
   });
 
   it("names the most common human move with its share", async () => {

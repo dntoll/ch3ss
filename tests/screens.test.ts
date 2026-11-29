@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { saveGame, startGame } from "../src/controller.ts";
-import { createGame } from "../src/controller.ts";
+import { createGame, saveGame, startGame, startNewGame } from "../src/controller.ts";
+import type { GameState } from "../src/controller.ts";
+import type { EngineLevel } from "../src/engine.ts";
+import { createInitialBoard } from "../src/model.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 
 interface FakeScreen extends ElementLike {
@@ -183,6 +185,54 @@ describe("menu screens", () => {
     } finally {
       r.stop();
     }
+  });
+
+  it("keeps every setting across new games and resets only the position", () => {
+    const customized: GameState = {
+      ...createGame(),
+      orientation: "black",
+      autoFlip: true,
+      hints: true,
+      smartHints: false,
+      showPins: false,
+      showHanging: true,
+      showThreats: true,
+      showOverload: true,
+      showStockfishHints: true,
+      showMaiaHints: true,
+      stockfishHint: "old",
+      opponent: "maia",
+      maiaRating: 1800,
+    };
+    const aiLevel = 5 as EngineLevel;
+    const next = startNewGame(customized, {
+      mode: "vs-computer",
+      humanColor: "black",
+      aiLevel,
+      opponent: "stockfish",
+      maiaRating: 2000,
+    });
+    assert.deepEqual(next.board, createInitialBoard());
+    assert.equal(next.turn, "white");
+    assert.equal(next.status, "playing");
+    assert.equal(next.mode, "vs-computer");
+    assert.equal(next.humanColor, "black");
+    assert.equal(next.aiLevel, 5);
+    assert.equal(next.opponent, "stockfish");
+    assert.equal(next.maiaRating, 2000);
+    assert.equal(next.orientation, "black");
+    assert.equal(next.autoFlip, true);
+    assert.equal(next.hints, true);
+    assert.equal(next.smartHints, false);
+    assert.equal(next.showPins, false);
+    assert.equal(next.showHanging, true);
+    assert.equal(next.showThreats, true);
+    assert.equal(next.showOverload, true);
+    assert.equal(next.showStockfishHints, true);
+    assert.equal(next.showMaiaHints, true);
+    assert.equal(next.stockfishHint, null);
+    assert.equal(next.maiaHint, null);
+    assert.equal(next.hintFen, null);
   });
 
   it("keeps hint toggles across new games and hints the fresh position", async () => {

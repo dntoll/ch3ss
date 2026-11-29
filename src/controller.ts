@@ -102,6 +102,9 @@ export interface GameState {
   readonly hintEval: HintEval | null;
   readonly animation: Move[] | null;
   readonly lastMove: Move[] | null;
+  readonly lastMoveSan: string | null;
+  readonly whiteVerdict: string | null;
+  readonly blackVerdict: string | null;
 }
 
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent, smart_hints, hint_layers, engine_opponent, engine_hints
@@ -138,12 +141,44 @@ export function createGame(): GameState {
     hintEval: null,
     animation: null,
     lastMove: null,
+    lastMoveSan: null,
+    whiteVerdict: null,
+    blackVerdict: null,
   };
 }
 
 // REQ: computer_opponent
 export function newGame(mode: GameMode, humanColor: Color, aiLevel: EngineLevel = 3): GameState {
   return { ...createGame(), mode, humanColor, aiLevel };
+}
+
+// REQ: new_game, menu_screens - a new game resets the position but keeps
+// every UI preference: toggles, orientation, and the picked opponent.
+export interface NewGamePicks {
+  readonly mode: GameMode;
+  readonly humanColor: Color;
+  readonly aiLevel: EngineLevel;
+  readonly opponent: OpponentKind;
+  readonly maiaRating: number;
+}
+
+export function startNewGame(state: GameState, picks: NewGamePicks): GameState {
+  const fresh = newGame(picks.mode, picks.humanColor, picks.aiLevel);
+  return {
+    ...fresh,
+    orientation: state.orientation,
+    autoFlip: state.autoFlip,
+    hints: state.hints,
+    smartHints: state.smartHints,
+    showPins: state.showPins,
+    showHanging: state.showHanging,
+    showThreats: state.showThreats,
+    showOverload: state.showOverload,
+    showStockfishHints: state.showStockfishHints,
+    showMaiaHints: state.showMaiaHints,
+    opponent: picks.opponent,
+    maiaRating: picks.maiaRating,
+  };
 }
 
 function rookHomeRight(file: number, row: number): keyof CastlingRights | null {
@@ -202,6 +237,12 @@ function advanceAfterMove(
 ): GameState {
   const moved = state.board[fromRow][fromFile];
   const doubleStep = moved?.type === "pawn" && Math.abs(toRow - fromRow) === 2;
+  const playedSan = toSan(
+    state.board,
+    { fromFile, fromRow, toFile, toRow },
+    state.enPassantTarget,
+    state.castlingRights,
+  );
   const rights = updateCastlingRights(state.castlingRights, state.board, fromFile, fromRow, toFile, toRow);
   const board = applyMove(
     state.board,
@@ -255,6 +296,9 @@ function advanceAfterMove(
     hintEval: state.hintEval,
     animation,
     lastMove: animation,
+    lastMoveSan: playedSan,
+    whiteVerdict: state.whiteVerdict,
+    blackVerdict: state.blackVerdict,
   };
 }
 
@@ -357,15 +401,7 @@ function capitalize(word: string): string {
   return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
 }
 
-// REQ: engine_hints - name whose move the verdict grades: the side that
-// just moved, phrased for the game mode.
-function moverLabel(state: GameState): string {
-  const mover: Color = state.turn === "white" ? "black" : "white";
-  if (state.mode === "vs-computer") {
-    return mover === state.humanColor ? "Your last move" : "Computer's last move";
-  }
-  return mover === "white" ? "White's last move" : "Black's last move";
-}
+
 
 // REQ: engine_hints - placeholder rows while the first answers load, so an
 // enabled hint never looks dead while engines boot or download.
@@ -387,7 +423,7 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
   }
   const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
   if (state.hintFen === fen) return state;
-  let { stockfishHint, maiaHint, hintEval } = state;
+  let { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict } = state;
   let fetched = false;
   if (state.showStockfishHints && deps.stockfish) {
     try {
@@ -401,21 +437,25 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
         const previous =
           state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
         const verdict = moveVerdict(moveEvalLoss(previous, analysis.score));
+        if (verdict !== null && state.lastMoveSan !== null) {
+          const mover = state.turn === "white" ? "black" : "white";
+          const sentence = `${capitalize(mover)} ${state.lastMoveSan}: ${verdict}`;
+          if (mover === "white") whiteVerdict = sentence;
+          else blackVerdict = sentence;
+        }
         const bestSan =
           analysis.best === null
             ? null
             : (sanForUci(state, analysis.best.from, analysis.best.to) ??
               `${analysis.best.from}${analysis.best.to}${analysis.best.promotion ?? ""}`);
-        if (verdict === null) {
-          stockfishHint = bestSan === null ? words : `${words}. Best: ${bestSan}.`;
-        } else if (verdict === "best move" || verdict === "good move") {
-          stockfishHint = `${moverLabel(state)}: ${verdict} — ${words}`;
-        } else {
-          stockfishHint =
-            bestSan === null
-              ? `${moverLabel(state)}: ${verdict} — ${words}`
-              : `${moverLabel(state)}: ${verdict} — ${words}. Try ${bestSan}.`;
+        const parts: string[] = [];
+        if (whiteVerdict !== null) parts.push(whiteVerdict);
+        if (blackVerdict !== null) parts.push(blackVerdict);
+        parts.push(words);
+        if (bestSan !== null) {
+          parts.push(`Best for ${state.turn === "white" ? "White" : "Black"}: ${bestSan}`);
         }
+        stockfishHint = parts.join(". ") + ".";
         hintEval = { fen, score: analysis.score };
         fetched = true;
       }
@@ -453,6 +493,8 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
     maiaHint,
     hintFen: fetched ? fen : state.hintFen,
     hintEval,
+    whiteVerdict,
+    blackVerdict,
     animation: null,
   };
 }
@@ -749,6 +791,9 @@ export function loadGame(storage: StorageLike): GameState | null {
       hintEval: null,
       animation: null,
       lastMove: null,
+      lastMoveSan: null,
+      whiteVerdict: null,
+      blackVerdict: null,
     };
   } catch {
     return null;
@@ -1246,10 +1291,13 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       const selection = options.modeElement?.value;
       const humanColor: Color = selection === "black" ? "black" : "white";
       const mode: GameMode = selection === "two-player" || selection === undefined ? "two-player" : "vs-computer";
-      // Hint toggles survive a new game; the strings do not (new position).
-      const { showStockfishHints, showMaiaHints } = state;
-      state = newGame(mode, humanColor, parseEngineLevel(Number(options.levelElement?.value)));
-      state = { ...state, showStockfishHints, showMaiaHints };
+      state = startNewGame(state, {
+        mode,
+        humanColor,
+        aiLevel: parseEngineLevel(Number(options.levelElement?.value)),
+        opponent: options?.engineElement ? parseOpponentKind(options.engineElement.value) : state.opponent,
+        maiaRating: options?.ratingElement ? parseMaiaRating(options.ratingElement.value) : state.maiaRating,
+      });
       options?.stopEngines?.();
       if (options?.engineElement) {
         state = { ...state, opponent: parseOpponentKind(options.engineElement.value) };
