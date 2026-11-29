@@ -222,22 +222,57 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 
 ## static_server_only
 
-The server only serves static files (the page, styles, compiled client
+The server serves static files (the page, styles, compiled client
 scripts including nested bundles such as the analysis module) plus a
-`/version` endpoint reporting the current client version and the
-`POST /api/coach` teacher endpoint (see coach_teacher). It holds no
-game logic. All responses are served uncached so a reloaded client
-always shows the newest page, styles, and scripts.
+`/version` endpoint reporting the current client version, the
+`POST /api/coach` teacher endpoint (see coach_teacher), and the game
+session API (see server_sessions). Apart from the session game logic it
+holds no game logic. All responses are served uncached so a reloaded
+client always shows the newest page, styles, and scripts.
 
-Covered by: tests/server.test.js, tests/coach.test.js.
+Covered by: tests/server.test.js, tests/coach.test.js, tests/server_sessions.test.js.
 
 ## session_persistence
 
 The game position (board, side to move, en passant target) is saved in the
 browser after every move and restored on page load, so reloading never loses
 the game in progress. A missing or corrupt save starts a fresh game.
+The browser save is also the offline boot cache under server sessions
+(see server_sessions): the server is authoritative from the first action,
+the local save keeps instant reloads working.
 
-Covered by: tests/controller.test.ts.
+Covered by: tests/controller.test.ts, tests/server_game.test.ts.
+
+## server_sessions
+
+Every player owns a server-side game session. A new session is created
+with a cryptographic random id (`POST /api/sessions`), which the client
+stores in localStorage (`chess-session-id`) and sends with every call;
+no login is needed. The server owns the game: position, move history,
+undo/redo stacks, and game settings (opponent, level, human color). The
+client sends only actions (`move` with from/to squares, `undo`, `redo`,
+`newGame` with mode/color/level/opponent/rating, `settings` with
+level/opponent/rating patches) and renders the complete position the
+server returns; selection, hover, and view-only toggles (hints, layers,
+orientation, auto-flip) stay on the client and are reapplied over every
+server answer. The server validates everything and answers 404 for
+unknown sessions, 400 for malformed actions, and 422 for illegal ones
+(illegal move, move after game end, empty undo/redo); a rejected or
+unanswered action keeps the board on the last known position. Sessions
+persist in SQLite (`data/sessions.db`, one synchronous write per action)
+so they survive server restarts, and sessions idle for more than seven
+days are deleted (lazily on access plus an hourly sweep). Concurrent
+actions in one session are serialised per session id so the position
+never corrupts. Analysis and engines still run in the browser in this
+phase; the computer's reply is posted as a regular validated move so the
+server history never misses a move. Offline boot without a server answer
+falls back to the local cache; visible reconnect handling arrives with
+robustness (phase 5).
+
+Covered by: tests/server_sessions.test.js (API, validation, persistence,
+expiry, serialisation), tests/session_client.test.ts (session id, boot,
+action encoding), tests/server_game.test.ts (server-driven play through
+startGame, fallback, view preferences, server boot).
 
 ## auto_reload
 

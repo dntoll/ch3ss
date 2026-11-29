@@ -1,5 +1,7 @@
 import { fetchVersion, startGame } from "./controller.ts";
-import type { OpponentKind, StorageLike } from "./controller.ts";
+import type { GameState, OpponentKind, StorageLike } from "./controller.ts";
+import type { ServerAction } from "./session_client.ts";
+import { ensureServerSession, postSessionAction } from "./session_client.ts";
 import { PortEngine, wrapBrowserWorker } from "./engines/runner.ts";
 import { StockfishEngine, wrapUciWorker } from "./engines/stockfish_engine.ts";
 import type { Engine } from "./engines/types.ts";
@@ -50,8 +52,37 @@ function stopEngines(): void {
   }
 }
 
+// REQ: server_sessions - boot the server session before the board: reuse
+// the stored id while the server knows it, else create and store a fresh
+// one. Without a server answer the game boots from the local cache and
+// every action runs locally.
+const bootStorage = getStorage();
+let bootSessionId: string | null = null;
+let bootState: GameState | null = null;
+if (bootStorage) {
+  try {
+    const boot = await ensureServerSession(fetch, bootStorage);
+    if (boot !== null) {
+      bootSessionId = boot.id;
+      bootState = boot.state;
+    }
+  } catch {
+    bootSessionId = null;
+  }
+}
+const serverSend =
+  bootStorage === undefined || bootSessionId === null
+    ? undefined
+    : async (action: ServerAction): Promise<GameState | null> => {
+        const answer = await postSessionAction(fetch, bootSessionId as string, action);
+        return answer?.state ?? null;
+      };
+
 // REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, computer_opponent, engine_opponent, engine_hints
+// REQ: server_sessions - every game-changing action goes to the server.
 startGame(container, document, {
+  serverSend,
+  initialState: bootState,
   statusElement: document.getElementById("status"),
   capturedElement: document.getElementById("captured"),
   newGameElement: document.getElementById("new-game"),

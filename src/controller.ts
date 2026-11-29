@@ -29,6 +29,7 @@ import { findOverloaded } from "./analysis/overload.ts";
 import { findPins } from "./analysis/pins.ts";
 import { toSan } from "./analysis/san.ts";
 import { algebraic } from "./analysis/squares.ts";
+import type { ServerAction } from "./session_client.ts";
 import { findThreats } from "./analysis/threats.ts";
 import { renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { BoardArrow, DocumentLike, ElementLike } from "./view.ts";
@@ -265,7 +266,9 @@ function isLegalTarget(targets: readonly Position[], file: number, row: number):
 }
 
 // REQ: piece_moves, en_passant, game_end
-function advanceAfterMove(
+// REQ: server_sessions - shared with the server, which owns the game and
+// applies the same transition for validated move actions.
+export function advanceAfterMove(
   state: GameState,
   fromFile: number,
   fromRow: number,
@@ -1188,6 +1191,14 @@ function rawControlCounts(
 
 export interface StartGameOptions {
   readonly storage?: StorageLike | null;
+  // REQ: server_sessions - when set, game-changing actions are sent to the
+  // server, which validates them and returns the complete new position to
+  // render. A null answer means the server rejected the action or cannot
+  // be reached: the board keeps showing the last known position.
+  readonly serverSend?: ((action: ServerAction) => Promise<GameState | null>) | null;
+  // REQ: server_sessions - authoritative position fetched from the server
+  // before boot (page reload adopts the server truth over the local cache).
+  readonly initialState?: GameState | null;
   readonly statusElement?: ElementLike | null;
   readonly capturedElement?: ElementLike | null;
   readonly newGameElement?: ElementLike | null;
@@ -1234,9 +1245,46 @@ export interface StartGameOptions {
 // (saved) game.
 export type ScreenName = "menu" | "setup" | "settings" | "about" | "game";
 
+// REQ: server_sessions - view-only preferences stay on the client: they
+// are reapplied over every server-provided position so adopting the
+// authoritative state never flips the user's toggles or board orientation.
+function viewPrefsOf(state: GameState): {
+  readonly orientation: Color;
+  readonly autoFlip: boolean;
+  readonly hints: boolean;
+  readonly smartHints: boolean;
+  readonly showPins: boolean;
+  readonly showHanging: boolean;
+  readonly showThreats: boolean;
+  readonly showOverload: boolean;
+  readonly showStockfishHints: boolean;
+  readonly showMaiaHints: boolean;
+  readonly showCoachHints: boolean;
+} {
+  return {
+    orientation: state.orientation,
+    autoFlip: state.autoFlip,
+    hints: state.hints,
+    smartHints: state.smartHints,
+    showPins: state.showPins,
+    showHanging: state.showHanging,
+    showThreats: state.showThreats,
+    showOverload: state.showOverload,
+    showStockfishHints: state.showStockfishHints,
+    showMaiaHints: state.showMaiaHints,
+    showCoachHints: state.showCoachHints,
+  };
+}
+
 // REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, control_hints, computer_opponent
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
-  let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
+  // REQ: server_sessions - boot from the server truth when the caller
+  // fetched it, but keep the locally stored view preferences on top.
+  const cached = options?.storage ? loadGame(options.storage) : null;
+  let state = options?.initialState ?? cached ?? createGame();
+  if (options?.initialState && cached) {
+    state = { ...state, ...viewPrefsOf(cached) };
+  }
   // REQ: menu_screens
   const screens: Record<ScreenName, ElementLike | null | undefined> = {
     menu: options?.menuScreenElement,
@@ -1280,6 +1328,20 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   const persist = (): void => {
     if (options?.storage) saveGame(state, options.storage);
   };
+  // REQ: server_sessions - adopt a server-validated position: the
+  // authoritative game plus the client's own view preferences. A null
+  // answer means the action was rejected or the server is unreachable, so
+  // the board keeps the last known position instead of diverging.
+  const adoptServerState = (next: GameState): void => {
+    state = {
+      ...next,
+      ...viewPrefsOf(state),
+      selected: null,
+      legalTargets: [],
+      hoverDiff: null,
+      animation: next.animation,
+    };
+  };
   const engineFor = (kind: OpponentKind): Engine | null =>
     kind === "classic" ? null : (options?.createEngine?.(kind) ?? null);
   // REQ: engine_opponent - worker engines answer asynchronously; a stale
@@ -1302,11 +1364,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           ) {
             return;
           }
-          state = next;
-          persist();
-          render();
-          state = { ...state, animation: null };
-          refreshHints();
+          commitComputerReply(next);
         });
       },
       options?.computerDelayMs ?? 400,
@@ -1330,15 +1388,40 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       computerTimer = setTimeout(
         () => {
           computerTimer = undefined;
-          state = maybeComputerMove(state, choose);
-          persist();
-          render();
-          state = { ...state, animation: null };
-          refreshHints();
+          commitComputerReply(maybeComputerMove(state, choose));
         },
         options?.computerDelayMs ?? 400,
       );
     }
+  };
+  // REQ: server_sessions - in server mode the computer's reply is posted
+  // as a regular move action so the server history never misses a move.
+  // The reply was computed from the live position, so the server accepts
+  // it like any legal move; if the post fails the locally computed reply
+  // still shows and the next action resynchronises.
+  const commitComputerReply = (next: GameState): void => {
+    const sender = options?.serverSend ?? null;
+    const primary = sender !== null && next !== state ? (next.lastMove?.[0] ?? null) : null;
+    if (sender === null || primary === null) {
+      state = next;
+      persist();
+      render();
+      state = { ...state, animation: null };
+      refreshHints();
+      return;
+    }
+    void sender({
+      type: "move",
+      from: algebraic(primary.fromFile, primary.fromRow),
+      to: algebraic(primary.toFile, primary.toRow),
+    }).then((adopted) => {
+      if (adopted !== null) adoptServerState(adopted);
+      else state = next;
+      persist();
+      render();
+      state = { ...state, animation: null };
+      refreshHints();
+    });
   };
   // REQ: coach_teacher - fetch the teacher answer for the live position.
   // The teacher comments on analysed positions, so this runs after the
@@ -1560,6 +1643,35 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
               threats: [...state.hoverDiff.threats],
             },
       onSquareClick(file, row) {
+        // REQ: server_sessions - a click on a legal target is a move
+        // action for the server; selection and clearing stay local and
+        // need no roundtrip.
+        const sender = options?.serverSend ?? null;
+        const from = state.selected;
+        if (
+          sender !== null &&
+          from !== null &&
+          state.legalTargets.some((move) => move.file === file && move.row === row)
+        ) {
+          const action: ServerAction = {
+            type: "move",
+            from: algebraic(from.file, from.row),
+            to: algebraic(file, row),
+          };
+          void sender(action).then((next) => {
+            if (next === null) {
+              console.warn("server action failed; keeping the last known position");
+              return;
+            }
+            adoptServerState(next);
+            persist();
+            render();
+            state = { ...state, animation: null };
+            scheduleComputerMove();
+            refreshHints();
+          });
+          return;
+        }
         state = { ...handleSquareClick(state, file, row), hoverDiff: null };
         persist();
         render();
@@ -1747,6 +1859,33 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   if (options?.undoElement) {
     const button = options.undoElement;
     button.addEventListener("click", () => {
+      // REQ: server_sessions - undo is a server action; against the
+      // computer the whole round is taken back, mirroring undoFullMove.
+      const sender = options?.serverSend ?? null;
+      if (sender !== null) {
+        void (async () => {
+          let next = await sender({ type: "undo" });
+          while (
+            next !== null &&
+            next.mode === "vs-computer" &&
+            next.status === "playing" &&
+            next.turn !== next.humanColor &&
+            next.past.length > 0
+          ) {
+            next = await sender({ type: "undo" });
+          }
+          if (next === null) {
+            console.warn("server action failed; keeping the last known position");
+            return;
+          }
+          options?.stopEngines?.();
+          adoptServerState(next);
+          persist();
+          render();
+          refreshHints();
+        })();
+        return;
+      }
       const next = undoFullMove(state);
       if (next === state) return;
       options?.stopEngines?.();
@@ -1759,6 +1898,23 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   if (options?.redoElement) {
     const button = options.redoElement;
     button.addEventListener("click", () => {
+      // REQ: server_sessions - redo is a server action.
+      const sender = options?.serverSend ?? null;
+      if (sender !== null) {
+        void sender({ type: "redo" }).then((next) => {
+          if (next === null) {
+            console.warn("server action failed; keeping the last known position");
+            return;
+          }
+          options?.stopEngines?.();
+          adoptServerState(next);
+          persist();
+          render();
+          scheduleComputerMove();
+          refreshHints();
+        });
+        return;
+      }
       const next = redoMove(state);
       if (next === state) return;
       options?.stopEngines?.();
@@ -1783,6 +1939,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       state = { ...state, aiLevel: parseEngineLevel(Number(select.value)) };
       persist();
       render();
+      // REQ: server_sessions - the server owns the level; mirror it there.
+      void options?.serverSend?.({ type: "settings", patch: { aiLevel: state.aiLevel } });
     });
   }
   // REQ: new_game, computer_opponent
@@ -1792,6 +1950,39 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       const selection = options.modeElement?.value;
       const humanColor: Color = selection === "black" ? "black" : "white";
       const mode: GameMode = selection === "two-player" || selection === undefined ? "two-player" : "vs-computer";
+      // REQ: server_sessions - a new game is a server action.
+      const sender = options?.serverSend ?? null;
+      if (sender !== null) {
+        void sender({
+          type: "newGame",
+          mode,
+          humanColor,
+          aiLevel: parseEngineLevel(Number(options.levelElement?.value)),
+          opponent: options?.engineElement
+            ? parseOpponentKind(options.engineElement.value)
+            : state.opponent,
+          maiaRating: options?.ratingElement
+            ? parseMaiaRating(options.ratingElement.value)
+            : state.maiaRating,
+        }).then((next) => {
+          if (next === null) {
+            console.warn("server action failed; keeping the last known position");
+            return;
+          }
+          options?.stopEngines?.();
+          adoptServerState(next);
+          persist();
+          render();
+          syncModeElement();
+          syncLevelElement();
+          syncEngineElement();
+          syncRatingElement();
+          showScreen("game");
+          scheduleComputerMove();
+          refreshHints();
+        });
+        return;
+      }
       state = startNewGame(state, {
         mode,
         humanColor,
@@ -1826,6 +2017,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       };
       persist();
       render();
+      // REQ: server_sessions - the server owns the opponent choice.
+      void options?.serverSend?.({ type: "settings", patch: { opponent: state.opponent } });
       scheduleComputerMove();
       refreshHints();
     });
@@ -1838,6 +2031,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       state = { ...state, maiaRating: parseMaiaRating(select.value), hintFen: null };
       persist();
       render();
+      // REQ: server_sessions - the server owns the rating.
+      void options?.serverSend?.({ type: "settings", patch: { maiaRating: state.maiaRating } });
       refreshHints();
     });
   }

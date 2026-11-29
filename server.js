@@ -4,6 +4,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const coach = require("./server/coach.js");
+const { createStore } = require("./server/sessions.js");
 
 const PORT = 3000;
 const HOST = "0.0.0.0";
@@ -113,7 +114,89 @@ function readJsonBody(req, limit) {
   });
 }
 
-function requestHandler(req, res) {
+// REQ: server_sessions - the session API: each player owns a cryptographic
+// session id, the server owns the game, and the client only sends actions.
+const SESSIONS_DB = process.env.SESSIONS_DB || path.join(__dirname, "data", "sessions.db");
+
+let defaultSessionStore = null;
+function sessionStore() {
+  if (defaultSessionStore === null) {
+    defaultSessionStore = createStore(SESSIONS_DB);
+    const sweepHourly = setInterval(() => {
+      try {
+        defaultSessionStore.sweep();
+      } catch {
+        // Expiry is best-effort; sessions also expire lazily on access.
+      }
+    }, 60 * 60 * 1000);
+    if (typeof sweepHourly.unref === "function") sweepHourly.unref();
+  }
+  return defaultSessionStore;
+}
+
+function sessionRoute(url, method) {
+  if (url === "/api/sessions") {
+    return method === "POST" ? { kind: "create" } : null;
+  }
+  const get = /^\/api\/sessions\/([^/]+)$/.exec(url);
+  if (get !== null) {
+    return method === "GET" ? { kind: "get", id: get[1] } : null;
+  }
+  const action = /^\/api\/sessions\/([^/]+)\/actions$/.exec(url);
+  if (action !== null) {
+    return method === "POST" ? { kind: "action", id: action[1] } : null;
+  }
+  return null;
+}
+
+function sessionJson(res, status, body) {
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    ...ISOLATION_HEADERS,
+  });
+  res.end(JSON.stringify(body));
+}
+
+function handleSessionRoute(route, req, res, store) {
+  if (route.kind === "create") {
+    store.create().then(
+      (session) => sessionJson(res, 201, session),
+      () => sessionJson(res, 500, { error: "could not create session" }),
+    );
+    return;
+  }
+  if (route.kind === "get") {
+    store.get(route.id).then(
+      (session) =>
+        session === null
+          ? sessionJson(res, 404, { error: "unknown session" })
+          : sessionJson(res, 200, session),
+      () => sessionJson(res, 500, { error: "could not load session" }),
+    );
+    return;
+  }
+  readJsonBody(req, 64 * 1024).then(
+    (body) =>
+      store.applyAction(route.id, body).then(
+        (session) => sessionJson(res, 200, session),
+        (error) => {
+          if (error?.code === "NOT_FOUND") sessionJson(res, 404, { error: "unknown session" });
+          else if (error?.code === "INVALID") sessionJson(res, 400, { error: "invalid action" });
+          else if (error?.code === "ILLEGAL") sessionJson(res, 422, { error: "illegal action" });
+          else sessionJson(res, 500, { error: "could not apply action" });
+        },
+      ),
+    () => sessionJson(res, 400, { error: "invalid JSON body" }),
+  );
+}
+
+function requestHandler(req, res, store) {
+  const route = sessionRoute(req.url, req.method);
+  if (route !== null) {
+    handleSessionRoute(route, req, res, store ?? sessionStore());
+    return;
+  }
   if (req.url === "/api/coach") {
     if (req.method !== "POST") {
       res.writeHead(405, { "Content-Type": "text/plain" });

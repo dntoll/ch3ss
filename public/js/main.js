@@ -1,4 +1,5 @@
 import { fetchVersion, startGame } from "./controller.js";
+import { ensureServerSession, postSessionAction } from "./session_client.js";
 import { PortEngine, wrapBrowserWorker } from "./engines/runner.js";
 import { StockfishEngine, wrapUciWorker } from "./engines/stockfish_engine.js";
 const container = document.getElementById("board");
@@ -41,8 +42,36 @@ function stopEngines() {
         }
     }
 }
+// REQ: server_sessions - boot the server session before the board: reuse
+// the stored id while the server knows it, else create and store a fresh
+// one. Without a server answer the game boots from the local cache and
+// every action runs locally.
+const bootStorage = getStorage();
+let bootSessionId = null;
+let bootState = null;
+if (bootStorage) {
+    try {
+        const boot = await ensureServerSession(fetch, bootStorage);
+        if (boot !== null) {
+            bootSessionId = boot.id;
+            bootState = boot.state;
+        }
+    }
+    catch {
+        bootSessionId = null;
+    }
+}
+const serverSend = bootStorage === undefined || bootSessionId === null
+    ? undefined
+    : async (action) => {
+        const answer = await postSessionAction(fetch, bootSessionId, action);
+        return answer?.state ?? null;
+    };
 // REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, computer_opponent, engine_opponent, engine_hints
+// REQ: server_sessions - every game-changing action goes to the server.
 startGame(container, document, {
+    serverSend,
+    initialState: bootState,
     statusElement: document.getElementById("status"),
     capturedElement: document.getElementById("captured"),
     newGameElement: document.getElementById("new-game"),
