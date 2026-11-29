@@ -380,7 +380,10 @@ with its share. Strings are computed by pure helpers and rendered as-is.
 Enabled rows show an Analyzing placeholder while engines boot, name an
 unavailable engine instead of going quiet, and never replay the move
 animation; worker errors fail pending work and unanswered searches time
-out instead of hanging.
+out instead of hanging. Finished answers are cached by position (late
+answers land in the cache too, concurrent refreshes share one call), so
+undo, redo and reload reuse them instead of refetching, and applying a
+late answer never clobbers the live undo history.
 
 Covered by: tests/hints.test.ts (verdicts, plain-word evals, frequency
 words, row rendering) and tests/opponent.test.ts (hint refresh).

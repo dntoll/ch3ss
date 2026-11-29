@@ -828,6 +828,12 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         maiaRating: state.maiaRating,
         showStockfishHints: state.showStockfishHints,
         showMaiaHints: state.showMaiaHints,
+        stockfishHint: state.stockfishHint,
+        maiaHint: state.maiaHint,
+        hintFen: state.hintFen,
+        hintEval: state.hintEval,
+        whiteVerdict: state.whiteVerdict,
+        blackVerdict: state.blackVerdict,
         lastMove: state.lastMove,
         lastMoveSan: state.lastMoveSan,
         past: state.past,
@@ -1008,6 +1014,12 @@ export function loadGame(storage: StorageLike): GameState | null {
         ? (save.lastMove as Move[])
         : null;
     const lastMoveSan = typeof save.lastMoveSan === "string" ? save.lastMoveSan : null;
+    const stockfishHint = typeof save.stockfishHint === "string" ? save.stockfishHint : null;
+    const maiaHint = typeof save.maiaHint === "string" ? save.maiaHint : null;
+    const hintFen = typeof save.hintFen === "string" ? save.hintFen : null;
+    const hintEval = isValidHintEval(save.hintEval) ? save.hintEval : null;
+    const whiteVerdict = typeof save.whiteVerdict === "string" ? save.whiteVerdict : null;
+    const blackVerdict = typeof save.blackVerdict === "string" ? save.blackVerdict : null;
     const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
     return {
       board: data.board,
@@ -1035,15 +1047,15 @@ export function loadGame(storage: StorageLike): GameState | null {
       maiaRating,
       showStockfishHints,
       showMaiaHints,
-      stockfishHint: null,
-      maiaHint: null,
-      hintFen: null,
-      hintEval: null,
+      stockfishHint,
+      maiaHint,
+      hintFen,
+      hintEval,
       animation: null,
       lastMove,
       lastMoveSan,
-      whiteVerdict: null,
-      blackVerdict: null,
+      whiteVerdict,
+      blackVerdict,
       past: validHistory(save.past),
       future: validHistory(save.future),
     };
@@ -1205,6 +1217,22 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     }
     if (name === "menu") updateContinueButton();
   };
+  // REQ: engine_hints - analysis results keyed by position and settings,
+  // so undo/redo/reload reuse finished answers instead of refetching, and
+  // concurrent refreshes for the same spot share one engine call.
+  interface CachedHint {
+    stockfishHint: string | null;
+    maiaHint: string | null;
+    hintEval: HintEval | null;
+    whiteVerdict: string | null;
+    blackVerdict: string | null;
+  }
+  const hintCache = new Map<string, CachedHint>();
+  const inflightHints = new Map<string, Promise<GameState>>();
+  const hintKey = (fen: string, level: EngineLevel, rating: number): string =>
+    `${fen}|L${level}|M${rating}`;
+  const hintFlightKey = (fen: string, level: EngineLevel, rating: number): string =>
+    `${hintKey(fen, level, rating)}|S${state.showStockfishHints ? 1 : 0}|H${state.showMaiaHints ? 1 : 0}`;
   let computerTimer: ReturnType<typeof setTimeout> | undefined;
   const persist = (): void => {
     if (options?.storage) saveGame(state, options.storage);
@@ -1270,11 +1298,36 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     }
   };
   // REQ: engine_hints - refresh the hint rows after every position change.
-  // Late answers for a previous position are dropped by fen comparison.
+  // Finished answers are cached by position so undo, redo and reload reuse
+  // them instead of refetching; late answers land in the cache too, and
+  // concurrent refreshes for the same spot share one engine call. Late
+  // answers for a previous position are dropped by fen comparison.
   const refreshHints = (): void => {
     if (!state.showStockfishHints && !state.showMaiaHints) return;
     if (state.status !== "playing") return;
     const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    if (state.hintFen === fen) return;
+    const key = hintKey(fen, state.aiLevel, state.maiaRating);
+    const cached = hintCache.get(key);
+    if (
+      cached !== undefined &&
+      (!state.showStockfishHints || cached.stockfishHint !== null) &&
+      (!state.showMaiaHints || cached.maiaHint !== null)
+    ) {
+      state = {
+        ...state,
+        stockfishHint: cached.stockfishHint,
+        maiaHint: cached.maiaHint,
+        hintEval: cached.hintEval,
+        whiteVerdict: cached.whiteVerdict,
+        blackVerdict: cached.blackVerdict,
+        hintFen: fen,
+        animation: null,
+      };
+      persist();
+      render();
+      return;
+    }
     let deps: { stockfish: Engine | null; maia: Engine | null };
     try {
       deps = {
@@ -1292,12 +1345,50 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     state = placeholderHints(state);
     render();
     const pending = state;
-    void refreshEngineHints(pending, deps).then(
+    const flightKey = hintFlightKey(fen, pending.aiLevel, pending.maiaRating);
+    let request = inflightHints.get(flightKey);
+    if (request === undefined) {
+      request = refreshEngineHints(pending, deps);
+      inflightHints.set(flightKey, request);
+      const settle = (): void => {
+        if (inflightHints.get(flightKey) === request) inflightHints.delete(flightKey);
+      };
+      void request.then(
+        (next) => {
+          settle();
+          if (next.hintFen === fen) {
+            hintCache.set(key, {
+              stockfishHint: next.stockfishHint,
+              maiaHint: next.maiaHint,
+              hintEval: next.hintEval,
+              whiteVerdict: next.whiteVerdict,
+              blackVerdict: next.blackVerdict,
+            });
+          }
+        },
+        () => {
+          settle();
+        },
+      );
+    }
+    void request.then(
       (next) => {
+        // Merge only the hint fields: the answer may resolve after undo,
+        // redo or a new move, and must never clobber the live history.
+        if (next.hintFen !== fen) return;
         if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
           return;
         }
-        state = next;
+        state = {
+          ...state,
+          stockfishHint: next.stockfishHint,
+          maiaHint: next.maiaHint,
+          hintFen: next.hintFen,
+          hintEval: next.hintEval,
+          whiteVerdict: next.whiteVerdict,
+          blackVerdict: next.blackVerdict,
+          animation: null,
+        };
         persist();
         render();
       },
@@ -1615,12 +1706,6 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         maiaRating: options?.ratingElement ? parseMaiaRating(options.ratingElement.value) : state.maiaRating,
       });
       options?.stopEngines?.();
-      if (options?.engineElement) {
-        state = { ...state, opponent: parseOpponentKind(options.engineElement.value) };
-      }
-      if (options?.ratingElement) {
-        state = { ...state, maiaRating: parseMaiaRating(options.ratingElement.value) };
-      }
       if (options?.storage) clearSave(options.storage);
       render();
       syncModeElement();
@@ -1687,6 +1772,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     });
   }
   scheduleComputerMove();
+  // Fetch hints for a loaded game whose saved analysis was never stored.
+  refreshHints();
   const stop = (): void => {
     if (computerTimer !== undefined) {
       clearTimeout(computerTimer);

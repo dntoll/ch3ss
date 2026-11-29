@@ -8,25 +8,36 @@ import type { DocumentLike, ElementLike } from "../src/view.ts";
 
 interface FakeScreen extends ElementLike {
   display: string;
+  children: FakeScreen[];
   click(): void;
   setChecked(value: boolean): void;
 }
 
 function makeScreen(): FakeScreen {
   const listeners: Record<string, (() => void)[]> = {};
+  let html = "";
   const el: FakeScreen = {
     className: "",
     textContent: null,
-    innerHTML: "",
+    get innerHTML(): string {
+      return html;
+    },
+    set innerHTML(value: string) {
+      html = value;
+      el.children.length = 0;
+    },
     checked: false,
     value: "",
     display: "",
+    children: [],
     style: {
       setProperty(name: string, value: string): void {
         if (name === "display") el.display = value;
       },
     },
-    appendChild(): void {},
+    appendChild(child: unknown): void {
+      el.children.push(child as FakeScreen);
+    },
     setAttribute(): void {},
     addEventListener(type: string, listener: () => void): void {
       (listeners[type] ??= []).push(listener);
@@ -235,7 +246,7 @@ describe("menu screens", () => {
     assert.equal(next.hintFen, null);
   });
 
-  it("keeps hint toggles across new games and hints the fresh position", async () => {
+  it("reuses the cached start position after a new game instead of refetching", async () => {
     const analysed: string[] = [];
     const engine = {
       kind: "stockfish" as const,
@@ -259,23 +270,93 @@ describe("menu screens", () => {
     const newGameButton = makeScreen();
     const modeSelect = makeScreen();
     modeSelect.value = "two-player";
+    const engineHints = makeScreen();
     const stop = startGame(makeScreen(), makeDoc(), {
       newGameElement: newGameButton,
       modeElement: modeSelect,
       sfHintsElement: sfHints,
+      engineHintsElement: engineHints,
       computerDelayMs: 5,
       createEngine: () => engine,
     });
     try {
       sfHints.setChecked(true);
       await new Promise((resolve) => setTimeout(resolve, 30));
-      const before = analysed.length;
-      assert.ok(before > 0);
+      assert.equal(analysed.length, 1);
       newGameButton.click();
       await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.equal(analysed.length, 1);
       assert.ok(
-        analysed.length > before,
-        "expected a fresh hint refresh after new game",
+        engineHints.children.some((row) =>
+          (row.textContent ?? "").includes("White is slightly better"),
+        ),
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it("fetches once on load when hints are on with nothing cached", async () => {
+    const data = new Map<string, string>();
+    data.set(
+      "chess-game-v2",
+      JSON.stringify({
+        board: createInitialBoard(),
+        turn: "white",
+        enPassantTarget: null,
+        castlingRights: {
+          whiteKingside: true,
+          whiteQueenside: true,
+          blackKingside: true,
+          blackQueenside: true,
+        },
+        orientation: "white",
+        mode: "two-player",
+        humanColor: "white",
+        aiLevel: 3,
+        opponent: "classic",
+        maiaRating: 1500,
+        showStockfishHints: true,
+      }),
+    );
+    const storage = {
+      getItem: (key: string): string | null => data.get(key) ?? null,
+      setItem: (key: string, value: string): void => void data.set(key, value),
+      removeItem: (key: string): void => void data.delete(key),
+    };
+    const analysed: string[] = [];
+    const engine = {
+      kind: "stockfish" as const,
+      bestMove: async (fen: string) => ({ id: 1, fen, move: null }),
+      analyse: async (fen: string) => {
+        analysed.push(fen);
+        return {
+          id: 1,
+          fen,
+          best: null,
+          score: { cp: 20, mate: null },
+          depth: 12,
+          pv: ["e2e4"],
+          moveProbs: [],
+        };
+      },
+      stop: () => {},
+      dispose: () => {},
+    };
+    const engineHints = makeScreen();
+    const stop = startGame(makeScreen(), makeDoc(), {
+      storage,
+      engineHintsElement: engineHints,
+      computerDelayMs: 5,
+      createEngine: () => engine,
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.equal(analysed.length, 1);
+      assert.ok(
+        engineHints.children.some((row) =>
+          (row.textContent ?? "").includes("White is slightly better"),
+        ),
       );
     } finally {
       stop();
