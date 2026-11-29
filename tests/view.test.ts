@@ -132,6 +132,21 @@ describe("renderBoard", () => {
     assert.equal(glyphOf(bySquare.get("d1")!)?.attrs["data-piece"], "white-queen");
     assert.equal(glyphOf(bySquare.get("e1")!)?.attrs["data-piece"], "white-king");
   });
+
+  // REQ: piece_size
+  it("marks the board roomy when the red-green tint is off", () => {
+    const without = makeFakeElement();
+    renderBoard(createInitialBoard(), without, fakeDoc, { control: null });
+    assert.match(without.className, /roomy/);
+    const withTint = makeFakeElement();
+    renderBoard(createInitialBoard(), withTint, fakeDoc, {
+      control: {
+        own: [[1]],
+        enemy: [[0]],
+      },
+    });
+    assert.doesNotMatch(withTint.className, /roomy/);
+  });
 });
 
 // REQ: select_piece, move_piece_ui

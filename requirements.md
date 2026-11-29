@@ -43,10 +43,14 @@ Covered by: tests/view.test.ts.
 ## piece_size
 
 Pieces render 25% larger than the base size: `.piece` uses
-`font-size: clamp(30px, 7.5vmin, 55px)`.
+`font-size: clamp(30px, 7.5vmin, 55px)`. When the red-green control
+tint is off the board carries the `roomy` class and the glyphs grow
+further (`#board.roomy .piece` at `clamp(38px, 9.5vmin, 68px)`), since
+no tint overlay competes for the square.
 
 Covered by: tests/view.test.ts, which asserts styles.css gives `.piece`
-the enlarged `font-size`.
+the enlarged `font-size` and that renderBoard marks the board `roomy`
+exactly when control hints are off.
 
 ## square_tiles
 

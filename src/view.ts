@@ -294,6 +294,11 @@ export function renderBoard(
   options?: RenderOptions,
 ): void {
   container.innerHTML = "";
+  // REQ: piece_size - without the red-green control tint the glyphs get
+  // more of the square; the class is reset on every render either way.
+  const kept = container.className.split(" ").filter((name) => name !== "" && name !== "roomy");
+  if (options?.control === null || options?.control === undefined) kept.push("roomy");
+  container.className = kept.join(" ");
   const flipped = options?.orientation === "black";
   const rows = Array.from({ length: BOARD_SIZE }, (_, row) => (flipped ? BOARD_SIZE - 1 - row : row));
   const files = Array.from({ length: BOARD_SIZE }, (_, file) =>
