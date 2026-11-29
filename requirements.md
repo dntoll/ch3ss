@@ -608,7 +608,12 @@ you). Each move gets ten pixels from the left inside a framed panel;
 mates are pegged at the top and bottom, small leads scale up so they
 stay visible, and gaps are bridged with a dashed line while every
 analysed move keeps its dot. It follows undo and redo through the
-stored history.
+stored history. Because the server clears per-position hint data on
+every action, the clients journal fen->score locally (capped at 200
+entries and persisted across reloads) and plot from the journal; moves
+never analysed leave gaps.
 
 Covered by: tests/takeback.test.ts (white-perspective mapping, mate
-pegging, gaps, svg rendering, saved history).
+pegging, gaps, svg rendering, saved history), tests/engine_client.test.ts
+(journal record/cap/restamp/persistence), tests/thin_client.test.ts and
+tests/server_game.test.ts (history dots accumulate across server moves).

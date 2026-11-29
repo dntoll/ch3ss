@@ -237,6 +237,69 @@ function evalGraphPoints(state) {
     return oriented === 0 ? 0 : oriented;
   });
 }
+var EVAL_JOURNAL_KEY = "chess-eval-journal-v1";
+var EVAL_JOURNAL_MAX = 200;
+function recordEval(journal, fen, score) {
+  if (score === null) return;
+  if (journal.size >= EVAL_JOURNAL_MAX) {
+    const oldest = journal.keys().next();
+    if (!oldest.done) journal.delete(oldest.value);
+  }
+  journal.set(fen, score);
+}
+function stateWithJournalEvals(state, journal) {
+  return {
+    ...state,
+    past: state.past.map((snapshot) => {
+      const fen = toFen(
+        snapshot.board,
+        snapshot.turn,
+        snapshot.castlingRights,
+        snapshot.enPassantTarget
+      );
+      const score = journal.get(fen);
+      if (score === void 0) return snapshot;
+      return { ...snapshot, hintEval: { fen, score } };
+    })
+  };
+}
+function readJournalEntries(storage) {
+  let raw;
+  try {
+    raw = storage.getItem(EVAL_JOURNAL_KEY);
+  } catch {
+    return [];
+  }
+  if (raw === null) return [];
+  try {
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data)) return [];
+    const out = [];
+    for (const entry of data) {
+      if (!Array.isArray(entry) || typeof entry[0] !== "string" || typeof entry[1] !== "object" || entry[1] === null) {
+        continue;
+      }
+      const score = entry[1];
+      if (typeof score.cp !== "number") continue;
+      if (score.mate !== null && typeof score.mate !== "number") continue;
+      out.push([entry[0], { cp: score.cp, mate: score.mate }]);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+function loadEvalJournal(storage) {
+  if (storage === null || storage === void 0) return /* @__PURE__ */ new Map();
+  return new Map(readJournalEntries(storage).slice(-EVAL_JOURNAL_MAX));
+}
+function saveEvalJournal(storage, journal) {
+  if (storage === null || storage === void 0) return;
+  try {
+    storage.setItem(EVAL_JOURNAL_KEY, JSON.stringify([...journal.entries()].slice(-EVAL_JOURNAL_MAX)));
+  } catch {
+  }
+}
 
 // src/coach.ts
 function coachRowText(advice, isDemo) {
@@ -763,6 +826,7 @@ function startClientGame(container2, doc, options) {
   let selected = null;
   let hoverKey = null;
   const viewStorage = options.viewStorage ?? null;
+  const evalJournal = loadEvalJournal(viewStorage);
   const persistPrefs = () => {
     if (viewStorage) saveViewPrefs(viewStorage, viewPrefsOf(game));
   };
@@ -897,6 +961,10 @@ function startClientGame(container2, doc, options) {
           },
           rating
         );
+        if (merged.fetched && merged.hintEval !== null) {
+          recordEval(evalJournal, fen, merged.hintEval.score);
+          saveEvalJournal(viewStorage, evalJournal);
+        }
         return {
           ...pending,
           stockfishHint: merged.stockfishHint,
@@ -1076,7 +1144,9 @@ function startClientGame(container2, doc, options) {
       renderEvalGraph(
         options.engineGraphElement,
         doc,
-        game.showStockfishHints ? evalGraphPoints(game) : []
+        // REQ: eval_graph - plot journaled scores: the server clears
+        // per-position hint data on every action.
+        game.showStockfishHints ? evalGraphPoints(stateWithJournalEvals(game, evalJournal)) : []
       );
     }
     if (options?.engineHintsElement) {

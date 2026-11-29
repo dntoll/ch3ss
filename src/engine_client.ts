@@ -6,7 +6,7 @@
 import { allLegalMoves, toFen } from "./model.ts";
 import type { Color, Move } from "./model.ts";
 import { parseSquare } from "./analysis/squares.ts";
-import type { GameState, OpponentKind } from "./controller.ts";
+import type { GameState, OpponentKind, StorageLike } from "./controller.ts";
 import type {
   AnalyseProgress,
   BestMoveResult,
@@ -349,4 +349,91 @@ export function evalGraphPoints(state: GameState): (number | null)[] {
     const oriented = perspective === "white" ? value : -value;
     return oriented === 0 ? 0 : oriented;
   });
+}
+
+// REQ: eval_graph - the server owns positions and clears per-position
+// hint data on every action, so the client journals fen->score itself for
+// the sparkline. Snapshots without a journal entry leave gaps, exactly
+// like positions without a fresh analysis.
+export type EvalJournal = Map<string, EngineScore>;
+
+const EVAL_JOURNAL_KEY = "chess-eval-journal-v1";
+const EVAL_JOURNAL_MAX = 200;
+
+export function recordEval(journal: EvalJournal, fen: string, score: EngineScore | null): void {
+  if (score === null) return;
+  if (journal.size >= EVAL_JOURNAL_MAX) {
+    const oldest = journal.keys().next();
+    if (!oldest.done) journal.delete(oldest.value);
+  }
+  journal.set(fen, score);
+}
+
+export function stateWithJournalEvals(state: GameState, journal: EvalJournal): GameState {
+  return {
+    ...state,
+    past: state.past.map((snapshot) => {
+      const fen = toFen(
+        snapshot.board,
+        snapshot.turn,
+        snapshot.castlingRights,
+        snapshot.enPassantTarget,
+      );
+      const score = journal.get(fen);
+      if (score === undefined) return snapshot;
+      return { ...snapshot, hintEval: { fen, score } };
+    }),
+  };
+}
+
+function readJournalEntries(storage: StorageLike): [string, EngineScore][] {
+  let raw: string | null;
+  try {
+    raw = storage.getItem(EVAL_JOURNAL_KEY);
+  } catch {
+    return [];
+  }
+  if (raw === null) return [];
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (!Array.isArray(data)) return [];
+    const out: [string, EngineScore][] = [];
+    for (const entry of data) {
+      if (
+        !Array.isArray(entry) ||
+        typeof entry[0] !== "string" ||
+        typeof entry[1] !== "object" ||
+        entry[1] === null
+      ) {
+        continue;
+      }
+      const score = entry[1] as Record<string, unknown>;
+      if (typeof score.cp !== "number") continue;
+      if (score.mate !== null && typeof score.mate !== "number") continue;
+      out.push([entry[0], { cp: score.cp, mate: score.mate as number | null }]);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+// REQ: eval_graph - the journal survives reloads so the sparkline keeps
+// every position analysed in earlier sessions too. A missing or corrupt
+// journal starts empty instead of failing the boot.
+export function loadEvalJournal(storage: StorageLike | null | undefined): EvalJournal {
+  if (storage === null || storage === undefined) return new Map();
+  return new Map(readJournalEntries(storage).slice(-EVAL_JOURNAL_MAX));
+}
+
+export function saveEvalJournal(
+  storage: StorageLike | null | undefined,
+  journal: EvalJournal,
+): void {
+  if (storage === null || storage === undefined) return;
+  try {
+    storage.setItem(EVAL_JOURNAL_KEY, JSON.stringify([...journal.entries()].slice(-EVAL_JOURNAL_MAX)));
+  } catch {
+    // Storage unavailable: the journal lives only in memory.
+  }
 }

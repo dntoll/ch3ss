@@ -10,9 +10,13 @@ import { findKing } from "./model.ts";
 import type { GameState, StartGameOptions } from "./controller.ts";
 import {
   evalGraphPoints,
+  loadEvalJournal,
   markEnginesUnavailable,
   mergeHintAnalysis,
   placeholderHints,
+  recordEval,
+  saveEvalJournal,
+  stateWithJournalEvals,
 } from "./engine_client.ts";
 import { coachRowText, fetchSessionCoach } from "./coach.ts";
 import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
@@ -69,6 +73,9 @@ export function startClientGame(
   let selected: Position | null = null;
   let hoverKey: string | null = null;
   const viewStorage = options.viewStorage ?? null;
+  // REQ: eval_graph - the sparkline journals fen->score itself because the
+  // server clears per-position hint data on every action.
+  const evalJournal = loadEvalJournal(viewStorage);
 
   const persistPrefs = (): void => {
     if (viewStorage) saveViewPrefs(viewStorage, viewPrefsOf(game));
@@ -246,6 +253,10 @@ export function startClientGame(
           },
           rating,
         );
+        if (merged.fetched && merged.hintEval !== null) {
+          recordEval(evalJournal, fen, merged.hintEval.score);
+          saveEvalJournal(viewStorage, evalJournal);
+        }
         return {
           ...pending,
           stockfishHint: merged.stockfishHint,
@@ -449,7 +460,9 @@ export function startClientGame(
       renderEvalGraph(
         options.engineGraphElement,
         doc,
-        game.showStockfishHints ? evalGraphPoints(game) : [],
+        // REQ: eval_graph - plot journaled scores: the server clears
+        // per-position hint data on every action.
+        game.showStockfishHints ? evalGraphPoints(stateWithJournalEvals(game, evalJournal)) : [],
       );
     }
     if (options?.engineHintsElement) {

@@ -24,9 +24,13 @@ import {
   analyzingProgress,
   engineComputerMove,
   evalGraphPoints,
+  loadEvalJournal,
   markEnginesUnavailable,
   placeholderHints,
+  recordEval,
   refreshEngineHints,
+  saveEvalJournal,
+  stateWithJournalEvals,
 } from "./engine_client.ts";
 import type { EngineHintDeps } from "./engine_client.ts";
 import { chooseRandomMove, snapshotOf } from "./engine_client.ts";
@@ -983,6 +987,10 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   const persist = (): void => {
     if (options?.storage) saveGame(state, options.storage);
   };
+  // REQ: eval_graph - journal fen->score for the sparkline in server mode:
+  // the server clears per-position hint data on every action. Local mode
+  // keeps its snapshot-carried evals untouched.
+  const evalJournal = loadEvalJournal(options?.storage);
   // REQ: server_sessions - adopt a server-validated position: the
   // authoritative game plus the client's own view preferences. A null
   // answer means the action was rejected or the server is unreachable, so
@@ -1268,6 +1276,10 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           blackVerdict: next.blackVerdict,
           animation: null,
         };
+        if (options?.serverSend != null && next.hintEval !== null) {
+          recordEval(evalJournal, fen, next.hintEval.score);
+          saveEvalJournal(options?.storage, evalJournal);
+        }
         persist();
         render();
         refreshCoach();
@@ -1416,13 +1428,26 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       options.redoElement.disabled = state.future.length === 0;
     }
     if (options?.engineGraphElement) {
+      // REQ: robustness - reserve graph space while its hints are on so
+      // the first analysed position never pushes the board down.
+      options.engineGraphElement.className = state.showStockfishHints ? "graph-on" : "";
       renderEvalGraph(
         options.engineGraphElement,
         doc,
-        state.showStockfishHints ? evalGraphPoints(state) : [],
+        // REQ: eval_graph - plot journaled scores in server mode: the
+        // server clears per-position hint data on every action.
+        state.showStockfishHints
+          ? evalGraphPoints(
+              options?.serverSend != null ? stateWithJournalEvals(state, evalJournal) : state,
+            )
+          : [],
       );
     }
     if (options?.engineHintsElement) {
+      // REQ: robustness - reserve hint-row space while any hint row is on
+      // so rows arriving after each move never move the board.
+      options.engineHintsElement.className =
+        state.showStockfishHints || state.showMaiaHints || state.showCoachHints ? "hints-on" : "";
       renderEngineHints(
         options.engineHintsElement,
         doc,

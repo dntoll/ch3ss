@@ -11,6 +11,7 @@ import { createGame, startGame } from "../src/controller.ts";
 import type { GameState } from "../src/controller.ts";
 import type { ServerAction } from "../src/session_client.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
+import type { Engine } from "../src/engines/types.ts";
 import { createStore } from "../server/sessions.js";
 import type { SessionStore } from "../server/sessions.js";
 
@@ -203,6 +204,53 @@ describe("server-driven game", () => {
     await tick();
     assert.equal(pieceOn(container, "e4"), "white-pawn");
     assert.equal(hints.checked, true);
+  });
+
+  // REQ: eval_graph - the reference client journals analysed positions
+  // too, so the sparkline keeps history even though the server clears
+  // per-position hint data on every action.
+  it("plots every analysed position in the graph", async () => {
+    const engineGraph = makeSquare();
+    const sfHints = makeCheckbox();
+    const fakeEngine: Engine = {
+      kind: "stockfish",
+      bestMove: async (fen: string) => ({ id: 1, fen, move: null }),
+      analyse: async (fen: string) => ({
+        id: 1,
+        fen,
+        best: null,
+        score: { cp: 25, mate: null },
+        depth: 12,
+        pv: [],
+        moveProbs: [],
+      }),
+      stop: () => {},
+      dispose: () => {},
+    };
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), {
+      serverSend,
+      engineGraphElement: engineGraph,
+      sfHintsElement: sfHints,
+      createEngine: () => fakeEngine,
+    });
+    try {
+      sfHints.setChecked(true);
+      await tick();
+      await tick();
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      await tick();
+      squareByName(container, "e7").click();
+      squareByName(container, "e5").click();
+      await tick();
+      await tick();
+      const dots = (engineGraph.innerHTML.match(/<circle/g) ?? []).length;
+      assert.ok(dots >= 2, `expected history dots, got ${dots}`);
+    } finally {
+      stop();
+    }
   });
 
   it("boots from the server truth with local view preferences on top", async () => {

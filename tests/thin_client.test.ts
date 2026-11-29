@@ -366,6 +366,46 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: eval_graph - the sparkline keeps every analysed position, not
+  // just the latest: the server clears per-position hint data on each
+  // action, so the client journals fen->score itself.
+  it("plots every analysed position in the graph", async () => {
+    const engineGraph = makeSquare();
+    const sfHints = makeCheckbox();
+    const { container, stop } = await boot(
+      {
+        engineGraphElement: engineGraph,
+        sfHintsElement: sfHints,
+      },
+      async (fen: string) => ({
+        fen,
+        stockfish: {
+          score: { cp: 30, mate: null },
+          best: { from: "e2", to: "e4" },
+          lines: [],
+        },
+        maia: null,
+      }),
+    );
+    try {
+      sfHints.setChecked(true);
+      await tick();
+      await tick();
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      await tick();
+      squareByName(container, "e7").click();
+      squareByName(container, "e5").click();
+      await tick();
+      await tick();
+      const dots = (engineGraph.innerHTML.match(/<circle/g) ?? []).length;
+      assert.ok(dots >= 2, `expected history dots, got ${dots}: ${engineGraph.innerHTML.slice(0, 200)}`);
+    } finally {
+      stop();
+    }
+  });
+
   it("refuses to boot without an analysis payload", () => {
     const record = { id, state: null as unknown as GameState };
     assert.throws(() =>
