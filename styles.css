@@ -328,6 +328,54 @@ body {
   cursor: pointer;
 }
 
+/* REQ: menu_screens - one screen visible at a time; the controller flips
+   the inline display, so the menu is the only screen shown pre-JS. */
+section.screen {
+  display: none;
+  width: min(92vmin, 512px);
+}
+
+section#screen-menu {
+  display: block;
+  text-align: center;
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+}
+
+/* REQ: menu_screens */
+.menu-row {
+  margin-top: 12px;
+}
+
+/* REQ: menu_screens */
+.menu-row button {
+  padding: 8px 20px;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  cursor: pointer;
+  min-width: 200px;
+}
+
+/* REQ: menu_screens */
+.form-row {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+}
+
+/* REQ: menu_screens */
+.form-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* REQ: engine_hints - light text on the dark page, same as the status line. */
 #engine-hints {
   width: min(92vmin, 512px);

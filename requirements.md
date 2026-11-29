@@ -388,3 +388,15 @@ animation.
 
 Covered by: tests/last_move.test.ts (tinted squares, tint-over-color rule,
 follow/clear behavior).
+
+## menu_screens
+
+The game view no longer holds every control. A main menu offers Start new
+game, Continue game (only with a running game), Settings, and About; a
+setup screen holds side, opponent, level, rating, and the new-game
+button; settings hold the hint toggles and the auto-turn switch; about
+holds the licenses and credits; the game view keeps the Turn board
+button. Every screen except the menu goes back to it.
+
+Covered by: tests/screens.test.ts (initial menu, navigation, continue
+visibility, setup starts the game).

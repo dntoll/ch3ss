@@ -603,6 +603,30 @@ function rawControlCounts(board, perspective) {
 // REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, control_hints, computer_opponent
 export function startGame(container, doc, options) {
     let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
+    // REQ: menu_screens
+    const screens = {
+        menu: options?.menuScreenElement,
+        setup: options?.setupScreenElement,
+        settings: options?.settingsScreenElement,
+        about: options?.aboutScreenElement,
+        game: options?.gameScreenElement,
+    };
+    const hasScreens = Object.values(screens).some((el) => el !== null && el !== undefined);
+    const updateContinueButton = () => {
+        if (options?.continueButtonElement === null || options?.continueButtonElement === undefined)
+            return;
+        const running = options?.storage ? loadGame(options.storage) !== null : true;
+        options.continueButtonElement.style?.setProperty("display", running ? "" : "none");
+    };
+    const showScreen = (name) => {
+        if (!hasScreens)
+            return;
+        for (const [key, element] of Object.entries(screens)) {
+            element?.style?.setProperty("display", key === name ? "" : "none");
+        }
+        if (name === "menu")
+            updateContinueButton();
+    };
     let computerTimer;
     const persist = () => {
         if (options?.storage)
@@ -883,12 +907,34 @@ export function startGame(container, doc, options) {
             render();
         });
     }
+    // REQ: menu_screens - navigation between menu, setup, settings, about,
+    // and game. The new-game button starts play on the game screen.
+    if (options?.setupButtonElement) {
+        const button = options.setupButtonElement;
+        button.addEventListener("click", () => showScreen("setup"));
+    }
+    if (options?.continueButtonElement) {
+        const button = options.continueButtonElement;
+        button.addEventListener("click", () => showScreen("game"));
+    }
+    if (options?.settingsButtonElement) {
+        const button = options.settingsButtonElement;
+        button.addEventListener("click", () => showScreen("settings"));
+    }
+    if (options?.aboutButtonElement) {
+        const button = options.aboutButtonElement;
+        button.addEventListener("click", () => showScreen("about"));
+    }
+    for (const button of options?.backToMenuElements ?? []) {
+        button.addEventListener("click", () => showScreen("menu"));
+    }
     render();
     syncModeElement();
     syncLevelElement();
     syncEngineElement();
     syncRatingElement();
     syncEngineHintToggles();
+    showScreen("menu");
     // REQ: computer_opponent
     if (options?.levelElement) {
         const select = options.levelElement;
@@ -920,6 +966,7 @@ export function startGame(container, doc, options) {
             syncLevelElement();
             syncEngineElement();
             syncRatingElement();
+            showScreen("game");
             scheduleComputerMove();
             refreshHints();
         });

@@ -805,6 +805,16 @@ export interface StartGameOptions {
   readonly sfHintsElement?: ElementLike | null;
   readonly maiaHintsElement?: ElementLike | null;
   readonly engineHintsElement?: ElementLike | null;
+  readonly menuScreenElement?: ElementLike | null;
+  readonly setupScreenElement?: ElementLike | null;
+  readonly settingsScreenElement?: ElementLike | null;
+  readonly aboutScreenElement?: ElementLike | null;
+  readonly gameScreenElement?: ElementLike | null;
+  readonly setupButtonElement?: ElementLike | null;
+  readonly continueButtonElement?: ElementLike | null;
+  readonly settingsButtonElement?: ElementLike | null;
+  readonly aboutButtonElement?: ElementLike | null;
+  readonly backToMenuElements?: readonly ElementLike[] | null;
   readonly createEngine?: (kind: OpponentKind) => Engine | null;
   readonly stopEngines?: () => void;
   readonly versionElement?: ElementLike | null;
@@ -814,9 +824,35 @@ export interface StartGameOptions {
   readonly onNewVersion?: () => void;
 }
 
+// REQ: menu_screens - one visible screen at a time; every screen except
+// the main menu can go back to it. Continue is hidden without a running
+// (saved) game.
+export type ScreenName = "menu" | "setup" | "settings" | "about" | "game";
+
 // REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, control_hints, computer_opponent
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
   let state = options?.storage ? (loadGame(options.storage) ?? createGame()) : createGame();
+  // REQ: menu_screens
+  const screens: Record<ScreenName, ElementLike | null | undefined> = {
+    menu: options?.menuScreenElement,
+    setup: options?.setupScreenElement,
+    settings: options?.settingsScreenElement,
+    about: options?.aboutScreenElement,
+    game: options?.gameScreenElement,
+  };
+  const hasScreens = Object.values(screens).some((el) => el !== null && el !== undefined);
+  const updateContinueButton = (): void => {
+    if (options?.continueButtonElement === null || options?.continueButtonElement === undefined) return;
+    const running = options?.storage ? loadGame(options.storage) !== null : true;
+    options.continueButtonElement.style?.setProperty("display", running ? "" : "none");
+  };
+  const showScreen = (name: ScreenName): void => {
+    if (!hasScreens) return;
+    for (const [key, element] of Object.entries(screens) as [ScreenName, ElementLike | null | undefined][]) {
+      element?.style?.setProperty("display", key === name ? "" : "none");
+    }
+    if (name === "menu") updateContinueButton();
+  };
   let computerTimer: ReturnType<typeof setTimeout> | undefined;
   const persist = (): void => {
     if (options?.storage) saveGame(state, options.storage);
@@ -1112,12 +1148,34 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       render();
     });
   }
+  // REQ: menu_screens - navigation between menu, setup, settings, about,
+  // and game. The new-game button starts play on the game screen.
+  if (options?.setupButtonElement) {
+    const button = options.setupButtonElement;
+    button.addEventListener("click", () => showScreen("setup"));
+  }
+  if (options?.continueButtonElement) {
+    const button = options.continueButtonElement;
+    button.addEventListener("click", () => showScreen("game"));
+  }
+  if (options?.settingsButtonElement) {
+    const button = options.settingsButtonElement;
+    button.addEventListener("click", () => showScreen("settings"));
+  }
+  if (options?.aboutButtonElement) {
+    const button = options.aboutButtonElement;
+    button.addEventListener("click", () => showScreen("about"));
+  }
+  for (const button of options?.backToMenuElements ?? []) {
+    button.addEventListener("click", () => showScreen("menu"));
+  }
   render();
   syncModeElement();
   syncLevelElement();
   syncEngineElement();
   syncRatingElement();
   syncEngineHintToggles();
+  showScreen("menu");
   // REQ: computer_opponent
   if (options?.levelElement) {
     const select = options.levelElement;
@@ -1148,6 +1206,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       syncLevelElement();
       syncEngineElement();
       syncRatingElement();
+      showScreen("game");
       scheduleComputerMove();
       refreshHints();
     });

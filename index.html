@@ -8,35 +8,80 @@
 </head>
 <body>
 <main>
+<section id="screen-menu" class="screen" aria-label="Main menu">
+<h1>Chess</h1>
+<div class="menu-row">
+<button id="goto-setup" type="button">Start new game</button>
+</div>
+<div class="menu-row">
+<button id="goto-game" type="button">Continue game</button>
+</div>
+<div class="menu-row">
+<button id="goto-settings" type="button">Settings</button>
+</div>
+<div class="menu-row">
+<button id="goto-about" type="button">About</button>
+</div>
+</section>
+<section id="screen-game" class="screen" aria-label="Game">
 <p id="status" role="status"></p>
 <div id="board" role="grid" aria-label="Chess board"></div>
 <div id="captured" aria-label="Captured pieces"></div>
 <div id="controls">
 <button id="flip-board" type="button">Turn board</button>
+<button id="game-menu" type="button">Menu</button>
+</div>
+<div id="engine-hints" aria-label="Engine hints"></div>
+</section>
+<section id="screen-settings" class="screen" aria-label="Settings">
+<h2>Settings</h2>
+<div class="form-row">
 <label><input id="auto-flip" type="checkbox"> Auto turn</label>
+</div>
+<div class="form-row">
 <label><input id="hints" type="checkbox"> Hints</label>
 <label><input id="smart-hints" type="checkbox" checked> Smart</label>
+</div>
+<div class="form-row">
 <label><input id="pins" type="checkbox" checked> Pins</label>
 <label><input id="hanging" type="checkbox" checked> Hanging</label>
 <label><input id="threats" type="checkbox"> Threats</label>
 <label><input id="overload" type="checkbox"> Overload</label>
+</div>
+<div class="form-row">
+<label><input id="sf-hints" type="checkbox"> Stockfish hints</label>
+<label><input id="maia-hints" type="checkbox"> Maia hints</label>
+</div>
+<div class="menu-row">
+<button id="settings-menu" type="button">Menu</button>
+</div>
+</section>
+<section id="screen-setup" class="screen" aria-label="Start new game">
+<h2>Start new game</h2>
+<div class="form-row">
+<label>Side
 <select id="game-mode" aria-label="Game mode">
 <option value="two-player">Player vs player</option>
 <option value="white">Play as white</option>
 <option value="black">Play as black</option>
 </select>
+</label>
+<label>Engine
+<select id="engine" aria-label="Computer engine">
+<option value="classic" selected>Classic</option>
+<option value="stockfish">Stockfish</option>
+<option value="maia">Maia</option>
+</select>
+</label>
+</div>
+<div class="form-row">
+<label>AI difficulty
 <select id="ai-level" aria-label="AI difficulty">
 <option value="1">Beginner</option>
 <option value="2">Easy</option>
 <option value="3" selected>Intermediate</option>
 <option value="4">Advanced</option>
 <option value="5">Expert</option>
-</select>
-<label>Engine
-<select id="engine" aria-label="Computer engine">
-<option value="classic" selected>Classic</option>
-<option value="stockfish">Stockfish</option>
-<option value="maia">Maia</option>
 </select>
 </label>
 <label id="maia-rating-row">Maia rating
@@ -55,23 +100,30 @@
 <option value="2600">2600</option>
 </select>
 </label>
-<label><input id="sf-hints" type="checkbox"> Stockfish hints</label>
-<label><input id="maia-hints" type="checkbox"> Maia hints</label>
 </div>
-<div id="engine-hints" aria-label="Engine hints"></div>
 <div id="new-game-row">
 <button id="new-game" type="button">New game</button>
 </div>
-<div id="client-version" aria-label="Client version">checking for updates…</div>
+<div class="menu-row">
+<button id="setup-menu" type="button">Menu</button>
+</div>
+</section>
+<section id="screen-about" class="screen" aria-label="About">
+<h2>About</h2>
 <section id="about" aria-label="About the engines">
-<h2>About the engines</h2>
+<h3>Engines</h3>
 <ul>
 <li>Computer opponent: <a href="https://github.com/josefjadrny/js-chess-engine">js-chess-engine</a> (MIT).</li>
-<li>Planned safety net and opponent: <a href="https://github.com/official-stockfish/Stockfish">Stockfish</a> (GPL-3.0).</li>
-<li>Planned human-like opponent: <a href="https://github.com/CSSLab/maia3">Maia-3</a> (AGPL-3.0, code and weights), via <a href="https://github.com/microsoft/onnxruntime">onnxruntime-web</a> (MIT). Browser reference: <a href="https://github.com/CSSLab/maia-platform-frontend">maia-platform-frontend</a> (GPL-3.0).</li>
+<li>Safety net and opponent: <a href="https://github.com/official-stockfish/Stockfish">Stockfish</a> (GPL-3.0).</li>
+<li>Human-like opponent: <a href="https://github.com/CSSLab/maia3">Maia-3</a> (AGPL-3.0, code and weights), via <a href="https://github.com/microsoft/onnxruntime">onnxruntime-web</a> (MIT). Browser reference: <a href="https://github.com/CSSLab/maia-platform-frontend">maia-platform-frontend</a> (GPL-3.0).</li>
 </ul>
 <p>Full third-party licenses: see THIRD_PARTY_LICENSES.md in the source.</p>
 </section>
+<div class="menu-row">
+<button id="about-menu" type="button">Menu</button>
+</div>
+</section>
+<div id="client-version" aria-label="Client version">checking for updates…</div>
 </main>
 <script type="importmap">
 {"imports": {"js-chess-engine": "/js/js-chess-engine.js"}}
