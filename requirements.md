@@ -221,7 +221,8 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 The server only serves static files (the page, styles, compiled client
 scripts including nested bundles such as the analysis module) plus a
 `/version` endpoint reporting the current client version. It holds no
-game logic.
+game logic. All responses are served uncached so a reloaded client
+always shows the newest page, styles, and scripts.
 
 Covered by: tests/server.test.js.
 

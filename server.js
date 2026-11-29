@@ -103,6 +103,9 @@ function requestHandler(req, res) {
     res.end(JSON.stringify({ version: computeVersion() }));
     return;
   }
+  // REQ: static_server_only - never let the browser cache client files:
+  // after an auto-reload the newest page, styles, and scripts must show.
+  const noStore = { "Cache-Control": "no-store" };
   const relative = resolveFile(req.url);
   if (relative === null) {
     res.writeHead(404, { "Content-Type": "text/plain" });
@@ -116,7 +119,7 @@ function requestHandler(req, res) {
       res.end("Server error\n");
       return;
     }
-    res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)], ...ISOLATION_HEADERS });
+    res.writeHead(200, { "Content-Type": MIME[path.extname(filePath)], ...ISOLATION_HEADERS, ...noStore });
     res.end(data);
   });
 }
