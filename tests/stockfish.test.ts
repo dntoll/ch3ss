@@ -24,6 +24,7 @@ const HANGING_QUEEN = "rnb1kbnr/ppp1pppp/8/3q4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 
 class FakeUci implements UciPort {
   readonly sent: string[] = [];
   onmessage: ((line: string) => void) | null = null;
+  onerror: ((reason: unknown) => void) | null = null;
   terminated = false;
 
   send(line: string): void {
@@ -117,6 +118,23 @@ describe("stockfish UCI play", () => {
       skillSends,
       "unchanged options are not resent",
     );
+    engine.dispose();
+  });
+
+  it("fails pending work when the worker errors", async () => {
+    const port = new FakeUci();
+    const engine = new StockfishEngine(port);
+    const pending = engine.bestMove(SCHOLARS);
+    await tick();
+    port.onerror?.(new Error("worker crashed"));
+    await assert.rejects(pending, /worker crashed/);
+    engine.dispose();
+  });
+
+  it("times out instead of hanging forever", async () => {
+    const port = new FakeUci();
+    const engine = new StockfishEngine(port, { timeoutMs: 20 });
+    await assert.rejects(engine.bestMove(SCHOLARS), /timed out/);
     engine.dispose();
   });
 

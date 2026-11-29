@@ -10,6 +10,7 @@ import {
   moveVerdict,
   withMaiaEval,
 } from "../src/hints/engine_hints.ts";
+import { createGame, placeholderHints } from "../src/controller.ts";
 import { renderEngineHints } from "../src/view.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 
@@ -156,6 +157,21 @@ describe("maia hint words", () => {
     assert.equal(maiaFrequencyWord(0.3), "many");
     assert.equal(maiaFrequencyWord(0.15), "some");
     assert.equal(maiaFrequencyWord(0.03), "few");
+  });
+
+  it("placeholders enabled hints without answers yet", () => {
+    const on = {
+      ...createGame(),
+      showStockfishHints: true,
+      showMaiaHints: true,
+      stockfishHint: "old",
+    };
+    const next = placeholderHints(on);
+    assert.equal(next.stockfishHint, "old");
+    assert.equal(next.maiaHint, "Analyzing…");
+    const off = placeholderHints(createGame());
+    assert.equal(off.stockfishHint, null);
+    assert.equal(off.maiaHint, null);
   });
 
   it("attaches maia facts without mutating the input", () => {

@@ -354,6 +354,24 @@ describe("engine hint refresh", () => {
     assert.equal(next.stockfishHint, "old");
     assert.equal(next.maiaHint, "older");
   });
+
+  it("says when an engine is unavailable and retries later", async () => {
+    const on: GameState = {
+      ...createGame(),
+      showStockfishHints: true,
+      showMaiaHints: true,
+    };
+    const failing = new FakeEngine(
+      "stockfish",
+      { id: 0, fen: "", best: null, score: null, depth: null, pv: [], moveProbs: [] },
+      null,
+      true,
+    );
+    const next = await refreshEngineHints(on, { stockfish: failing, maia: failing });
+    assert.ok(next.stockfishHint?.includes("unavailable"));
+    assert.ok(next.maiaHint?.includes("unavailable"));
+    assert.equal(next.hintFen, null);
+  });
 });
 
 // REQ: engine_opponent, engine_hints

@@ -30,7 +30,12 @@ function createEngine(kind: OpponentKind): Engine | null {
       ? new StockfishEngine(
           wrapUciWorker(new Worker("/stockfish/stockfish-19-lite-single.js")),
         )
-      : new PortEngine(wrapBrowserWorker(new Worker("/js/workers/maia-engine.js")), "maia");
+      : new PortEngine(
+          // Module worker: onnxruntime-web loads its WASM glue with a
+          // dynamic import(), which classic workers cannot run.
+          wrapBrowserWorker(new Worker("/js/workers/maia-engine.js", { type: "module" })),
+          "maia",
+        );
   engines.set(kind, engine);
   return engine;
 }

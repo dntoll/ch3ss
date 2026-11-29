@@ -375,6 +375,10 @@ Two toggleable hint rows computed from PositionFacts and MoveFacts, never
 from UI logic: Stockfish grades the last move and states the evaluation
 in plain words, Maia names the most common move at the player's rating
 with its share. Strings are computed by pure helpers and rendered as-is.
+Enabled rows show an Analyzing placeholder while engines boot, name an
+unavailable engine instead of going quiet, and never replay the move
+animation; worker errors fail pending work and unanswered searches time
+out instead of hanging.
 
 Covered by: tests/hints.test.ts (verdicts, plain-word evals, frequency
 words, row rendering) and tests/opponent.test.ts (hint refresh).

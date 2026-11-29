@@ -64,6 +64,14 @@ export class EngineCancelledError extends Error {
   }
 }
 
+/** Awaiting an engine answer took longer than the configured timeout. */
+export class EngineTimeoutError extends Error {
+  constructor(what: string, timeoutMs: number) {
+    super(`Engine ${what} timed out after ${timeoutMs}ms`);
+    this.name = "EngineTimeoutError";
+  }
+}
+
 export interface Engine {
   readonly kind: EngineKind;
   bestMove(fen: string, limits?: EngineLimits): Promise<BestMoveResult>;

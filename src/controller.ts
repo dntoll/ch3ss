@@ -357,6 +357,17 @@ function capitalize(word: string): string {
   return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
 }
 
+// REQ: engine_hints - placeholder rows while the first answers load, so an
+// enabled hint never looks dead while engines boot or download.
+export function placeholderHints(state: GameState): GameState {
+  return {
+    ...state,
+    stockfishHint:
+      state.showStockfishHints && state.stockfishHint === null ? "Analyzing…" : state.stockfishHint,
+    maiaHint: state.showMaiaHints && state.maiaHint === null ? "Analyzing…" : state.maiaHint,
+  };
+}
+
 // REQ: engine_hints - refresh the toggleable engine hint rows. Pure facts
 // in, rendered strings out; stale answers (wrong fen) are ignored and
 // engine failures keep the previous strings.
@@ -367,6 +378,7 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
   const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
   if (state.hintFen === fen) return state;
   let { stockfishHint, maiaHint, hintEval } = state;
+  let fetched = false;
   if (state.showStockfishHints && deps.stockfish) {
     try {
       const analysis = await deps.stockfish.analyse(fen, {
@@ -381,9 +393,13 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
         const verdict = moveVerdict(moveEvalLoss(previous, analysis.score));
         stockfishHint = verdict === null ? words : `${capitalize(verdict)} — ${words}`;
         hintEval = { fen, score: analysis.score };
+        fetched = true;
       }
     } catch {
-      // Keep the previous hint strings when the engine fails.
+      // Keep the previous hint strings when the engine fails, but say so
+      // when there is nothing to keep.
+      if (stockfishHint === null) stockfishHint = "Stockfish is unavailable right now";
+      console.warn("stockfish hint refresh failed");
     }
   }
   if (state.showMaiaHints && deps.maia) {
@@ -397,14 +413,24 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
           `${top.move.from}${top.move.to}${top.move.promotion ?? ""}`;
         const percent = Math.round(top.probability * 100);
         maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${rating} play ${san} (${percent}%)`;
+        fetched = true;
       }
     } catch {
-      // Keep the previous hint strings when the engine fails.
+      if (maiaHint === null) maiaHint = "Maia is unavailable right now";
+      console.warn("maia hint refresh failed");
     }
   }
   // A hint answer always arrives after the move animation played: never
-  // replay it when the rows render.
-  return { ...state, stockfishHint, maiaHint, hintFen: fen, hintEval, animation: null };
+  // replay it when the rows render. Only advance hintFen on an answer so a
+  // failure retries instead of going quiet.
+  return {
+    ...state,
+    stockfishHint,
+    maiaHint,
+    hintFen: fetched ? fen : state.hintFen,
+    hintEval,
+    animation: null,
+  };
 }
 
 export interface ThreatArrow {
@@ -925,12 +951,14 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (!state.showStockfishHints && !state.showMaiaHints) return;
     if (state.status !== "playing") return;
     const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-    const pending = state;
     const deps = {
       stockfish: state.showStockfishHints ? engineFor("stockfish") : null,
       maia: state.showMaiaHints ? engineFor("maia") : null,
     };
     if (deps.stockfish === null && deps.maia === null) return;
+    state = placeholderHints(state);
+    render();
+    const pending = state;
     void refreshEngineHints(pending, deps).then((next) => {
       if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
         return;

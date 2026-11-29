@@ -8,7 +8,7 @@ import { parseEngineLevel } from "../engine.ts";
 import { parseFen } from "../analysis/fen.ts";
 import type { EngineEvaluation } from "../analysis/stockfish.ts";
 import { parseLan } from "./moves.ts";
-import { EngineCancelledError } from "./types.ts";
+import { EngineCancelledError, EngineTimeoutError } from "./types.ts";
 import type {
   BestMoveResult,
   Engine,
@@ -24,16 +24,22 @@ export interface UciPort {
   send(line: string): void;
   terminate(): void;
   onmessage: ((line: string) => void) | null;
+  onerror?: ((reason: unknown) => void) | null;
 }
 
 export function wrapUciWorker(worker: Worker): UciPort {
   const port: UciPort = {
     onmessage: null,
+    onerror: null,
     send: (line: string): void => worker.postMessage(line),
     terminate: (): void => worker.terminate(),
   };
   worker.onmessage = (event: MessageEvent): void => {
     port.onmessage?.(String(event.data));
+  };
+  worker.onerror = (event: Event | string): void => {
+    const reason = typeof event === "string" ? event : event instanceof ErrorEvent ? event.message : "worker error";
+    port.onerror?.(reason);
   };
   return port;
 }
@@ -43,6 +49,8 @@ export interface StockfishOptions {
   readonly depth?: number;
   readonly multipv?: number;
   readonly skill?: number;
+  /** Give up waiting for an answer after this long (default 30 s). */
+  readonly timeoutMs?: number;
 }
 
 const DEFAULTS: Required<StockfishOptions> = {
@@ -50,6 +58,7 @@ const DEFAULTS: Required<StockfishOptions> = {
   depth: 12,
   multipv: 3,
   skill: 20,
+  timeoutMs: 30000,
 };
 
 export function levelToStockfish(level: number): { skill: number; movetimeMs: number } {
@@ -136,6 +145,7 @@ export class StockfishEngine implements Engine {
     match: (line: string) => boolean;
     resolve: (line: string) => void;
     reject: (reason: unknown) => void;
+    timer: ReturnType<typeof setTimeout>;
   }[] = [];
   private current: (PendingTask & { generation: number }) | null = null;
   private stopDrain: Promise<void> | null = null;
@@ -148,6 +158,22 @@ export class StockfishEngine implements Engine {
     this.port = port;
     this.defaults = { ...DEFAULTS, ...options };
     port.onmessage = (line: string): void => this.handleLine(line);
+    port.onerror = (reason: unknown): void => this.failAll(
+      reason instanceof Error ? reason : new Error(`engine worker failed: ${String(reason)}`),
+    );
+  }
+
+  private failAll(reason: unknown): void {
+    for (const task of this.queue.splice(0)) task.reject(reason);
+    if (this.current !== null) {
+      this.current.reject(reason);
+      this.current = null;
+    }
+    for (const waiter of this.lineWaiters.splice(0)) {
+      clearTimeout(waiter.timer);
+      waiter.reject(reason);
+    }
+    this.stopDrain = null;
   }
 
   bestMove(fen: string, limits?: EngineLimits): Promise<BestMoveResult> {
@@ -194,15 +220,9 @@ export class StockfishEngine implements Engine {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    const reason = new EngineCancelledError("disposed");
-    for (const task of this.queue.splice(0)) task.reject(reason);
-    if (this.current !== null) {
-      this.current.reject(reason);
-      this.current = null;
-    }
-    for (const waiter of this.lineWaiters.splice(0)) waiter.reject(reason);
-    this.stopDrain = null;
+    this.failAll(new EngineCancelledError("disposed"));
     this.port.onmessage = null;
+    if (this.port.onerror !== undefined) this.port.onerror = null;
     this.port.terminate();
   }
 
@@ -305,10 +325,26 @@ export class StockfishEngine implements Engine {
     return this.readyPromise;
   }
 
-  private waitForLine(match: (line: string) => boolean): Promise<string> {
+  private waitForLine(match: (line: string) => boolean, what = "answer"): Promise<string> {
     if (this.disposed) return Promise.reject(new EngineCancelledError("disposed"));
     return new Promise<string>((resolve, reject) => {
-      this.lineWaiters.push({ match, resolve, reject });
+      const waiter = {
+        match,
+        resolve: (line: string): void => {
+          clearTimeout(waiter.timer);
+          resolve(line);
+        },
+        reject: (reason: unknown): void => {
+          clearTimeout(waiter.timer);
+          reject(reason);
+        },
+        timer: setTimeout(() => {
+          const index = this.lineWaiters.indexOf(waiter);
+          if (index >= 0) this.lineWaiters.splice(index, 1);
+          reject(new EngineTimeoutError(what, this.defaults.timeoutMs));
+        }, this.defaults.timeoutMs),
+      };
+      this.lineWaiters.push(waiter);
     });
   }
 
@@ -317,6 +353,7 @@ export class StockfishEngine implements Engine {
     for (let i = 0; i < this.lineWaiters.length; i++) {
       if (this.lineWaiters[i].match(trimmed)) {
         const [waiter] = this.lineWaiters.splice(i, 1);
+        clearTimeout(waiter.timer);
         waiter.resolve(trimmed);
         return;
       }

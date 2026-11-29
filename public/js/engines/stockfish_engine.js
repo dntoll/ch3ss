@@ -7,15 +7,20 @@
 import { parseEngineLevel } from "../engine.js";
 import { parseFen } from "../analysis/fen.js";
 import { parseLan } from "./moves.js";
-import { EngineCancelledError } from "./types.js";
+import { EngineCancelledError, EngineTimeoutError } from "./types.js";
 export function wrapUciWorker(worker) {
     const port = {
         onmessage: null,
+        onerror: null,
         send: (line) => worker.postMessage(line),
         terminate: () => worker.terminate(),
     };
     worker.onmessage = (event) => {
         port.onmessage?.(String(event.data));
+    };
+    worker.onerror = (event) => {
+        const reason = typeof event === "string" ? event : event instanceof ErrorEvent ? event.message : "worker error";
+        port.onerror?.(reason);
     };
     return port;
 }
@@ -24,6 +29,7 @@ const DEFAULTS = {
     depth: 12,
     multipv: 3,
     skill: 20,
+    timeoutMs: 30000,
 };
 export function levelToStockfish(level) {
     switch (parseEngineLevel(level)) {
@@ -90,6 +96,20 @@ export class StockfishEngine {
         this.port = port;
         this.defaults = { ...DEFAULTS, ...options };
         port.onmessage = (line) => this.handleLine(line);
+        port.onerror = (reason) => this.failAll(reason instanceof Error ? reason : new Error(`engine worker failed: ${String(reason)}`));
+    }
+    failAll(reason) {
+        for (const task of this.queue.splice(0))
+            task.reject(reason);
+        if (this.current !== null) {
+            this.current.reject(reason);
+            this.current = null;
+        }
+        for (const waiter of this.lineWaiters.splice(0)) {
+            clearTimeout(waiter.timer);
+            waiter.reject(reason);
+        }
+        this.stopDrain = null;
     }
     bestMove(fen, limits) {
         return this.enqueue(fen, "play", limits).then((task) => ({
@@ -135,17 +155,10 @@ export class StockfishEngine {
         if (this.disposed)
             return;
         this.disposed = true;
-        const reason = new EngineCancelledError("disposed");
-        for (const task of this.queue.splice(0))
-            task.reject(reason);
-        if (this.current !== null) {
-            this.current.reject(reason);
-            this.current = null;
-        }
-        for (const waiter of this.lineWaiters.splice(0))
-            waiter.reject(reason);
-        this.stopDrain = null;
+        this.failAll(new EngineCancelledError("disposed"));
         this.port.onmessage = null;
+        if (this.port.onerror !== undefined)
+            this.port.onerror = null;
         this.port.terminate();
     }
     enqueue(fen, mode, limits) {
@@ -239,11 +252,28 @@ export class StockfishEngine {
         }
         return this.readyPromise;
     }
-    waitForLine(match) {
+    waitForLine(match, what = "answer") {
         if (this.disposed)
             return Promise.reject(new EngineCancelledError("disposed"));
         return new Promise((resolve, reject) => {
-            this.lineWaiters.push({ match, resolve, reject });
+            const waiter = {
+                match,
+                resolve: (line) => {
+                    clearTimeout(waiter.timer);
+                    resolve(line);
+                },
+                reject: (reason) => {
+                    clearTimeout(waiter.timer);
+                    reject(reason);
+                },
+                timer: setTimeout(() => {
+                    const index = this.lineWaiters.indexOf(waiter);
+                    if (index >= 0)
+                        this.lineWaiters.splice(index, 1);
+                    reject(new EngineTimeoutError(what, this.defaults.timeoutMs));
+                }, this.defaults.timeoutMs),
+            };
+            this.lineWaiters.push(waiter);
         });
     }
     handleLine(line) {
@@ -251,6 +281,7 @@ export class StockfishEngine {
         for (let i = 0; i < this.lineWaiters.length; i++) {
             if (this.lineWaiters[i].match(trimmed)) {
                 const [waiter] = this.lineWaiters.splice(i, 1);
+                clearTimeout(waiter.timer);
                 waiter.resolve(trimmed);
                 return;
             }
