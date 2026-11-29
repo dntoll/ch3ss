@@ -388,12 +388,12 @@ words, row rendering) and tests/opponent.test.ts (hint refresh).
 ## last_move_highlight
 
 The from and to squares of the latest move keep a background tint until
-the next move, a new game, or a reload. The tint is a translucent overlay
-so light and dark squares stay apart, and it never replays the move
-animation.
+the next move or a new game; it survives reload with the saved game. The
+tint is a translucent overlay so light and dark squares stay apart, and
+it never replays the move animation.
 
 Covered by: tests/last_move.test.ts (tinted squares, tint-over-color rule,
-follow/clear behavior).
+follow/clear/reload behavior).
 
 ## menu_screens
 

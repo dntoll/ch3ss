@@ -308,8 +308,24 @@ describe("takeback persistence", () => {
     assert.equal(loaded.past.length, 1);
     assert.deepEqual(loaded.past[0].board, createInitialBoard());
     assert.equal(loaded.past[0].hintFen, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    assert.deepEqual(loaded.lastMove, [{ fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 }]);
+    assert.equal(loaded.lastMoveSan, "e4");
     assert.deepEqual(undoMove(loaded).board, createInitialBoard());
     assert.equal(loaded.future.length, 0);
+  });
+
+  it("drops a corrupt last move but keeps the game", async () => {
+    const storage = memoryStorage();
+    saveGame(await playedState(), storage);
+    const raw = JSON.parse(storage.raw() as string) as Record<string, unknown>;
+    raw.lastMove = [{ fromFile: 99, fromRow: 0, toFile: 0, toRow: 0 }];
+    raw.lastMoveSan = 42;
+    storage.writeRaw(JSON.stringify(raw));
+    const loaded = loadGame(storage);
+    assert.ok(loaded !== null);
+    assert.equal(loaded.lastMove, null);
+    assert.equal(loaded.lastMoveSan, null);
+    assert.equal(loaded.past.length, 1);
   });
 
   it("drops corrupt history but keeps the game", async () => {

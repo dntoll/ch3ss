@@ -55,17 +55,17 @@ body {
 
 /* REQ: control_hints */
 .square.controls-own {
-  background-image: linear-gradient(rgba(46, 160, 67, 0.2), rgba(46, 160, 67, 0.2));
+  background-image: linear-gradient(rgba(46, 160, 67, 0.1), rgba(46, 160, 67, 0.1));
 }
 
 /* REQ: control_hints */
 .square.controls-enemy {
-  background-image: linear-gradient(rgba(207, 34, 46, 0.2), rgba(207, 34, 46, 0.2));
+  background-image: linear-gradient(rgba(207, 34, 46, 0.1), rgba(207, 34, 46, 0.1));
 }
 
 /* REQ: control_hints */
 .square.controls-both {
-  background-image: linear-gradient(135deg, rgba(46, 160, 67, 0.2) 50%, rgba(207, 34, 46, 0.2) 50%);
+  background-image: linear-gradient(135deg, rgba(46, 160, 67, 0.1) 50%, rgba(207, 34, 46, 0.1) 50%);
 }
 
 /* REQ: last_move_highlight - background tint over the square color, so

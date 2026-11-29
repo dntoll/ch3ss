@@ -90,11 +90,11 @@ describe("last move highlight", () => {
     for (const name of ["controls-own", "controls-enemy", "controls-both"]) {
       const rule = css.match(new RegExp(`\\.square\\.${name}\\s*{([^}]*)}`));
       assert.ok(rule, `missing .square.${name} rule`);
-      assert.match(rule[1], /0\.2[^0-9]/, `${name} tint should stay subtle`);
+      assert.match(rule[1], /0\.1[^0-9]/, `${name} tint should stay subtle`);
     }
   });
 
-  it("follows every move and clears on new game and load", () => {
+  it("follows every move, clears on new game, and survives reload", () => {
     const afterWhite = playedE2E4();
     let state = handleSquareClick(afterWhite, 4, 1);
     state = handleSquareClick(state, 4, 3);
@@ -107,6 +107,7 @@ describe("last move highlight", () => {
       removeItem: (key: string): void => void data.delete(key),
     };
     saveGame(afterWhite, storage);
-    assert.equal(loadGame(storage)?.lastMove, null);
+    assert.deepEqual(loadGame(storage)?.lastMove, [{ fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 }]);
+    assert.equal(loadGame(storage)?.lastMoveSan, "e4");
   });
 });

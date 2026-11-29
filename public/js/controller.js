@@ -614,6 +614,8 @@ export function saveGame(state, storage) {
             maiaRating: state.maiaRating,
             showStockfishHints: state.showStockfishHints,
             showMaiaHints: state.showMaiaHints,
+            lastMove: state.lastMove,
+            lastMoveSan: state.lastMoveSan,
             past: state.past,
             future: state.future,
         }));
@@ -795,6 +797,10 @@ export function loadGame(storage) {
         const maiaRating = parseMaiaRating(save.maiaRating);
         const showStockfishHints = save.showStockfishHints === true;
         const showMaiaHints = save.showMaiaHints === true;
+        const lastMove = Array.isArray(save.lastMove) && save.lastMove.every(isValidMove)
+            ? save.lastMove
+            : null;
+        const lastMoveSan = typeof save.lastMoveSan === "string" ? save.lastMoveSan : null;
         const outcome = gameStatus(data.board, data.turn, data.enPassantTarget, data.castlingRights);
         return {
             board: data.board,
@@ -827,8 +833,8 @@ export function loadGame(storage) {
             hintFen: null,
             hintEval: null,
             animation: null,
-            lastMove: null,
-            lastMoveSan: null,
+            lastMove,
+            lastMoveSan,
             whiteVerdict: null,
             blackVerdict: null,
             past: validHistory(save.past),
