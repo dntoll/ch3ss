@@ -557,10 +557,29 @@ so the UI never blocks. The legacy `/api/coach` pick endpoint answers
 client needs a session id for coaching and otherwise names the missing
 session.
 
+The prompt states every fact in plain, unambiguous words: all
+evaluations (current and recent) are normalized to White's perspective
+and described in words ("vit vinner stort", "liten fördel för svart",
+"vit sätter matt i 3"), never "the mover", and the side to move always
+comes from the FEN. Every move is Swedish SAN with piece name and
+squares ("Dh7 (dam d3→h7)"), never LAN. The prompt also carries
+position facts for the live position and the best move: hanging pieces,
+unprotected pieces (no effective defender, e.g. "torn g8 (saknar
+skydd)"), pins, threats, overloaded defenders, and what the best move
+attacks and protects. Internal labels never leak: levels become
+difficulty words ("svårighetsgrad: lätt"), opponents become plain text
+("klassisk dator", "Stockfish", "Maia (mänsklig stil)"), and the
+player's approximate rating is stated outright ("Din ungefärliga
+rating: 1500"). The analysis module is only read while deriving these
+facts, never changed.
+
 Covered by: tests/server_coach.test.js (prompt content from session
 data, no client text, fake flag, caching, JSONL log without secrets,
 404), tests/server_llm.test.js (fake vs OpenAI-compatible provider,
-request shape, failure), tests/coach.test.js (prompt unit, legacy 410),
+request shape, failure), tests/coach.test.js (prompt unit, legacy 410,
+white-perspective words, FEN side to move, SAN with piece names, facts,
+plain-text labels, and the rnb1k1r1/pp3pp1/3pp3/1P5p/2P4P/P1BQ1N2/5PP1/3RK2R
+w K - 0 1 regression: white to move, d3 is a queen, Rg8 unprotected),
 tests/coach.test.ts (session fetch, null tolerance, abort),
 tests/hints.test.ts (teacher row rendering), tests/opponent.test.ts
 (toggle fetches and shows the flagged answer),

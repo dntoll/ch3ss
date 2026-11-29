@@ -4,6 +4,7 @@
 const stockfishModule = require("./stockfish.js");
 const maiaModule = require("./maia.js");
 const coachModule = require("./coach.js");
+const coachFacts = require("./coach_facts.js");
 
 function resolveStockfishCommand() {
   if (process.env.STOCKFISH_PATH) return process.env.STOCKFISH_PATH;
@@ -76,6 +77,8 @@ try {
 }
 
 // The game code is TypeScript; Node strips types on import. Loaded once.
+// The analysis modules are only read (payloads, SAN names, diffs,
+// effective attackers) to build prompt facts, never changed.
 let gameModules = null;
 function loadGameModules() {
   if (gameModules === null) {
@@ -85,13 +88,23 @@ function loadGameModules() {
       import("../src/engine.ts"),
       import("../src/position_payload.ts"),
       import("../src/engine_client.ts"),
-    ]).then(([controller, model, engine, positionPayload, engineClient]) => ({
-      controller,
-      model,
-      engine,
-      positionPayload,
-      engineClient,
-    }));
+      import("../src/analysis/san.ts"),
+      import("../src/analysis/diff.ts"),
+      import("../src/analysis/effective.ts"),
+      import("../src/analysis/squares.ts"),
+    ]).then(
+      ([controller, model, engine, positionPayload, engineClient, san, diff, effective, squares]) => ({
+        controller,
+        model,
+        engine,
+        positionPayload,
+        engineClient,
+        san,
+        diff,
+        effective,
+        squares,
+      }),
+    );
   }
   return gameModules;
 }
@@ -495,19 +508,16 @@ function createStore(dbPath, overrides = {}) {
   }
 
   // REQ: coach_teacher - advice for the live position with full context:
-  // move history, current and recent engine analysis, level and color.
-  // The prompt never contains client text; superseded work resolves to a
-  // 409 instead of stale advice.
+  // move history, current and recent engine analysis, position facts, best
+  // move with what it attacks and protects, level and color. The prompt
+  // never contains client text; superseded work resolves to a 409 instead
+  // of stale advice.
   async function coachAdvice(id) {
     const modules = await loadGameModules();
     const session = checkFound(read(id));
     const gen = generationOf(id);
     const state = session.state;
     const fen = modules.model.toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-    const history = [
-      ...state.past.map((snapshot) => snapshot.lastMoveSan).filter((san) => san !== null),
-      ...(state.lastMoveSan === null ? [] : [state.lastMoveSan]),
-    ];
     const controller = trackController(id);
     try {
       const past = state.past.slice(-3).map((snapshot) => ({
@@ -515,8 +525,8 @@ function createStore(dbPath, overrides = {}) {
         fen: modules.model.toFen(
           snapshot.board,
           snapshot.turn,
-          snapshot.enPassantTarget,
           snapshot.castlingRights,
+          snapshot.enPassantTarget,
         ),
       }));
       const [current, ...recentAnalyses] = await Promise.all([
@@ -527,27 +537,23 @@ function createStore(dbPath, overrides = {}) {
       ]);
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
       const payload = cachedPayload(modules, state);
-      const sansByUci = new Map(payload.moves.map((move) => [`${move.from}${move.to}`, move.san]));
-      const best = current.stockfish?.best;
-      const bestSan = best === null || best === undefined
-        ? null
-        : (sansByUci.get(`${best.from}${best.to}`) ?? `${best.from}${best.to}`);
+      const facts = coachFacts.buildCoachFacts(modules, state, payload, current, past, recentAnalyses);
       const advice = await coach.advise({
         sessionId: id,
         fen,
-        turn: state.turn === "white" ? "w" : "b",
-        history,
+        history: facts.history,
         stockfish: current.stockfish,
-        bestSan,
-        maia: current.maia,
-        recents: past.map((entry, index) => ({
-          san: entry.san,
-          analysis: recentAnalyses[index],
-        })),
+        bestMove: facts.bestMove,
+        bestLine: facts.bestLine,
+        bestDetail: facts.bestDetail,
+        maia: { probs: facts.maiaMoves },
+        recents: facts.recents,
+        facts: facts.facts,
         level: state.aiLevel,
         humanColor: state.humanColor,
         opponent: state.opponent,
         maiaRating: state.maiaRating,
+        mode: state.mode,
       });
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
       return advice;

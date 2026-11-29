@@ -85,13 +85,22 @@ describe("server coach", () => {
     assert.equal(typeof body.text, "string");
     assert.equal(body.fake, true);
     const prompt = body.debug.prompt;
-    assert.match(prompt, /e4/);
-    assert.match(prompt, /White/);
-    assert.match(prompt, /level 3/i);
+    assert.match(prompt, /e4 \(bonde e2→e4\)/);
+    assert.match(prompt, /vit drar|svart drar/i);
+    assert.ok(!prompt.includes("the mover"), "ingen 'the mover'");
+    assert.ok(!prompt.includes("level 3"), "ingen intern nivåetikett");
+    assert.ok(!prompt.includes("classic"), "ingen intern motståndaretikett");
     assert.match(prompt, /1500/);
-    assert.match(prompt, /Best line/i);
-    assert.match(prompt, /Maia/i);
-    assert.match(prompt, /Current Stockfish evaluation: [+-]\d+\.\d\d/);
+    assert.match(prompt, /Bästa linjen/);
+    assert.match(prompt, /Maia/);
+    assert.match(prompt, /Aktuell Stockfish-utvärdering.*[+-]\d+\.\d\d/);
+    assert.match(prompt, /Din ungefärliga rating/);
+    assert.match(prompt, /(klassisk dator|Stockfish|Maia)/);
+    const withoutFen = prompt
+      .split("\n")
+      .filter((line) => !line.includes("FEN"))
+      .join("\n");
+    assert.ok(!/[a-h][1-8][a-h][1-8]/.test(withoutFen), "ingen LAN utanför FEN-raden");
     assert.equal(body.debug.provider, "fake");
     assert.equal(body.debug.cached, false);
   });
