@@ -1,0 +1,40 @@
+[Unit]
+Description=LLM proxy for ch3ss (key readable by root only)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=llmproxy
+Group=llmproxy
+EnvironmentFile=/etc/llm-proxy/env
+ExecStart=/usr/bin/node /opt/llm-proxy/proxy.js
+StateDirectory=llm-proxy
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
