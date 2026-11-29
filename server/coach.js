@@ -203,8 +203,7 @@ function factsText(facts, pieces) {
 }
 
 function unprotectedList(pieces, squares) {
-  if (squares.length === 0) return "inga";
-  return squares.map((square) => `${describeSquare(pieces, square)} (saknar skydd)`).join(", ");
+  return sideList(pieces, squares);
 }
 
 function pinsText(pins, pieces) {
@@ -253,6 +252,150 @@ function bestDetailText(detail, pieces) {
   if (detail.isMate) extra.push("matt");
   else if (detail.isCheck) extra.push("schack");
   if (extra.length > 0) lines.push(`Draget ${extra.join(", ")}.`);
+  if (detail.gained > 0) lines.push(`Draget vinner material (ungefär ${unitsText(detail.gained)}).`);
+  if ((detail.createsPins ?? []).length > 0) {
+    lines.push(`Draget skapar bindning: ${pinsText(detail.createsPins, pieces)}.`);
+  }
+  if ((detail.leftHanging ?? []).length > 0) {
+    lines.push(`Efter draget hänger: ${sideList(pieces, detail.leftHanging)}.`);
+  }
+  const allowed = allowedText(detail.allowed, pieces);
+  if (allowed !== null) lines.push(`Draget ger motståndaren: ${allowed}.`);
+  return lines;
+}
+
+// "1 bondeenhet", "3 bondeenheter".
+function unitsText(units) {
+  const n = Math.round(units * 10) / 10;
+  return `${String(n).replace(".", ",")} ${n === 1 ? "bondeenhet" : "bondeenheter"}`;
+}
+
+const PLURAL_SV = { queen: ["dam", "damer"], rook: ["torn", "torn"], bishop: ["löpare", "löpare"], knight: ["springare", "springare"], pawn: ["bonde", "bönder"] };
+
+function pieceCountsText(counts) {
+  const parts = [];
+  for (const type of ["queen", "rook", "bishop", "knight", "pawn"]) {
+    const n = counts?.[type] ?? 0;
+    if (n === 0) continue;
+    parts.push(n === 1 ? PLURAL_SV[type][0] : `${n} ${PLURAL_SV[type][1]}`);
+  }
+  return parts.length === 0 ? "bara kungen" : joinSv(parts);
+}
+
+// REQ: coach_teacher - material balance in pawn units plus the pieces left.
+function materialText(material) {
+  if (!material) return null;
+  const white = material.white.total;
+  const black = material.black.total;
+  const diff = white - black;
+  const lead =
+    diff === 0 ? "lika material" : `${diff > 0 ? "vit" : "svart"} leder med ${unitsText(Math.abs(diff))}`;
+  return (
+    `Material: vit ${white}, svart ${black} (${lead}). ` +
+    `Vit har ${pieceCountsText(material.white.counts)}; svart har ${pieceCountsText(material.black.counts)}.`
+  );
+}
+
+function statusText(position, side) {
+  if (!position) return null;
+  if (position.outcome === "checkmate") return `Partiet är slut: ${side} är matt.`;
+  if (position.outcome === "stalemate") return `Partiet är slut: patt (remi), ${side} har inga lagliga drag.`;
+  if (position.inCheck) return `${side === "vit" ? "Vit" : "Svart"} står i schack.`;
+  return null;
+}
+
+// Mates, winning captures (with gain) and checks for one side, as bullet
+// text; null when there is nothing.
+function tacticsLines(threats, pieces, { includeChecks = true } = {}) {
+  if (!threats) return [];
+  const lines = [];
+  if (threats.mateIn1.length > 0) {
+    lines.push(`- Matt i ett drag: ${threats.mateIn1.map((m) => formatMove(m, pieces)).join(", ")}.`);
+  }
+  if (threats.mateIn2.length > 0) {
+    lines.push(`- Matt i två drag, med början: ${threats.mateIn2.map((m) => formatMove(m, pieces)).join(", ")}.`);
+  }
+  if (threats.captures.length > 0) {
+    const captures = threats.captures
+      .slice(0, 3)
+      .map((m) => `${formatMove(m, pieces)} vinner ungefär ${unitsText(m.gain)}`);
+    lines.push(`- Lönsamma slag: ${captures.join("; ")}.`);
+  }
+  if (includeChecks && threats.checks.length > 0) {
+    lines.push(`- Schackar: ${threats.checks.slice(0, 4).map((m) => formatMove(m, pieces)).join(", ")}.`);
+  }
+  return lines;
+}
+
+// What a move hands the opponent: mates and winning captures only.
+function allowedText(threats, pieces) {
+  if (!threats) return null;
+  const parts = [];
+  if (threats.mateIn1.length > 0) parts.push(`matt i ett drag (${threats.mateIn1.map((m) => formatMove(m, pieces)).join(", ")})`);
+  if (threats.mateIn2.length > 0) parts.push(`matt i två drag (med början ${threats.mateIn2.map((m) => formatMove(m, pieces)).join(", ")})`);
+  for (const capture of threats.captures.slice(0, 2)) {
+    parts.push(`${formatMove(capture, pieces)} som vinner ungefär ${unitsText(capture.gain)}`);
+  }
+  return parts.length === 0 ? null : parts.join("; ");
+}
+
+// Only x-rays that end on an enemy piece are worth the model's attention.
+function xrayText(xrays, pieces) {
+  const relevant = (xrays ?? []).filter((x) => {
+    const slider = pieceOn(pieces, x.slider);
+    const target = pieceOn(pieces, x.target);
+    return slider !== null && target !== null && target.color !== slider.color;
+  });
+  if (relevant.length === 0) return "inga";
+  return relevant
+    .slice(0, 4)
+    .map((x) => `${describeSquare(pieces, x.slider)} genom ${describeSquare(pieces, x.blocker)} mot ${describeSquare(pieces, x.target)}`)
+    .join("; ");
+}
+
+function sideName(color) {
+  return color === "black" ? "svart" : "vit";
+}
+
+// REQ: coach_teacher - the last move: who, how the evaluation moved for
+// that side, how it compares with the engine's first choice, and what it
+// left behind or allowed.
+function lastMoveLines(last, pieces, input) {
+  if (!last) return ["- Inga drag spelade ännu."];
+  const vsComputer = input.mode === undefined || input.mode === "vs-computer";
+  const who =
+    vsComputer && last.mover === input.humanColor
+      ? `Du (${sideName(last.mover)})`
+      : vsComputer
+        ? `Motståndaren (${sideName(last.mover)})`
+        : sideName(last.mover) === "vit" ? "Vit" : "Svart";
+  const lines = [`- ${who} spelade ${formatMove(last, pieces)}.`];
+  if (last.evalBefore && last.evalAfter) {
+    lines.push(`- Värderingen gick från ${evaluationText(last.evalBefore)} till ${evaluationText(last.evalAfter)}.`);
+  }
+  const best = last.bestBefore ? formatMove(last.bestBefore, pieces) : null;
+  if (last.wasBest) {
+    lines.push("- Det var motorns förstaval.");
+  } else if (last.loss !== null && last.loss !== undefined) {
+    const lost = unitsText(last.loss / 100);
+    const vs = best ? ` än motorns förstaval ${best}` : "";
+    const verdict =
+      last.loss <= 30
+        ? `Ett bra drag, nästan lika bra som motorns förstaval${best ? ` ${best}` : ""}.`
+        : last.loss <= 80
+          ? `En liten onoggrannhet (ungefär ${lost} sämre${vs}).`
+          : last.loss <= 200
+            ? `Ett misstag (ungefär ${lost} sämre${vs}).`
+            : `Ett grovt misstag (ungefär ${lost} sämre${vs}).`;
+    lines.push(`- Bedömning för ${sideName(last.mover)}: ${verdict}`);
+  }
+  if (last.gained > 0) lines.push(`- Draget vann material (ungefär ${unitsText(last.gained)}).`);
+  if ((last.leftHanging ?? []).length > 0) lines.push(`- Lämnade hängande: ${sideList(pieces, last.leftHanging)}.`);
+  if ((last.lessDefended ?? []).length > 0) lines.push(`- Försvagade skyddet av: ${sideList(pieces, last.lessDefended)}.`);
+  if ((last.createsPins ?? []).length > 0) lines.push(`- Skapade bindning: ${pinsText(last.createsPins, pieces)}.`);
+  if ((last.breaksPins ?? []).length > 0) lines.push(`- Bröt bindning av: ${sideList(pieces, last.breaksPins)}.`);
+  const allowed = allowedText(last.allowed, pieces);
+  if (allowed !== null) lines.push(`- Det gav motståndaren: ${allowed}.`);
   return lines;
 }
 
@@ -281,19 +424,60 @@ function playerText(input) {
 // protects, recent positions with theirs, and the player's color, rating
 // and opponent in plain text: everything the model needs, nothing the
 // client wrote.
+// REQ: coach_teacher - the instructions to the model. The facts below them
+// are computed (engines + analysis module) and authoritative.
+const INSTRUCTIONS = [
+  "Du är en schacklärare som coachar en spelare under ett parti. Målet är att spelaren ska lära sig att tänka själv, inte bara få rätt drag.",
+  "Underlaget nedan är beräknat av schackmotorer och en analysmodul och är korrekt. Använd bara det: hitta inte på egna varianter, värderingar eller pjäsplaceringar.",
+  "Värderingar anges alltid ur vits perspektiv: plus betyder fördel för vit, minus fördel för svart.",
+  "",
+  "Så här svarar du:",
+  "- Svara på svenska, i 2-4 korta meningar, direkt till spelaren (du).",
+  "- Anpassa förklaringen efter spelarens ungefärliga rating.",
+  "- Välj det viktigaste, i den här ordningen:",
+  "  1. Partiet är slut: sammanfatta kort varför.",
+  "  2. Spelarens senaste drag var ett misstag: förklara vänligt vad det tillät och vilken idé som hade varit bättre.",
+  "  3. Det finns ett direkt taktiskt motiv (matt, lönsamt slag, hängande pjäs, ett hot som måste mötas): peka på det.",
+  "  4. Annars: en plan eller princip som passar ställningen (pjäsaktivitet, kungsäkerhet, svaga punkter, bondestruktur).",
+  "- Ge hellre en ledtråd om vad man ska titta på än facit. Nämn ett konkret drag bara när det behövs (matt, avgörande materialvinst eller ett hot som måste mötas), och skriv det som i underlaget, t.ex. \"Dh7\".",
+  "- Är det motståndarens tur: kommentera spelarens senaste drag och vad motståndaren nu hotar, och föreslå inte motståndarens drag.",
+  "- Nämn inte siffervärderingar, FEN, motornamn eller motortermer. Avslöja aldrig att du är en språkmodell.",
+];
+
+// REQ: coach_teacher - the full prompt: instructions, then facts grouped
+// for the model. History, current position with check/mate status,
+// material and evaluation, the last move with its consequences, the side
+// to move's chances (best move with what it attacks and protects, winning
+// captures, mates), the opponent's threats, piece safety, human move
+// probabilities and recent evaluations, with the player's color, rating
+// and opponent in plain text: everything the model needs, nothing the
+// client wrote.
 function buildCoachPrompt(input) {
   const pieces = fenPieces(input.fen);
   const side = sideToMoveSv(input.fen);
-  const lines = [
-    "Du är en schacklärare som hjälper en spelare att lära sig schack, inte bara vinna.",
-    "Svara på svenska, i 2-3 korta meningar, utan motorjargong.",
-    "",
-    `Ställning (FEN): ${input.fen}`,
-    side === "vit" ? "Vit drar." : "Svart drar.",
-    playerText(input),
-    `Drag spelade: ${historyText(input.history, pieces)}`,
-    `Aktuell Stockfish-utvärdering (ur vits perspektiv): ${evaluationText(input.stockfish?.score ?? null)}.`,
-  ];
+  const position = input.position ?? null;
+  const toMoveIsPlayer =
+    (input.mode === undefined || input.mode === "vs-computer") &&
+    (input.humanColor === "black" ? "svart" : "vit") === side;
+  const lines = [...INSTRUCTIONS, "", "# Spelaren", playerText(input), "", "# Ställningen"];
+  lines.push(`Ställning (FEN): ${input.fen}`);
+  lines.push(
+    `${side === "vit" ? "Vit drar" : "Svart drar"}${
+      input.mode === undefined || input.mode === "vs-computer" ? (toMoveIsPlayer ? " (din tur)." : " (motståndarens tur).") : "."
+    }`,
+  );
+  const status = statusText(position, side);
+  if (status !== null) lines.push(status);
+  const material = materialText(position?.material ?? null);
+  if (material !== null) lines.push(material);
+  lines.push(`Aktuell Stockfish-utvärdering (ur vits perspektiv): ${evaluationText(input.stockfish?.score ?? null)}.`);
+  lines.push(`Drag spelade: ${historyText(input.history, pieces)}`);
+
+  if (input.lastMove !== undefined) {
+    lines.push("", "# Senaste draget", ...lastMoveLines(input.lastMove, pieces, input));
+  }
+
+  lines.push("", `# Möjligheter för ${side} (som drar)`);
   const line = (input.bestLine ?? []).map((move) => formatMove(move, pieces)).filter(Boolean);
   if (line.length > 0) {
     lines.push(`Bästa linjen: ${line.join(" ")}.`);
@@ -303,19 +487,31 @@ function buildCoachPrompt(input) {
     lines.push("Bästa linjen: ingen upplöst linje.");
   }
   lines.push(...bestDetailText(input.bestDetail ?? null, pieces));
+  if (position?.chances) {
+    const chances = tacticsLines(position.chances, pieces);
+    lines.push(...(chances.length > 0 ? chances : ["- Inga matter, schackar eller lönsamma slag just nu."]));
+  }
   lines.push(
-    `Mänskliga drag vid din nivå (Maia, rating ${input.maiaRating}): ${maiaText(input.maia?.probs, pieces)}.`,
-    "",
-    "Läget just nu:",
-    ...factsText(input.facts ?? null, pieces),
-    "",
-    "Tidigare ställningar:",
-    recentText(input.recents, pieces),
-    "",
-    "Förklara den mest lärorika idén inför nästa drag: vad man ska titta på",
-    "(kontroll, hot, kungsäkerhet) och varför. Avslöja aldrig att du är en",
-    "språkmodell.",
+    `Mänskliga drag vid spelarens nivå (Maia, rating ${input.maiaRating}): ${maiaText(input.maia?.probs, pieces)}.`,
   );
+
+  if (position?.opponentThreats) {
+    const opponent = side === "vit" ? "svart" : "vit";
+    const threats = tacticsLines(position.opponentThreats, pieces, { includeChecks: false });
+    lines.push(
+      "",
+      `# Hot från ${opponent} (om ${opponent} fick dra nu)`,
+      ...(threats.length > 0 ? threats : ["- Inga matthot eller lönsamma slag."]),
+    );
+  }
+
+  lines.push("", "# Pjässäkerhet");
+  const facts = factsText(input.facts ?? null, pieces);
+  // With full position data the threat line is covered by the sections above.
+  lines.push(...(position ? facts.filter((fact) => !fact.startsWith("Hot:")) : facts));
+  if (position) lines.push(`Röntgenangrepp: ${xrayText(position.xrays, pieces)}.`);
+
+  lines.push("", "# Tidigare ställningar", recentText(input.recents, pieces));
   return lines.join("\n");
 }
 

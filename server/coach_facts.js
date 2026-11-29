@@ -172,6 +172,14 @@ function describeBestMove(modules, state, fen, best, bestSan, unprotected) {
       }
     }
   }
+  const pieceAfter = (square) => {
+    const pos = modules.squares.parseSquare(square);
+    return next?.[pos.row]?.[pos.file] ?? null;
+  };
+  const allowed =
+    facts !== null && next !== null
+      ? threatsJson(modules, facts.newThreats, sanIndex(modules, next, victim, null, state.castlingRights))
+      : null;
   return {
     san: bestSan ?? `${best.from}${best.to}`,
     from: best.from,
@@ -182,6 +190,15 @@ function describeBestMove(modules, state, fen, best, bestSan, unprotected) {
     protects,
     isCheck,
     isMate,
+    gained: facts?.seeDelta ?? 0,
+    createsPins: (facts?.createsPins ?? []).map((pin) => ({
+      pinned: pin.pinned,
+      pinner: pin.pinner,
+      target: pin.target,
+      absolute: pin.absolute,
+    })),
+    leftHanging: (facts?.becameHanging ?? []).filter((square) => pieceAfter(square)?.color === mover),
+    allowed,
   };
 }
 
@@ -240,6 +257,181 @@ function other(color) {
   return color === "white" ? "black" : "white";
 }
 
+// REQ: coach_teacher - UCI scores are from the side to move; the prompt
+// promises White's perspective, so flip them when Black is to move.
+function toWhiteScore(score, turn) {
+  if (score === null || score === undefined) return null;
+  if (turn !== "black") return { cp: score.cp, mate: score.mate ?? null };
+  return {
+    cp: score.cp === null || score.cp === undefined ? score.cp : -score.cp,
+    mate: score.mate === null || score.mate === undefined ? null : -score.mate,
+  };
+}
+
+function withWhiteScore(analysis, turn) {
+  if (!analysis?.stockfish) return analysis ?? null;
+  return {
+    ...analysis,
+    stockfish: { ...analysis.stockfish, score: toWhiteScore(analysis.stockfish.score, turn) },
+  };
+}
+
+// Centipawns for comparing evaluations; mates count as a large edge.
+function scoreCp(score) {
+  if (score === null || score === undefined) return null;
+  if (score.mate !== null && score.mate !== undefined) return score.mate > 0 ? 2000 : -2000;
+  return Math.max(-2000, Math.min(2000, score.cp));
+}
+
+// SAN -> { san, from, to, piece } for every legal move of `color`, so
+// threat SANs can be shown with piece names and squares.
+function sanIndex(modules, board, color, enPassant, rights) {
+  const index = new Map();
+  let legal = [];
+  try {
+    legal = modules.model.allLegalMoves(board, color, enPassant, rights);
+  } catch {
+    return index;
+  }
+  for (const move of legal) {
+    let san;
+    try {
+      san = modules.san.toSan(board, move, enPassant, rights);
+    } catch {
+      continue;
+    }
+    index.set(san, {
+      san,
+      from: squareName(move.fromFile, move.fromRow),
+      to: squareName(move.toFile, move.toRow),
+      piece: pieceJson(board[move.fromRow][move.fromFile]),
+    });
+  }
+  return index;
+}
+
+function resolveSans(index, sans) {
+  return (sans ?? []).map((san) => index.get(san) ?? { san, from: null, to: null, piece: null });
+}
+
+// Checks, winning captures (with the exchange gain in pawn units) and mates
+// for `color` in the given position, resolved to moves with squares.
+function threatsJson(modules, threats, index) {
+  if (!threats) return null;
+  return {
+    mateIn1: resolveSans(index, threats.mateIn1),
+    mateIn2: resolveSans(index, threats.mateIn2),
+    captures: (threats.captures ?? [])
+      .map((capture) => ({ ...(index.get(capture.san) ?? { san: capture.san }), gain: capture.see }))
+      .sort((a, b) => b.gain - a.gain),
+    checks: resolveSans(index, threats.checks),
+  };
+}
+
+function materialJson(modules, board) {
+  const values = modules.model.PIECE_VALUES ?? { queen: 9, rook: 5, bishop: 3, knight: 3, pawn: 1, king: 0 };
+  const side = () => ({ total: 0, counts: { queen: 0, rook: 0, bishop: 0, knight: 0, pawn: 0 } });
+  const out = { white: side(), black: side() };
+  for (const row of board) {
+    for (const piece of row) {
+      if (piece === null || piece === undefined || piece.type === "king") continue;
+      out[piece.color].total += values[piece.type] ?? 0;
+      out[piece.color].counts[piece.type] += 1;
+    }
+  }
+  return out;
+}
+
+// REQ: coach_teacher - check/mate/stalemate, material, the side to move's
+// tactical chances, the opponent's threats and x-rays for the live
+// position. analyzePosition's threats are the opponent's (moves by the
+// side not to move); findThreats(board, mover) gives the mover's chances.
+function describePosition(modules, state, fen) {
+  const mover = state.turn;
+  let analysis = null;
+  try {
+    analysis = modules.analyze.analyzePosition(fen);
+  } catch {
+    analysis = null;
+  }
+  const moverIndex = sanIndex(modules, state.board, mover, state.enPassantTarget, state.castlingRights);
+  const enemyIndex = sanIndex(modules, state.board, other(mover), null, state.castlingRights);
+  let moverThreats = null;
+  try {
+    moverThreats = modules.threats.findThreats(state.board, mover, state.enPassantTarget, state.castlingRights);
+  } catch {
+    moverThreats = null;
+  }
+  const playing = analysis === null ? true : analysis.outcome === "playing";
+  return {
+    toMove: mover,
+    inCheck: analysis?.inCheck ?? false,
+    outcome: analysis?.outcome ?? "playing",
+    material: materialJson(modules, state.board),
+    chances: playing ? threatsJson(modules, moverThreats, moverIndex) : null,
+    opponentThreats: playing ? threatsJson(modules, analysis?.threats ?? null, enemyIndex) : null,
+    xrays: (analysis?.xray ?? []).map((xray) => ({ ...xray })),
+  };
+}
+
+// REQ: coach_teacher - the last move played: who played it, how the
+// evaluation changed for that side, whether it was the engine's first
+// choice, and what it left behind (pieces left hanging or less defended,
+// pins made or broken, and what it allowed the opponent).
+function describeLastMove(modules, state, recentAnalyses, current) {
+  const past = state.past ?? [];
+  if (past.length === 0 || state.lastMoveSan === null || state.lastMoveSan === undefined) return null;
+  const snap = past[past.length - 1];
+  const raw = Array.isArray(state.lastMove) ? state.lastMove[0] : null;
+  if (raw === null || raw === undefined) return null;
+  const from = squareName(raw.fromFile, raw.fromRow);
+  const to = squareName(raw.toFile, raw.toRow);
+  const mover = snap.turn;
+  const fenBefore = modules.model.toFen(snap.board, snap.turn, snap.castlingRights, snap.enPassantTarget);
+  let diff = null;
+  try {
+    diff = modules.diff.diffMove(fenBefore, from, to);
+  } catch {
+    diff = null;
+  }
+  const before = recentAnalyses.length > 0 ? recentAnalyses[recentAnalyses.length - 1] : null;
+  const evalBefore = toWhiteScore(before?.stockfish?.score ?? null, mover);
+  const evalAfter = toWhiteScore(current?.stockfish?.score ?? null, state.turn);
+  const sign = mover === "white" ? 1 : -1;
+  const cpBefore = scoreCp(evalBefore);
+  const cpAfter = scoreCp(evalAfter);
+  const loss = cpBefore === null || cpAfter === null ? null : Math.max(0, sign * (cpBefore - cpAfter));
+  const bestBefore = before?.stockfish?.best ?? null;
+  const beforeIndex = sanIndex(modules, snap.board, mover, snap.enPassantTarget, snap.castlingRights);
+  const bestMove =
+    bestBefore === null
+      ? null
+      : ([...beforeIndex.values()].find((move) => move.from === bestBefore.from && move.to === bestBefore.to) ?? null);
+  // becameHanging / droppedDefenses name squares in the position after the
+  // move; keep the mover's own pieces.
+  const pieceAt = (square) => state.board[8 - Number(square[1])]?.[square.charCodeAt(0) - 97] ?? null;
+  const ownSquares = (squares) => (squares ?? []).filter((square) => pieceAt(square)?.color === mover);
+  const nowIndex = sanIndex(modules, state.board, state.turn, state.enPassantTarget, state.castlingRights);
+  return {
+    san: state.lastMoveSan,
+    from,
+    to,
+    piece: pieceJson(snap.board[raw.fromRow]?.[raw.fromFile] ?? null),
+    mover,
+    evalBefore,
+    evalAfter,
+    loss,
+    bestBefore: bestMove,
+    wasBest: bestBefore !== null && bestBefore.from === from && bestBefore.to === to,
+    gained: diff?.seeDelta ?? 0,
+    leftHanging: ownSquares(diff?.becameHanging),
+    lessDefended: ownSquares(diff?.droppedDefenses),
+    createsPins: (diff?.createsPins ?? []).map((pin) => ({ pinned: pin.pinned, pinner: pin.pinner, target: pin.target, absolute: pin.absolute })),
+    breaksPins: [...(diff?.breaksPins ?? [])],
+    allowed: diff ? threatsJson(modules, diff.newThreats, nowIndex) : null,
+  };
+}
+
 // REQ: coach_teacher - the whole prompt input: history, best move and
 // line, Maia moves, recent positions (with corrected FENs) and position
 // facts. Pure function of the position, the payload and the analyses.
@@ -277,7 +469,7 @@ function buildCoachFacts(modules, state, payload, current, pastEntries, recentAn
   const recents = [];
   for (let i = start; i < past.length; i++) {
     const snap = past[i];
-    const analysis = recentAnalyses[i - start];
+    const analysis = withWhiteScore(recentAnalyses[i - start], snap.turn);
     const raw = Array.isArray(snap.lastMove) ? snap.lastMove[0] : null;
     const before = i > 0 ? (past[i - 1].board ?? null) : null;
     recents.push({
@@ -291,8 +483,14 @@ function buildCoachFacts(modules, state, payload, current, pastEntries, recentAn
       analysis: analysis ?? null,
     });
   }
+  const stockfish = current.stockfish
+    ? { ...current.stockfish, score: toWhiteScore(current.stockfish.score, state.turn) }
+    : null;
   return {
     fen,
+    stockfish,
+    position: describePosition(modules, state, fen),
+    lastMove: describeLastMove(modules, state, recentAnalyses, current),
     history: describeHistory(state),
     bestMove,
     bestLine,
@@ -337,4 +535,4 @@ function buildCoachFacts(modules, state, payload, current, pastEntries, recentAn
   };
 }
 
-module.exports = { buildCoachFacts };
+module.exports = { buildCoachFacts, toWhiteScore };

@@ -92,8 +92,10 @@ function loadGameModules() {
       import("../src/analysis/diff.ts"),
       import("../src/analysis/effective.ts"),
       import("../src/analysis/squares.ts"),
+      import("../src/analysis/analyze.ts"),
+      import("../src/analysis/threats.ts"),
     ]).then(
-      ([controller, model, engine, positionPayload, engineClient, san, diff, effective, squares]) => ({
+      ([controller, model, engine, positionPayload, engineClient, san, diff, effective, squares, analyze, threats]) => ({
         controller,
         model,
         engine,
@@ -103,6 +105,8 @@ function loadGameModules() {
         diff,
         effective,
         squares,
+        analyze,
+        threats,
       }),
     );
   }
@@ -542,7 +546,9 @@ function createStore(dbPath, overrides = {}) {
         sessionId: id,
         fen,
         history: facts.history,
-        stockfish: current.stockfish,
+        stockfish: facts.stockfish,
+        position: facts.position,
+        lastMove: facts.lastMove,
         bestMove: facts.bestMove,
         bestLine: facts.bestLine,
         bestDetail: facts.bestDetail,

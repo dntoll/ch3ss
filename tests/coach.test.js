@@ -311,3 +311,140 @@ describe("coach facts derivation", () => {
     assert.ok(!prompt.includes("d3h7"), "ingen LAN");
   });
 });
+
+// REQ: coach_teacher - richer facts for the model: real White-perspective
+// scores (UCI scores are from the side to move), status, material, the
+// mover's chances, the opponent's threats and the last move's consequences.
+async function loadModules() {
+  const [fen, model, positionPayload, san, diff, effective, squares, analyze, threats] = await Promise.all([
+    import("../src/analysis/fen.ts"),
+    import("../src/model.ts"),
+    import("../src/position_payload.ts"),
+    import("../src/analysis/san.ts"),
+    import("../src/analysis/diff.ts"),
+    import("../src/analysis/effective.ts"),
+    import("../src/analysis/squares.ts"),
+    import("../src/analysis/analyze.ts"),
+    import("../src/analysis/threats.ts"),
+  ]);
+  return { parseFen: fen.parseFen, positionPayload, modules: { model, san, diff, effective, squares, analyze, threats } };
+}
+
+function stateFromFen(parseFen, fen, extra = {}) {
+  const pos = parseFen(fen);
+  return {
+    board: pos.board,
+    turn: pos.turn,
+    castlingRights: pos.castlingRights,
+    enPassantTarget: pos.enPassantTarget,
+    status: "playing",
+    past: [],
+    lastMove: null,
+    lastMoveSan: null,
+    ...extra,
+  };
+}
+
+function promptFromFacts(facts, current, overrides = {}) {
+  return coach.buildCoachPrompt({
+    fen: facts.fen,
+    history: facts.history,
+    stockfish: facts.stockfish,
+    position: facts.position,
+    lastMove: facts.lastMove,
+    bestMove: facts.bestMove,
+    bestLine: facts.bestLine,
+    bestDetail: facts.bestDetail,
+    maia: { probs: facts.maiaMoves },
+    recents: facts.recents,
+    facts: facts.facts,
+    level: 2,
+    humanColor: "white",
+    opponent: "classic",
+    maiaRating: 1500,
+    mode: "vs-computer",
+    ...overrides,
+  });
+}
+
+describe("coach underlag för modellen", () => {
+  it("vänder motorns värdering till vits perspektiv när svart drar", async () => {
+    assert.deepEqual(coachFacts.toWhiteScore({ cp: 200, mate: null }, "black"), { cp: -200, mate: null });
+    assert.deepEqual(coachFacts.toWhiteScore({ cp: 0, mate: 3 }, "black"), { cp: -0, mate: -3 });
+    assert.deepEqual(coachFacts.toWhiteScore({ cp: 50, mate: null }, "white"), { cp: 50, mate: null });
+    const { parseFen, positionPayload, modules } = await loadModules();
+    const fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+    const state = stateFromFen(parseFen, fen);
+    // Stockfish (UCI) reports +2.00 for the side to move, i.e. Black.
+    const current = { stockfish: { score: { cp: 200, mate: null }, best: null, lines: [] }, maia: null };
+    const facts = coachFacts.buildCoachFacts(modules, state, positionPayload.buildPositionPayload(state), current, [], []);
+    assert.equal(facts.stockfish.score.cp, -200);
+    const prompt = promptFromFacts(facts, current);
+    assert.match(prompt, /Aktuell Stockfish-utvärdering \(ur vits perspektiv\): -2\.00 \(klar fördel för svart\)/);
+  });
+
+  it("ger status, material, möjligheter och motståndarens hot för mål-FEN", async () => {
+    const { parseFen, positionPayload, modules } = await loadModules();
+    const state = stateFromFen(parseFen, TARGET_FEN);
+    const current = {
+      stockfish: {
+        score: { cp: 350, mate: null },
+        best: { from: "d3", to: "h7" },
+        lines: [{ multipv: 1, depth: 12, score: { cp: 350, mate: null }, pv: ["d3h7"] }],
+      },
+      maia: null,
+    };
+    const facts = coachFacts.buildCoachFacts(modules, state, positionPayload.buildPositionPayload(state), current, [], []);
+    assert.equal(facts.position.toMove, "white");
+    assert.equal(facts.position.inCheck, false);
+    assert.equal(facts.position.material.white.counts.queen, 1);
+    assert.equal(facts.position.material.black.counts.queen, 0);
+    const prompt = promptFromFacts(facts, current);
+    assert.match(prompt, /Vit drar \(din tur\)/);
+    assert.match(prompt, /Material: vit \d+, svart \d+ \(vit leder med/);
+    assert.match(prompt, /Lönsamma slag: .*Dxd6 \(dam d3→d6\)/);
+    assert.match(prompt, /# Hot från svart/);
+    assert.match(prompt, /Röntgenangrepp:/);
+    assert.match(prompt, /Så här svarar du/);
+    for (const lan of ["d3h7", "d3d6"]) assert.ok(!prompt.includes(lan), `ingen LAN (${lan})`);
+  });
+
+  it("beskriver ett grovt misstag i senaste draget: hängande dam och vad det tillät", async () => {
+    const { parseFen, positionPayload, modules } = await loadModules();
+    const beforeFen = "4k3/7r/8/8/8/8/3Q4/4K3 w - - 0 1";
+    const before = stateFromFen(parseFen, beforeFen);
+    // White plays Qd2-d7+, where the king and the rook can take the queen.
+    const after = modules.model.applyMove(before.board, 3, 6, 3, 1, null, before.castlingRights);
+    const state = stateFromFen(parseFen, beforeFen, {
+      board: after,
+      turn: "black",
+      enPassantTarget: null,
+      past: [{ ...before, lastMove: null, lastMoveSan: null }],
+      lastMove: [{ fromFile: 3, fromRow: 6, toFile: 3, toRow: 1 }],
+      lastMoveSan: "Qd7+",
+    });
+    const recentAnalyses = [{ stockfish: { score: { cp: 1000, mate: null }, best: { from: "d2", to: "d4" }, lines: [] }, maia: null }];
+    // After the blunder Black (to move) is winning: +9.00 from Black's view.
+    const current = { stockfish: { score: { cp: 900, mate: null }, best: { from: "e8", to: "d7" }, lines: [] }, maia: null };
+    const facts = coachFacts.buildCoachFacts(
+      modules,
+      state,
+      positionPayload.buildPositionPayload(state),
+      current,
+      [{ san: "Qd7+" }],
+      recentAnalyses,
+    );
+    assert.equal(facts.lastMove.mover, "white");
+    assert.ok(facts.lastMove.leftHanging.includes("d7"), "damen på d7 hänger");
+    assert.ok(facts.lastMove.loss > 200, "stor förlust för vit");
+    assert.ok(facts.lastMove.allowed.captures.some((capture) => capture.gain >= 9), "tillät att damen slås");
+    const prompt = promptFromFacts(facts, current);
+    assert.match(prompt, /Du \(vit\) spelade Dd7\+ \(dam d2→d7\)/);
+    assert.match(prompt, /Ett grovt misstag/);
+    assert.match(prompt, /Dd4 \(dam d2→d4\)/, "motorns förstaval med pjäsnamn");
+    assert.match(prompt, /Lämnade hängande: dam d7/);
+    assert.match(prompt, /Det gav motståndaren: .*vinner ungefär 9 bondeenheter/);
+    assert.match(prompt, /Svart drar \(motståndarens tur\)/);
+    assert.match(prompt, /Svart står i schack/);
+  });
+});

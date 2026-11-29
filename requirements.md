@@ -573,13 +573,33 @@ player's approximate rating is stated outright ("Din ungefärliga
 rating: 1500"). The analysis module is only read while deriving these
 facts, never changed.
 
+Engine scores arrive from the side to move (UCI) and are flipped to
+White's perspective before they reach the prompt, for the current and
+the recent positions. The prompt is grouped for the model (player,
+position, last move, chances for the side to move, threats from the
+opponent, piece safety, recent positions) and also carries: check, mate
+or stalemate; material in pawn units with the pieces left; the side to
+move's mates, winning captures (with the exchange gain) and checks; the
+opponent's mate threats and winning captures; x-rays onto enemy pieces;
+and the last move with who played it, the evaluation before and after,
+how it compares with the engine's first choice (good move, inaccuracy,
+mistake, blunder), and what it left hanging, left less defended, pinned
+or unpinned and allowed the opponent. The best move also states material
+won, pins it creates, pieces it leaves hanging and what it allows. The
+instructions tell the model to use only these facts, answer in 2-4
+Swedish sentences to the player, adapt to the rating, prioritize game
+over, the player's mistake, direct tactics and then a plan, prefer hints
+over answers, and never name engines, numbers or FEN.
+
 Covered by: tests/server_coach.test.js (prompt content from session
 data, no client text, fake flag, caching, JSONL log without secrets,
 404), tests/server_llm.test.js (fake vs OpenAI-compatible provider,
 request shape, failure), tests/coach.test.js (prompt unit, legacy 410,
 white-perspective words, FEN side to move, SAN with piece names, facts,
 plain-text labels, and the rnb1k1r1/pp3pp1/3pp3/1P5p/2P4P/P1BQ1N2/5PP1/3RK2R
-w K - 0 1 regression: white to move, d3 is a queen, Rg8 unprotected),
+w K - 0 1 regression: white to move, d3 is a queen, Rg8 unprotected;
+Black-to-move score flip; status, material, chances and opponent
+threats; a blundered queen as the last move),
 tests/coach.test.ts (session fetch, null tolerance, abort),
 tests/hints.test.ts (teacher row rendering), tests/opponent.test.ts
 (toggle fetches and shows the flagged answer),
