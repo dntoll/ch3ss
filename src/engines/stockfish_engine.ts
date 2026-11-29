@@ -10,6 +10,7 @@ import type { EngineEvaluation } from "../analysis/stockfish.ts";
 import { parseLan } from "./moves.ts";
 import { EngineCancelledError, EngineTimeoutError } from "./types.ts";
 import type {
+  AnalyseProgress,
   BestMoveResult,
   Engine,
   EngineAnalysis,
@@ -132,6 +133,8 @@ interface PendingTask {
   readonly elo: number | null;
   readonly resolve: (value: never) => void;
   readonly reject: (reason: unknown) => void;
+  readonly onProgress: AnalyseProgress | null;
+  reportedDepth: number;
   infos: InfoEntry[];
   timeout?: ReturnType<typeof setTimeout>;
 }
@@ -196,8 +199,8 @@ export class StockfishEngine implements Engine {
     }));
   }
 
-  analyse(fen: string, limits?: EngineLimits): Promise<EngineAnalysis> {
-    return this.enqueue(fen, "analyse", limits).then((task) => ({
+  analyse(fen: string, limits?: EngineLimits, onProgress?: AnalyseProgress): Promise<EngineAnalysis> {
+    return this.enqueue(fen, "analyse", limits, onProgress).then((task) => ({
       id: task.id,
       fen: task.fen,
       best: task.move,
@@ -243,6 +246,7 @@ export class StockfishEngine implements Engine {
     fen: string,
     mode: "play" | "analyse",
     limits?: EngineLimits,
+    onProgress?: AnalyseProgress,
   ): Promise<{ id: number; fen: string; move: EngineMove | null; score: EngineScore | null; depthSeen: number | null; pv: string[] }> {
     if (this.disposed) return Promise.reject(new EngineCancelledError("disposed"));
     parseFen(fen);
@@ -275,6 +279,10 @@ export class StockfishEngine implements Engine {
       elo: limits?.elo ?? null,
       resolve: resolve as (value: never) => void,
       reject,
+      // REQ: engine_hints - live analysis progress only makes sense for
+      // depth-based searches; play uses a clock, so it stays quiet.
+      onProgress: mode === "analyse" ? (onProgress ?? null) : null,
+      reportedDepth: 0,
       infos: [],
     });
     this.pump();
@@ -387,7 +395,16 @@ export class StockfishEngine implements Engine {
     if (current === null) return;
     if (trimmed.startsWith("info ")) {
       const entry = parseInfo(trimmed);
-      if (entry !== null) current.infos.push(entry);
+      if (entry !== null) {
+        current.infos.push(entry);
+        if (current.onProgress !== null) {
+          const deepest = Math.max(...current.infos.map((e) => e.depth));
+          if (deepest > current.reportedDepth) {
+            current.reportedDepth = deepest;
+            current.onProgress(deepest, current.depth);
+          }
+        }
+      }
       return;
     }
     const best = BESTMOVE_PATTERN.exec(trimmed);

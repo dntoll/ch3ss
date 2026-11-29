@@ -14,7 +14,7 @@ import {
 import type { Board, CastlingRights, Color, GameOutcome, Move, Position } from "./model.ts";
 import { engineChooseMove, parseEngineLevel } from "./engine.ts";
 import type { EngineChooser, EngineLevel } from "./engine.ts";
-import type { BestMoveResult, Engine, EngineLimits, EngineScore } from "./engines/types.ts";
+import type { AnalyseProgress, BestMoveResult, Engine, EngineLimits, EngineScore } from "./engines/types.ts";
 import {
   describeEval,
   maiaFrequencyWord,
@@ -570,10 +570,20 @@ export function placeholderHints(state: GameState): GameState {
   };
 }
 
+// REQ: engine_hints - progress text for the hint row while Stockfish is
+// still searching, so an enabled hint never looks stuck on a slow device.
+export function analyzingProgress(depthSeen: number, depthTarget: number): string {
+  return `Analyzing… depth ${depthSeen}/${depthTarget}`;
+}
+
 // REQ: engine_hints - refresh the toggleable engine hint rows. Pure facts
 // in, rendered strings out; stale answers (wrong fen) are ignored and
 // engine failures keep the previous strings.
-export async function refreshEngineHints(state: GameState, deps: EngineHintDeps): Promise<GameState> {
+export async function refreshEngineHints(
+  state: GameState,
+  deps: EngineHintDeps,
+  onProgress?: AnalyseProgress,
+): Promise<GameState> {
   if ((!state.showStockfishHints && !state.showMaiaHints) || state.status !== "playing") {
     return state;
   }
@@ -586,11 +596,15 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
       // Analysis always runs at full strength: Skill Level and Elo limits
       // deliberately weaken and randomise play, which would make both the
       // verdict baseline and the recommended move unreliable.
-      const analysis = await deps.stockfish.analyse(fen, {
-        skill: 20,
-        multipv: 1,
-        depth: 12,
-      });
+      const analysis = await deps.stockfish.analyse(
+        fen,
+        {
+          skill: 20,
+          multipv: 1,
+          depth: 12,
+        },
+        onProgress,
+      );
       if (analysis.fen === fen && analysis.score !== null) {
         const words = describeEval(analysis.score, state.turn === "white" ? "w" : "b");
         const previous =
@@ -1350,7 +1364,19 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     const flightKey = hintFlightKey(fen, pending.aiLevel, pending.maiaRating);
     let request = inflightHints.get(flightKey);
     if (request === undefined) {
-      request = refreshEngineHints(pending, deps);
+      // Live search progress: rewrite the Stockfish row as the depth
+      // deepens, but only while this position is still on the board.
+      // No persist here (localStorage churn); the finish persists, and
+      // animation stays null so the move animation never replays.
+      const onProgress: AnalyseProgress = (depthSeen, depthTarget) => {
+        if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
+          return;
+        }
+        if (state.hintFen === fen) return;
+        state = { ...state, stockfishHint: analyzingProgress(depthSeen, depthTarget), animation: null };
+        render();
+      };
+      request = refreshEngineHints(pending, deps, onProgress);
       inflightHints.set(flightKey, request);
       const settle = (): void => {
         if (inflightHints.get(flightKey) === request) inflightHints.delete(flightKey);

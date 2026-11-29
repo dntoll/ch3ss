@@ -72,10 +72,16 @@ export class EngineTimeoutError extends Error {
   }
 }
 
+// REQ: engine_interface - live search progress for the analysing UI.
+// Stockfish reports deepening `info depth` lines while it searches; the
+// callback fires with (deepest depth seen so far, target depth) so the
+// hint row can show that work is happening. One-shot engines ignore it.
+export type AnalyseProgress = (depthSeen: number, depthTarget: number) => void;
+
 export interface Engine {
   readonly kind: EngineKind;
   bestMove(fen: string, limits?: EngineLimits): Promise<BestMoveResult>;
-  analyse(fen: string, limits?: EngineLimits): Promise<EngineAnalysis>;
+  analyse(fen: string, limits?: EngineLimits, onProgress?: AnalyseProgress): Promise<EngineAnalysis>;
   /** Abort ongoing calculations; pending promises reject as cancelled. */
   stop(): void;
   /** Abort everything and release the engine for good. */

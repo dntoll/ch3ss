@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  analyzingProgress,
   createGame,
   engineComputerMove,
   engineLimitsFor,
@@ -403,6 +404,34 @@ describe("engine hint refresh", () => {
     assert.ok(seen !== null);
     assert.equal((seen as Record<string, unknown>).level, undefined);
     assert.equal((seen as Record<string, unknown>).skill, 20);
+  });
+
+  it("forwards analysis progress to the caller", async () => {
+    const seen: Array<[number, number]> = [];
+    const recording = new FakeEngine(
+      "stockfish",
+      { id: 0, fen: "", best: null, score: { cp: 20, mate: null }, depth: 12, pv: [], moveProbs: [] },
+      null,
+    );
+    const engine: Engine = {
+      kind: "stockfish",
+      bestMove: (fen) => recording.bestMove(fen),
+      analyse: (fen, _limits, onProgress) => {
+        onProgress?.(4, 12);
+        return recording.analyse(fen);
+      },
+      stop: () => {},
+      dispose: () => {},
+    };
+    const on: GameState = { ...createGame(), showStockfishHints: true };
+    await refreshEngineHints(on, { stockfish: engine }, (depthSeen, depthTarget) => {
+      seen.push([depthSeen, depthTarget]);
+    });
+    assert.deepEqual(seen, [[4, 12]]);
+  });
+
+  it("formats analysis progress as a hint-row string", () => {
+    assert.equal(analyzingProgress(4, 12), "Analyzing… depth 4/12");
   });
 
   it("names the most common human move with its share", async () => {

@@ -180,6 +180,30 @@ describe("stockfish UCI play", () => {
   });
 });
 
+// REQ: stockfish_engine, engine_hints
+describe("stockfish analyse progress", () => {
+  it("reports deepening depth to onProgress", async () => {
+    const port = new FakeUci();
+    const engine = new StockfishEngine(port);
+    const seen: Array<[number, number]> = [];
+    const pending = engine.analyse(SCHOLARS, { skill: 20, depth: 12 }, (depthSeen, depthTarget) => {
+      seen.push([depthSeen, depthTarget]);
+    });
+    await handshake(port);
+    await tick();
+    port.receive("info depth 1 seldepth 1 multipv 1 score cp 10 pv e2e4");
+    port.receive("info depth 2 seldepth 2 multipv 1 score cp 12 pv e2e4 e7e5");
+    port.receive("info depth 2 seldepth 3 multipv 1 score cp 12 pv e2e4 e7e5");
+    port.receive("bestmove e2e4");
+    await pending;
+    assert.deepEqual(seen, [
+      [1, 12],
+      [2, 12],
+    ]);
+    engine.dispose();
+  });
+});
+
 // REQ: stockfish_engine
 describe("stockfish synchronous answers", () => {
   it("survives a warm engine that answers in the same tick", async () => {
