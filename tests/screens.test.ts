@@ -184,4 +184,51 @@ describe("menu screens", () => {
       r.stop();
     }
   });
+
+  it("keeps hint toggles across new games and hints the fresh position", async () => {
+    const analysed: string[] = [];
+    const engine = {
+      kind: "stockfish" as const,
+      bestMove: async (fen: string) => ({ id: 1, fen, move: null }),
+      analyse: async (fen: string) => {
+        analysed.push(fen);
+        return {
+          id: 1,
+          fen,
+          best: null,
+          score: { cp: 20, mate: null },
+          depth: 12,
+          pv: ["e2e4"],
+          moveProbs: [],
+        };
+      },
+      stop: () => {},
+      dispose: () => {},
+    };
+    const sfHints = makeScreen();
+    const newGameButton = makeScreen();
+    const modeSelect = makeScreen();
+    modeSelect.value = "two-player";
+    const stop = startGame(makeScreen(), makeDoc(), {
+      newGameElement: newGameButton,
+      modeElement: modeSelect,
+      sfHintsElement: sfHints,
+      computerDelayMs: 5,
+      createEngine: () => engine,
+    });
+    try {
+      sfHints.setChecked(true);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const before = analysed.length;
+      assert.ok(before > 0);
+      newGameButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.ok(
+        analysed.length > before,
+        "expected a fresh hint refresh after new game",
+      );
+    } finally {
+      stop();
+    }
+  });
 });

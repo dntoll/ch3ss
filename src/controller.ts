@@ -1222,7 +1222,10 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       const selection = options.modeElement?.value;
       const humanColor: Color = selection === "black" ? "black" : "white";
       const mode: GameMode = selection === "two-player" || selection === undefined ? "two-player" : "vs-computer";
+      // Hint toggles survive a new game; the strings do not (new position).
+      const { showStockfishHints, showMaiaHints } = state;
       state = newGame(mode, humanColor, parseEngineLevel(Number(options.levelElement?.value)));
+      state = { ...state, showStockfishHints, showMaiaHints };
       options?.stopEngines?.();
       if (options?.engineElement) {
         state = { ...state, opponent: parseOpponentKind(options.engineElement.value) };
