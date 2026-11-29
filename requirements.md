@@ -406,3 +406,14 @@ resets the position but keeps every UI preference.
 
 Covered by: tests/screens.test.ts (initial menu, navigation, continue
 visibility, setup starts the game, settings survive new games).
+
+## takeback
+
+Undo steps back through every played move to the start, redo steps
+forward again, and a new move drops the redo branch. Each position keeps
+its calculated engine hints, so moving back needs no recalculation unless
+a new path is taken. Against the computer, undo takes back the whole
+round so play resumes on the human's turn.
+
+Covered by: tests/takeback.test.ts (history, undo, redo, branch drop,
+cached hints, full-round undo, new-game reset, button wiring).

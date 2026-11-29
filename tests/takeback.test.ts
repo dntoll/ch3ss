@@ -1,0 +1,239 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { applyMove, createInitialBoard } from "../src/model.ts";
+import { parseEngineLevel } from "../src/engine.ts";
+import {
+  createGame,
+  handleSquareClick,
+  redoMove,
+  snapshotOf,
+  startGame,
+  startNewGame,
+  undoFullMove,
+  undoMove,
+} from "../src/controller.ts";
+import type { GameState } from "../src/controller.ts";
+import type { DocumentLike, ElementLike } from "../src/view.ts";
+
+function twoMoves(): GameState {
+  let state = createGame();
+  state = handleSquareClick(state, 4, 6);
+  state = handleSquareClick(state, 4, 4);
+  state = handleSquareClick(state, 4, 1);
+  return handleSquareClick(state, 4, 3);
+}
+
+// REQ: takeback
+describe("takeback", () => {
+  it("pushes past positions and clears the future on new moves", () => {
+    let state = createGame();
+    assert.equal(state.past.length, 0);
+    state = handleSquareClick(state, 4, 6);
+    state = handleSquareClick(state, 4, 4);
+    assert.equal(state.past.length, 1);
+    assert.equal(state.future.length, 0);
+    assert.deepEqual(state.past[0].board, createInitialBoard());
+  });
+
+  it("undoes one move and redoes it with the move gliding back and forth", () => {
+    const played = twoMoves();
+    assert.equal(played.past.length, 2);
+    const undone = undoMove(played);
+    assert.deepEqual(undone.board, applyE2E4());
+    assert.equal(undone.turn, "black");
+    assert.equal(undone.future.length, 1);
+    assert.deepEqual(undone.animation, [{ fromFile: 4, fromRow: 3, toFile: 4, toRow: 1 }]);
+    const redone = redoMove(undone);
+    assert.deepEqual(redone.board, played.board);
+    assert.equal(redone.turn, "white");
+    assert.equal(redone.past.length, 2);
+    assert.equal(redone.future.length, 0);
+    assert.deepEqual(redone.animation, [{ fromFile: 4, fromRow: 1, toFile: 4, toRow: 3 }]);
+  });
+
+  it("does nothing without history", () => {
+    const state = createGame();
+    assert.equal(undoMove(state), state);
+    assert.equal(redoMove(state), state);
+  });
+
+  it("drops the redo branch when a new path is taken", () => {
+    const played = twoMoves();
+    const undone = undoMove(played);
+    assert.equal(undone.future.length, 1);
+    let next = handleSquareClick(undone, 3, 1);
+    next = handleSquareClick(next, 3, 3);
+    assert.equal(next.future.length, 0);
+    assert.equal(redoMove(next), next);
+  });
+
+  it("restores cached hint strings without recalculation", () => {
+    const cached: GameState = {
+      ...twoMoves(),
+      stockfishHint: "White e4: good move",
+      maiaHint: "Most players at 1500 play e5 (45%)",
+      hintFen: "cached-fen",
+    };
+    const moved = handleSquareClick(handleSquareClick(cached, 3, 6), 3, 4);
+    assert.equal(moved.stockfishHint, null);
+    const back = undoMove(moved);
+    assert.equal(back.stockfishHint, "White e4: good move");
+    assert.equal(back.maiaHint, "Most players at 1500 play e5 (45%)");
+    assert.equal(back.hintFen, "cached-fen");
+  });
+
+  it("takes back the full round against the computer", () => {
+    const vsComputer: GameState = {
+      ...twoMoves(),
+      mode: "vs-computer",
+      humanColor: "white",
+    };
+    const back = undoFullMove(vsComputer);
+    assert.deepEqual(back.board, createInitialBoard());
+    assert.equal(back.turn, "white");
+    assert.equal(back.past.length, 0);
+    assert.equal(back.future.length, 2);
+  });
+
+  it("takes back a single move in shared games", () => {
+    const back = undoFullMove(twoMoves());
+    assert.deepEqual(back.board, applyE2E4());
+    assert.equal(back.past.length, 1);
+  });
+
+  it("starts new games without history", () => {
+    const next = startNewGame(twoMoves(), {
+      mode: "two-player",
+      humanColor: "white",
+      aiLevel: parseEngineLevel(3),
+      opponent: "classic",
+      maiaRating: 1500,
+    });
+    assert.equal(next.past.length, 0);
+    assert.equal(next.future.length, 0);
+  });
+
+  it("keeps snapshot and live state separate", () => {
+    const played = twoMoves();
+    const snap = snapshotOf(played);
+    assert.deepEqual(snap.board, played.board);
+    assert.equal(snap.turn, played.turn);
+    assert.deepEqual(Object.keys(snap).sort(), [
+      "blackVerdict",
+      "board",
+      "castlingRights",
+      "enPassantTarget",
+      "hintEval",
+      "hintFen",
+      "inCheck",
+      "lastMove",
+      "lastMoveSan",
+      "legalTargets",
+      "maiaHint",
+      "selected",
+      "status",
+      "stockfishHint",
+      "turn",
+      "whiteVerdict",
+      "winner",
+    ].sort());
+  });
+
+  it("has undo and redo buttons on the game screen", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    assert.ok(html.includes('id="undo"'));
+    assert.ok(html.includes('id="redo"'));
+  });
+});
+
+function applyE2E4(): ReturnType<typeof createInitialBoard> {
+  const board = createInitialBoard();
+  board[4][4] = board[6][4];
+  board[6][4] = null;
+  return board;
+}
+
+interface UiEl {
+  className: string;
+  textContent: string | null;
+  innerHTML: string;
+  children: UiEl[];
+  attrs: Record<string, string>;
+  listeners: Record<string, (() => void)[]>;
+  checked: boolean;
+  value: string;
+  disabled: boolean;
+  appendChild(child: UiEl): void;
+  setAttribute(name: string, value: string): void;
+  addEventListener(type: string, listener: () => void): void;
+  click(): void;
+}
+
+function makeUi(): UiEl {
+  const listeners: Record<string, (() => void)[]> = {};
+  const el: UiEl = {
+    className: "",
+    textContent: null,
+    innerHTML: "",
+    children: [],
+    attrs: {},
+    listeners,
+    checked: false,
+    value: "",
+    disabled: false,
+    appendChild(child: UiEl): void {
+      el.children.push(child);
+    },
+    setAttribute(name: string, value: string): void {
+      el.attrs[name] = value;
+    },
+    addEventListener(type: string, listener: () => void): void {
+      (listeners[type] ??= []).push(listener);
+    },
+    click(): void {
+      for (const listener of listeners.click ?? []) listener();
+    },
+  };
+  return el;
+}
+
+function clickSquare(container: UiEl, name: string): void {
+  const square = container.children.find((child) => child.attrs["data-square"] === name);
+  assert.ok(square !== undefined, `no square ${name}`);
+  square.click();
+}
+
+// REQ: takeback
+describe("takeback buttons", () => {
+  it("undoes and redoes through the game view buttons", () => {
+    const doc: DocumentLike = { createElement: () => makeUi() as unknown as ElementLike };
+    const container = makeUi();
+    const status = makeUi();
+    const undoButton = makeUi();
+    const redoButton = makeUi();
+    const stop = startGame(container as unknown as ElementLike, doc, {
+      statusElement: status as unknown as ElementLike,
+      undoElement: undoButton as unknown as ElementLike,
+      redoElement: redoButton as unknown as ElementLike,
+    });
+    try {
+      assert.equal(undoButton.disabled, true);
+      assert.equal(redoButton.disabled, true);
+      clickSquare(container, "e2");
+      clickSquare(container, "e4");
+      assert.equal(status.textContent, "Black to move.");
+      assert.equal(undoButton.disabled, false);
+      undoButton.click();
+      assert.equal(status.textContent, "White to move.");
+      assert.equal(undoButton.disabled, true);
+      assert.equal(redoButton.disabled, false);
+      redoButton.click();
+      assert.equal(status.textContent, "Black to move.");
+      assert.equal(redoButton.disabled, true);
+    } finally {
+      stop();
+    }
+  });
+});

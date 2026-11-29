@@ -70,6 +70,29 @@ export interface HintEval {
   readonly score: EngineScore | null;
 }
 
+// REQ: takeback - a restorable position: the board plus the cached engine
+// calculations. UI preferences (toggles, orientation, opponent) live on
+// and stay untouched by undo and redo.
+export interface PositionSnapshot {
+  readonly board: Board;
+  readonly turn: Color;
+  readonly selected: Position | null;
+  readonly legalTargets: Position[];
+  readonly enPassantTarget: Position | null;
+  readonly castlingRights: CastlingRights;
+  readonly status: GameOutcome;
+  readonly winner: Color | null;
+  readonly inCheck: boolean;
+  readonly stockfishHint: string | null;
+  readonly maiaHint: string | null;
+  readonly hintFen: string | null;
+  readonly hintEval: HintEval | null;
+  readonly lastMove: Move[] | null;
+  readonly lastMoveSan: string | null;
+  readonly whiteVerdict: string | null;
+  readonly blackVerdict: string | null;
+}
+
 export interface GameState {
   readonly board: Board;
   readonly turn: Color;
@@ -105,6 +128,8 @@ export interface GameState {
   readonly lastMoveSan: string | null;
   readonly whiteVerdict: string | null;
   readonly blackVerdict: string | null;
+  readonly past: PositionSnapshot[];
+  readonly future: PositionSnapshot[];
 }
 
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent, smart_hints, hint_layers, engine_opponent, engine_hints
@@ -144,6 +169,8 @@ export function createGame(): GameState {
     lastMoveSan: null,
     whiteVerdict: null,
     blackVerdict: null,
+    past: [],
+    future: [],
   };
 }
 
@@ -299,7 +326,93 @@ function advanceAfterMove(
     lastMoveSan: playedSan,
     whiteVerdict: state.whiteVerdict,
     blackVerdict: state.blackVerdict,
+    past: [...state.past, snapshotOf(state)],
+    future: [],
   };
+}
+
+// REQ: takeback - snapshot the restorable part of a position: the board
+// plus the cached engine verdicts, without UI preferences or history.
+export function snapshotOf(state: GameState): PositionSnapshot {
+  return {
+    board: state.board,
+    turn: state.turn,
+    selected: state.selected,
+    legalTargets: state.legalTargets,
+    enPassantTarget: state.enPassantTarget,
+    castlingRights: state.castlingRights,
+    status: state.status,
+    winner: state.winner,
+    inCheck: state.inCheck,
+    stockfishHint: state.stockfishHint,
+    maiaHint: state.maiaHint,
+    hintFen: state.hintFen,
+    hintEval: state.hintEval,
+    lastMove: state.lastMove,
+    lastMoveSan: state.lastMoveSan,
+    whiteVerdict: state.whiteVerdict,
+    blackVerdict: state.blackVerdict,
+  };
+}
+
+function restoreSnapshot(state: GameState, snapshot: PositionSnapshot): GameState {
+  return {
+    ...state,
+    ...snapshot,
+    hoverDiff: null,
+    animation: null,
+  };
+}
+
+function reverseMoves(moves: Move[] | null): Move[] | null {
+  if (moves === null) return null;
+  return moves.map((move) => ({
+    fromFile: move.toFile,
+    fromRow: move.toRow,
+    toFile: move.fromFile,
+    toRow: move.fromRow,
+  }));
+}
+
+// REQ: takeback - step one move back, keeping the redo branch and the UI
+// preferences. The taken-back move glides back via the animation.
+export function undoMove(state: GameState): GameState {
+  if (state.past.length === 0) return state;
+  const previous = state.past[state.past.length - 1];
+  return {
+    ...restoreSnapshot(state, previous),
+    past: state.past.slice(0, -1),
+    future: [snapshotOf(state), ...state.future],
+    animation: reverseMoves(state.lastMove),
+  };
+}
+
+// REQ: takeback - step one move forward along the redo branch.
+export function redoMove(state: GameState): GameState {
+  if (state.future.length === 0) return state;
+  const [next, ...rest] = state.future;
+  return {
+    ...restoreSnapshot(state, next),
+    past: [...state.past, snapshotOf(state)],
+    future: rest,
+    animation: next.lastMove,
+  };
+}
+
+// REQ: takeback - against the computer, regret the whole round: keep
+// stepping back until it is the human's turn again (or history runs out),
+// so the computer does not instantly reply to its own taken-back move.
+export function undoFullMove(state: GameState): GameState {
+  let next = undoMove(state);
+  while (
+    next.mode === "vs-computer" &&
+    next.status === "playing" &&
+    next.turn !== next.humanColor &&
+    next.past.length > 0
+  ) {
+    next = undoMove(next);
+  }
+  return next;
 }
 
 // REQ: computer_opponent
@@ -806,6 +919,8 @@ export function loadGame(storage: StorageLike): GameState | null {
       lastMoveSan: null,
       whiteVerdict: null,
       blackVerdict: null,
+      past: [],
+      future: [],
     };
   } catch {
     return null;
@@ -922,6 +1037,8 @@ export interface StartGameOptions {
   readonly settingsButtonElement?: ElementLike | null;
   readonly aboutButtonElement?: ElementLike | null;
   readonly backToMenuElements?: readonly ElementLike[] | null;
+  readonly undoElement?: ElementLike | null;
+  readonly redoElement?: ElementLike | null;
   readonly createEngine?: (kind: OpponentKind) => Engine | null;
   readonly stopEngines?: () => void;
   readonly versionElement?: ElementLike | null;
@@ -1165,6 +1282,12 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.capturedElement) {
       renderCaptured(options.capturedElement, doc, capturedSummary(state.board));
     }
+    if (options?.undoElement) {
+      options.undoElement.disabled = state.past.length === 0;
+    }
+    if (options?.redoElement) {
+      options.redoElement.disabled = state.future.length === 0;
+    }
     if (options?.engineHintsElement) {
       renderEngineHints(
         options.engineHintsElement,
@@ -1299,6 +1422,34 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   }
   for (const button of options?.backToMenuElements ?? []) {
     button.addEventListener("click", () => showScreen("menu"));
+  }
+  // REQ: takeback - step back and forth through the move history. Undoing
+  // against the computer takes back the whole round so it is the human's
+  // turn again; redoing hands a fresh reply to the computer if needed.
+  if (options?.undoElement) {
+    const button = options.undoElement;
+    button.addEventListener("click", () => {
+      const next = undoFullMove(state);
+      if (next === state) return;
+      options?.stopEngines?.();
+      state = next;
+      persist();
+      render();
+      refreshHints();
+    });
+  }
+  if (options?.redoElement) {
+    const button = options.redoElement;
+    button.addEventListener("click", () => {
+      const next = redoMove(state);
+      if (next === state) return;
+      options?.stopEngines?.();
+      state = next;
+      persist();
+      render();
+      scheduleComputerMove();
+      refreshHints();
+    });
   }
   render();
   syncModeElement();

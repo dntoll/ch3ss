@@ -20,6 +20,7 @@ export interface ElementLike {
   innerHTML: string;
   checked?: boolean;
   value?: string;
+  disabled?: boolean;
   style?: StyleLike;
   appendChild(child: unknown): void;
   setAttribute(name: string, value: string): void;

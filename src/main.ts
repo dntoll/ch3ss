@@ -56,6 +56,8 @@ startGame(container, document, {
   capturedElement: document.getElementById("captured"),
   newGameElement: document.getElementById("new-game"),
   flipElement: document.getElementById("flip-board"),
+  undoElement: document.getElementById("undo"),
+  redoElement: document.getElementById("redo"),
   autoFlipElement: document.getElementById("auto-flip"),
   hintsElement: document.getElementById("hints"),
   smartHintsElement: document.getElementById("smart-hints"),
