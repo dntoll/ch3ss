@@ -199,6 +199,11 @@ export function renderEvalGraph(
     if (run.length < 2) continue;
     svg += `<polyline points="${run.map((point) => `${x(point.index)},${y(point.value)}`).join(" ")}" fill="none" stroke="#f7f7f7" stroke-width="1"/>`;
   }
+  for (let i = 1; i < runs.length; i++) {
+    const from = runs[i - 1][runs[i - 1].length - 1];
+    const to = runs[i][0];
+    svg += `<polyline points="${x(from.index)},${y(from.value)} ${x(to.index)},${y(to.value)}" fill="none" stroke="#f7f7f7" stroke-width="1" stroke-dasharray="3 2"/>`;
+  }
   for (const point of scored) {
     const last = point.index === scored[scored.length - 1].index;
     svg += `<circle cx="${x(point.index)}" cy="${y(point.value)}" r="${last ? 1.6 : 1.2}" fill="${last ? "#f6c945" : "#f7f7f7"}"/>`;

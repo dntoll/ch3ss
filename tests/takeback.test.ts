@@ -233,6 +233,8 @@ describe("evaluation graph", () => {
     assert.ok(svg.includes("5.0,18.0 15.0,10.5"));
     assert.ok(svg.includes("35.0,33.0 45.0,15.5"));
     assert.ok(svg.includes('fill="#f6c945"'));
+    assert.ok(svg.includes('stroke-dasharray="3 2"'));
+    assert.ok(svg.includes("15.0,10.5 35.0,33.0"));
   });
 
   it("marks every analysed move, not just the latest", () => {
@@ -240,7 +242,10 @@ describe("evaluation graph", () => {
     renderEvalGraph(element as unknown as ElementLike, makeDoc(), [10, null, -20]);
     const dots = element.innerHTML.match(/<circle/g) ?? [];
     assert.equal(dots.length, 2);
-    assert.ok(!element.innerHTML.includes("<polyline"));
+    const lines = element.innerHTML.match(/<polyline/g) ?? [];
+    assert.equal(lines.length, 1);
+    assert.ok(element.innerHTML.includes("stroke-dasharray"));
+    assert.ok(!/<polyline(?![^>]*stroke-dasharray)/.test(element.innerHTML));
   });
 
   it("scales small scores up so early moves stay visible", () => {

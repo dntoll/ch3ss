@@ -424,8 +424,9 @@ A sparkline above the board plots Stockfish's score for every analysed
 position so far, from the human player's point of view (up is good for
 you). Each move gets ten pixels from the left inside a framed panel;
 mates are pegged at the top and bottom, small leads scale up so they
-stay visible, and gaps mark positions without a fresh analysis. It
-follows undo and redo through the stored history.
+stay visible, and gaps are bridged with a dashed line while every
+analysed move keeps its dot. It follows undo and redo through the
+stored history.
 
 Covered by: tests/takeback.test.ts (white-perspective mapping, mate
 pegging, gaps, svg rendering, saved history).
