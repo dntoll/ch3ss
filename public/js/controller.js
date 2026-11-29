@@ -338,6 +338,9 @@ export function graphValueForScore(score, turn) {
     return Math.min(EVAL_GRAPH_CLAMP, Math.max(-EVAL_GRAPH_CLAMP, value));
 }
 export function evalGraphPoints(state) {
+    // REQ: eval_graph - from the human player's point of view against the
+    // computer (up is good for you), else White's.
+    const perspective = state.mode === "vs-computer" ? state.humanColor : "white";
     const snapshots = [...state.past, snapshotOf(state)];
     return snapshots.map((snapshot) => {
         if (snapshot.hintEval === null)
@@ -345,7 +348,11 @@ export function evalGraphPoints(state) {
         const fen = toFen(snapshot.board, snapshot.turn, snapshot.castlingRights, snapshot.enPassantTarget);
         if (snapshot.hintEval.fen !== fen || snapshot.hintEval.score === null)
             return null;
-        return graphValueForScore(snapshot.hintEval.score, snapshot.turn);
+        const value = graphValueForScore(snapshot.hintEval.score, snapshot.turn);
+        if (value === null)
+            return null;
+        const oriented = perspective === "white" ? value : -value;
+        return oriented === 0 ? 0 : oriented;
     });
 }
 function sanForUci(state, from, to) {

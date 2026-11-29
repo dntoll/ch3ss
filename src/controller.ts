@@ -513,12 +513,18 @@ export function graphValueForScore(score: EngineScore | null, turn: Color): numb
 }
 
 export function evalGraphPoints(state: GameState): (number | null)[] {
+  // REQ: eval_graph - from the human player's point of view against the
+  // computer (up is good for you), else White's.
+  const perspective: Color = state.mode === "vs-computer" ? state.humanColor : "white";
   const snapshots = [...state.past, snapshotOf(state)];
   return snapshots.map((snapshot) => {
     if (snapshot.hintEval === null) return null;
     const fen = toFen(snapshot.board, snapshot.turn, snapshot.castlingRights, snapshot.enPassantTarget);
     if (snapshot.hintEval.fen !== fen || snapshot.hintEval.score === null) return null;
-    return graphValueForScore(snapshot.hintEval.score, snapshot.turn);
+    const value = graphValueForScore(snapshot.hintEval.score, snapshot.turn);
+    if (value === null) return null;
+    const oriented = perspective === "white" ? value : -value;
+    return oriented === 0 ? 0 : oriented;
   });
 }
 

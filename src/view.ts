@@ -154,51 +154,54 @@ export function renderVersion(element: ElementLike, version: string | null): voi
 
 // REQ: eval_graph - sparkline of white-perspective evals, one point per
 // ply. Pure rendering: numbers in, SVG out. Nulls break the line.
+const EVAL_GRAPH_HEIGHT = 36;
+const EVAL_GRAPH_PLOT_TOP = 3;
+const EVAL_GRAPH_PLOT_BOTTOM = 33;
+const EVAL_GRAPH_STEP = 10;
+const EVAL_GRAPH_DOT_OFFSET = 5;
+const EVAL_GRAPH_MAX = 1200;
+const EVAL_GRAPH_MIN_DOMAIN = 200;
+
 export function renderEvalGraph(
   element: ElementLike,
   _doc: DocumentLike,
   points: readonly (number | null)[],
 ): void {
-  const width = 100;
-  const height = 30;
-  const mid = height / 2;
-  const scale = (height / 2 - 1) / 1200;
-  const x = (i: number): string =>
-    (points.length < 2 ? width / 2 : (i / (points.length - 1)) * width).toFixed(1);
-  const y = (value: number): string => (mid - value * scale).toFixed(1);
-  const runs: string[][] = [];
-  let current: string[] = [];
-  points.forEach((point, index) => {
-    if (point === null) {
-      if (current.length > 0) {
-        runs.push(current);
-        current = [];
-      }
-    } else {
-      current.push(`${x(index)},${y(point)}`);
-    }
-  });
-  if (current.length > 0) runs.push(current);
-  const segments = runs.filter((run) => run.length > 1);
-  let last: string | null = null;
-  for (let i = points.length - 1; i >= 0; i--) {
-    if (points[i] !== null) {
-      last = `${x(i)},${y(points[i] as number)}`;
-      break;
-    }
-  }
-  if (segments.length === 0 && last === null) {
+  const scored = points
+    .map((value, index) => ({ value, index }))
+    .filter((point): point is { value: number; index: number } => point.value !== null);
+  if (scored.length === 0) {
     element.innerHTML = "";
     return;
   }
-  let svg = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Evaluation graph">`;
+  const width = (points.length - 1) * EVAL_GRAPH_STEP + EVAL_GRAPH_DOT_OFFSET * 2;
+  const maxAbs = Math.max(...scored.map((point) => Math.abs(point.value)));
+  const domain = Math.min(EVAL_GRAPH_MAX, Math.max(EVAL_GRAPH_MIN_DOMAIN, maxAbs));
+  const mid = (EVAL_GRAPH_PLOT_TOP + EVAL_GRAPH_PLOT_BOTTOM) / 2;
+  const scale = (EVAL_GRAPH_PLOT_BOTTOM - EVAL_GRAPH_PLOT_TOP) / 2 / domain;
+  const x = (i: number): string => (i * EVAL_GRAPH_STEP + EVAL_GRAPH_DOT_OFFSET).toFixed(1);
+  const y = (value: number): string => (mid - value * scale).toFixed(1);
+  let svg = `<svg width="${width}" height="${EVAL_GRAPH_HEIGHT}" role="img" aria-label="Evaluation graph">`;
+  svg += `<rect x="0.5" y="0.5" width="${width - 1}" height="${EVAL_GRAPH_HEIGHT - 1}" fill="none" stroke="#555" stroke-width="1"/>`;
   svg += `<line x1="0" y1="${mid}" x2="${width}" y2="${mid}" stroke="#666" stroke-width="0.5"/>`;
-  for (const run of segments) {
-    svg += `<polyline points="${run.join(" ")}" fill="none" stroke="#f7f7f7" stroke-width="1"/>`;
+  const runs: { index: number; value: number }[][] = [];
+  let current: { index: number; value: number }[] = [];
+  for (const point of scored) {
+    const previous = current.length === 0 ? undefined : current[current.length - 1];
+    if (previous !== undefined && point.index !== previous.index + 1) {
+      runs.push(current);
+      current = [];
+    }
+    current.push(point);
   }
-  if (last !== null) {
-    const [cx, cy] = last.split(",");
-    svg += `<circle cx="${cx}" cy="${cy}" r="1.2" fill="#f6c945"/>`;
+  if (current.length > 0) runs.push(current);
+  for (const run of runs) {
+    if (run.length < 2) continue;
+    svg += `<polyline points="${run.map((point) => `${x(point.index)},${y(point.value)}`).join(" ")}" fill="none" stroke="#f7f7f7" stroke-width="1"/>`;
+  }
+  for (const point of scored) {
+    const last = point.index === scored[scored.length - 1].index;
+    svg += `<circle cx="${x(point.index)}" cy="${y(point.value)}" r="${last ? 1.6 : 1.2}" fill="${last ? "#f6c945" : "#f7f7f7"}"/>`;
   }
   svg += "</svg>";
   element.innerHTML = svg;

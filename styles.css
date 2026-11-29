@@ -376,16 +376,18 @@ section#screen-menu {
   gap: 6px;
 }
 
-/* REQ: eval_graph - sparkline above the board. */
+/* REQ: eval_graph - sparkline above the board. Ten pixels per move from
+   the left; scrolls sideways once the game outgrows the panel. */
 #eval-graph {
   width: min(92vmin, 512px);
   margin: 0 auto;
+  overflow-x: auto;
+  background: #1e1e1e;
+  border-radius: 6px;
 }
 
 #eval-graph svg {
   display: block;
-  width: 100%;
-  height: 28px;
 }
 
 /* REQ: engine_hints - light text on the dark page, same as the status line. */

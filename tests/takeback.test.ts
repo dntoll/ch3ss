@@ -176,6 +176,10 @@ function scoringEngine(scores: Record<string, { cp: number; mate: number | null 
   };
 }
 
+function scoringFen(board: ReturnType<typeof createInitialBoard>, turn: "white" | "black"): string {
+  return toFen(board, turn, initialCastlingRights(), null);
+}
+
 // REQ: eval_graph
 describe("evaluation graph", () => {
   it("plots white-perspective scores for every analysed position", async () => {
@@ -191,8 +195,8 @@ describe("evaluation graph", () => {
   });
 
   it("negates black-to-move scores and pegs mates", async () => {
-    const startFen = toFen(createInitialBoard(), "white", initialCastlingRights(), null);
-    const afterFen = toFen(applyMove(createInitialBoard(), 4, 6, 4, 4), "black", initialCastlingRights(), null);
+    const startFen = scoringFen(createInitialBoard(), "white");
+    const afterFen = scoringFen(applyMove(createInitialBoard(), 4, 6, 4, 4), "black");
     const engine = scoringEngine({ [startFen]: { cp: 30, mate: null } });
     let state: GameState = { ...createGame(), showStockfishHints: true };
     state = await refreshEngineHints(state, { stockfish: engine });
@@ -202,19 +206,47 @@ describe("evaluation graph", () => {
     assert.deepEqual(evalGraphPoints(state), [30, -1200]);
   });
 
+  it("plots from the human player's perspective against the computer", async () => {
+    const startFen = scoringFen(createInitialBoard(), "white");
+    const engine = scoringEngine({ [startFen]: { cp: 30, mate: null } });
+    let state: GameState = {
+      ...createGame(),
+      mode: "vs-computer",
+      humanColor: "black",
+      showStockfishHints: true,
+    };
+    state = await refreshEngineHints(state, { stockfish: engine });
+    assert.deepEqual(evalGraphPoints(state), [-30]);
+  });
+
   it("leaves gaps for positions without fresh analysis", () => {
     const moved = handleSquareClick(handleSquareClick(createGame(), 4, 6), 4, 4);
     assert.deepEqual(evalGraphPoints({ ...moved, showStockfishHints: true }), [null, null]);
   });
 
-  it("renders an svg sparkline with clamped mates", () => {
+  it("renders ten pixels per move from the left with a frame", () => {
     const element = makeUi();
-    renderEvalGraph(element as unknown as ElementLike, makeDoc(), [0, 600, null, -1200, 300]);
+    renderEvalGraph(element as unknown as ElementLike, makeDoc(), [0, 600, null, -1200, 200]);
     const svg = element.innerHTML;
     assert.ok(svg.includes("<svg"));
-    assert.ok(svg.includes("0.0,15.0 25.0,8.0"));
-    assert.ok(svg.includes("75.0,29.0"));
-    assert.ok(svg.includes("<circle"));
+    assert.ok(svg.includes("<rect"));
+    assert.ok(svg.includes("5.0,18.0 15.0,10.5"));
+    assert.ok(svg.includes("35.0,33.0 45.0,15.5"));
+    assert.ok(svg.includes('fill="#f6c945"'));
+  });
+
+  it("marks every analysed move, not just the latest", () => {
+    const element = makeUi();
+    renderEvalGraph(element as unknown as ElementLike, makeDoc(), [10, null, -20]);
+    const dots = element.innerHTML.match(/<circle/g) ?? [];
+    assert.equal(dots.length, 2);
+    assert.ok(!element.innerHTML.includes("<polyline"));
+  });
+
+  it("scales small scores up so early moves stay visible", () => {
+    const element = makeUi();
+    renderEvalGraph(element as unknown as ElementLike, makeDoc(), [0, 100]);
+    assert.ok(element.innerHTML.includes("5.0,18.0 15.0,10.5"));
   });
 
   it("renders nothing without points", () => {
@@ -229,6 +261,8 @@ describe("evaluation graph", () => {
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
     assert.ok(html.includes('id="eval-graph"'));
     assert.ok(html.indexOf('id="eval-graph"') < html.indexOf('id="status"'));
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /#eval-graph\s*{[^}]*overflow-x/);
   });
 });
 

@@ -420,10 +420,12 @@ cached hints, full-round undo, new-game reset, button wiring).
 
 ## eval_graph
 
-A sparkline above the board plots Stockfish's white-perspective score
-for every analysed position so far, with mates pegged past the
-centipawn clamp and gaps where no fresh analysis exists. It follows undo
-and redo through the stored history.
+A sparkline above the board plots Stockfish's score for every analysed
+position so far, from the human player's point of view (up is good for
+you). Each move gets ten pixels from the left inside a framed panel;
+mates are pegged at the top and bottom, small leads scale up so they
+stay visible, and gaps mark positions without a fresh analysis. It
+follows undo and redo through the stored history.
 
 Covered by: tests/takeback.test.ts (white-perspective mapping, mate
 pegging, gaps, svg rendering, saved history).
