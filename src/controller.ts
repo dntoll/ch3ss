@@ -401,7 +401,19 @@ function capitalize(word: string): string {
   return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
 }
 
-
+// REQ: engine_hints - name an engine that cannot answer instead of going
+// quiet; a later refresh retries.
+export function markEnginesUnavailable(state: GameState): GameState {
+  return {
+    ...state,
+    stockfishHint:
+      state.showStockfishHints && state.stockfishHint === null
+        ? "Stockfish is unavailable right now"
+        : state.stockfishHint,
+    maiaHint:
+      state.showMaiaHints && state.maiaHint === null ? "Maia is unavailable right now" : state.maiaHint,
+  };
+}
 
 // REQ: engine_hints - placeholder rows while the first answers load, so an
 // enabled hint never looks dead while engines boot or download.
@@ -1020,22 +1032,42 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (!state.showStockfishHints && !state.showMaiaHints) return;
     if (state.status !== "playing") return;
     const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-    const deps = {
-      stockfish: state.showStockfishHints ? engineFor("stockfish") : null,
-      maia: state.showMaiaHints ? engineFor("maia") : null,
-    };
+    let deps: { stockfish: Engine | null; maia: Engine | null };
+    try {
+      deps = {
+        stockfish: state.showStockfishHints ? engineFor("stockfish") : null,
+        maia: state.showMaiaHints ? engineFor("maia") : null,
+      };
+    } catch (error) {
+      console.error("engine hint setup failed", error);
+      state = markEnginesUnavailable(state);
+      persist();
+      render();
+      return;
+    }
     if (deps.stockfish === null && deps.maia === null) return;
     state = placeholderHints(state);
     render();
     const pending = state;
-    void refreshEngineHints(pending, deps).then((next) => {
-      if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
-        return;
-      }
-      state = next;
-      persist();
-      render();
-    });
+    void refreshEngineHints(pending, deps).then(
+      (next) => {
+        if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
+          return;
+        }
+        state = next;
+        persist();
+        render();
+      },
+      (error: unknown) => {
+        console.error("engine hint refresh failed", error);
+        if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
+          return;
+        }
+        state = markEnginesUnavailable(state);
+        persist();
+        render();
+      },
+    );
   };
   const render = (): void => {
     const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;

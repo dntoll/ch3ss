@@ -2,7 +2,7 @@
 // Web Worker). Requests are stamped with id+FEN; answers for unknown ids
 // (superseded or post-stop) are discarded, never delivered.
 import { isEngineWorkerResponse } from "./protocol.js";
-import { EngineCancelledError } from "./types.js";
+import { EngineCancelledError, EngineTimeoutError } from "./types.js";
 export function wrapBrowserWorker(worker) {
     const port = {
         onmessage: null,
@@ -15,12 +15,13 @@ export function wrapBrowserWorker(worker) {
     return port;
 }
 export class PortEngine {
-    constructor(port, kind) {
+    constructor(port, kind, options) {
         this.nextId = 0;
         this.pending = new Map();
         this.disposed = false;
         this.port = port;
         this.kind = kind;
+        this.timeoutMs = options?.timeoutMs ?? 120000;
         port.onmessage = (message) => this.handleMessage(message);
     }
     bestMove(fen, limits) {
@@ -53,7 +54,20 @@ export class PortEngine {
             resolve = res;
             reject = rej;
         });
-        this.pending.set(id, { resolve: resolve, reject });
+        const timer = setTimeout(() => {
+            if (this.pending.delete(id)) {
+                reject(new EngineTimeoutError(kind, this.timeoutMs));
+            }
+        }, this.timeoutMs);
+        const settle = (fn) => {
+            clearTimeout(timer);
+            fn();
+        };
+        this.pending.set(id, {
+            resolve: (value) => settle(() => resolve(value)),
+            reject: (reason) => settle(() => reject(reason)),
+            timer,
+        });
         this.port.postMessage({ id, kind, fen, limits });
         return promise;
     }
@@ -72,8 +86,10 @@ export class PortEngine {
         }
     }
     rejectAll(reason) {
-        for (const [, pending] of this.pending)
+        for (const [, pending] of this.pending) {
+            clearTimeout(pending.timer);
             pending.reject(reason);
+        }
         this.pending.clear();
     }
 }

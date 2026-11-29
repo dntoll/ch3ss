@@ -133,6 +133,14 @@ interface PendingTask {
   readonly resolve: (value: never) => void;
   readonly reject: (reason: unknown) => void;
   infos: InfoEntry[];
+  timeout?: ReturnType<typeof setTimeout>;
+}
+
+function clearTaskTimeout(task: PendingTask): void {
+  if (task.timeout !== undefined) {
+    clearTimeout(task.timeout);
+    task.timeout = undefined;
+  }
 }
 
 export class StockfishEngine implements Engine {
@@ -164,8 +172,12 @@ export class StockfishEngine implements Engine {
   }
 
   private failAll(reason: unknown): void {
-    for (const task of this.queue.splice(0)) task.reject(reason);
+    for (const task of this.queue.splice(0)) {
+      clearTaskTimeout(task);
+      task.reject(reason);
+    }
     if (this.current !== null) {
+      clearTaskTimeout(this.current);
       this.current.reject(reason);
       this.current = null;
     }
@@ -203,6 +215,7 @@ export class StockfishEngine implements Engine {
       task.reject(new EngineCancelledError("stopped"));
     }
     if (this.current !== null) {
+      clearTaskTimeout(this.current);
       this.current.reject(new EngineCancelledError("stopped"));
       this.current = null;
       const drain = this.waitForLine((line) => BESTMOVE_PATTERN.test(line.trim())); // before send: answer may be sync
@@ -287,6 +300,18 @@ export class StockfishEngine implements Engine {
       return;
     }
     if (this.disposed || this.current !== task) return;
+    // Watchdog: a search that never answers (wedged worker, lost reply)
+    // must fail loudly instead of hanging the caller forever.
+    clearTaskTimeout(task);
+    task.timeout = setTimeout(() => {
+      if (this.current === task) {
+        this.current = null;
+        task.reject(
+          new EngineTimeoutError(task.mode === "play" ? "bestmove" : "analysis", this.defaults.timeoutMs),
+        );
+        this.pump();
+      }
+    }, this.defaults.timeoutMs);
     this.setOption("Skill Level", String(task.skill));
     if (task.elo !== null) {
       this.setOption("UCI_LimitStrength", "true");
@@ -368,6 +393,7 @@ export class StockfishEngine implements Engine {
     const best = BESTMOVE_PATTERN.exec(trimmed);
     if (best === null) return;
     this.current = null;
+    clearTaskTimeout(current);
     const move = best[1] === "(none)" ? null : parseLan(best[1]);
     const score = current.infos
       .filter((entry) => entry.multipv === 1)

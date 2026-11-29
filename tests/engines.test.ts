@@ -87,6 +87,13 @@ describe("engine worker protocol", () => {
     port.receive({ id: 1, ok: true, result: {} });
   });
 
+  it("times out instead of hanging when the worker goes quiet", async () => {
+    const port = new FakePort();
+    const engine = new PortEngine(port, "maia", { timeoutMs: 20 });
+    await assert.rejects(engine.bestMove(STARTPOS), /timed out/);
+    engine.dispose();
+  });
+
   it("dispose() terminates the port and rejects further calls", async () => {
     const port = new FakePort();
     const engine = new PortEngine(port, "stockfish");

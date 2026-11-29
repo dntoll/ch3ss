@@ -10,7 +10,7 @@ import {
   moveVerdict,
   withMaiaEval,
 } from "../src/hints/engine_hints.ts";
-import { createGame, placeholderHints } from "../src/controller.ts";
+import { createGame, markEnginesUnavailable, placeholderHints } from "../src/controller.ts";
 import { renderEngineHints } from "../src/view.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 
@@ -170,6 +170,19 @@ describe("maia hint words", () => {
     assert.equal(next.stockfishHint, "old");
     assert.equal(next.maiaHint, "Analyzing…");
     const off = placeholderHints(createGame());
+    assert.equal(off.stockfishHint, null);
+    assert.equal(off.maiaHint, null);
+  });
+
+  it("names unavailable engines instead of going quiet", () => {
+    const on = { ...createGame(), showStockfishHints: true, showMaiaHints: true };
+    const named = markEnginesUnavailable(on);
+    assert.equal(named.stockfishHint, "Stockfish is unavailable right now");
+    assert.equal(named.maiaHint, "Maia is unavailable right now");
+    const keep = markEnginesUnavailable({ ...on, stockfishHint: "old", maiaHint: "older" });
+    assert.equal(keep.stockfishHint, "old");
+    assert.equal(keep.maiaHint, "older");
+    const off = markEnginesUnavailable(createGame());
     assert.equal(off.stockfishHint, null);
     assert.equal(off.maiaHint, null);
   });

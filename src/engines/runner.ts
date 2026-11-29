@@ -3,12 +3,18 @@
 // (superseded or post-stop) are discarded, never delivered.
 import { isEngineWorkerResponse } from "./protocol.ts";
 import type { EnginePort, EngineWorkerRequest, EngineWorkerRequestKind } from "./protocol.ts";
-import { EngineCancelledError } from "./types.ts";
+import { EngineCancelledError, EngineTimeoutError } from "./types.ts";
 import type { BestMoveResult, Engine, EngineAnalysis, EngineKind, EngineLimits } from "./types.ts";
 
 interface Pending {
   resolve: (value: never) => void;
   reject: (reason: unknown) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+export interface PortEngineOptions {
+  /** Give up waiting for an answer after this long (default 2 minutes). */
+  readonly timeoutMs?: number;
 }
 
 export function wrapBrowserWorker(worker: Worker): EnginePort {
@@ -26,13 +32,15 @@ export function wrapBrowserWorker(worker: Worker): EnginePort {
 export class PortEngine implements Engine {
   readonly kind: EngineKind;
   private readonly port: EnginePort;
+  private readonly timeoutMs: number;
   private nextId = 0;
   private readonly pending = new Map<number, Pending>();
   private disposed = false;
 
-  constructor(port: EnginePort, kind: EngineKind) {
+  constructor(port: EnginePort, kind: EngineKind, options?: PortEngineOptions) {
     this.port = port;
     this.kind = kind;
+    this.timeoutMs = options?.timeoutMs ?? 120000;
     port.onmessage = (message): void => this.handleMessage(message);
   }
 
@@ -67,7 +75,20 @@ export class PortEngine implements Engine {
       resolve = res;
       reject = rej;
     });
-    this.pending.set(id, { resolve: resolve as (value: never) => void, reject });
+    const timer = setTimeout(() => {
+      if (this.pending.delete(id)) {
+        reject(new EngineTimeoutError(kind, this.timeoutMs));
+      }
+    }, this.timeoutMs);
+    const settle = (fn: () => void): void => {
+      clearTimeout(timer);
+      fn();
+    };
+    this.pending.set(id, {
+      resolve: (value: never): void => settle(() => resolve(value)),
+      reject: (reason: unknown): void => settle(() => reject(reason)),
+      timer,
+    });
     this.port.postMessage({ id, kind, fen, limits });
     return promise;
   }
@@ -85,7 +106,10 @@ export class PortEngine implements Engine {
   }
 
   private rejectAll(reason: unknown): void {
-    for (const [, pending] of this.pending) pending.reject(reason);
+    for (const [, pending] of this.pending) {
+      clearTimeout(pending.timer);
+      pending.reject(reason);
+    }
     this.pending.clear();
   }
 }

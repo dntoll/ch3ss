@@ -138,6 +138,17 @@ describe("stockfish UCI play", () => {
     engine.dispose();
   });
 
+  it("times out a search that never answers", async () => {
+    const port = new FakeUci();
+    const engine = new StockfishEngine(port, { timeoutMs: 30 });
+    const pending = engine.bestMove(SCHOLARS);
+    await handshake(port);
+    await tick();
+    assert.ok(port.sent.includes("go movetime 100"));
+    await assert.rejects(pending, /timed out/);
+    engine.dispose();
+  });
+
   it("stop aborts the search and stale answers are discarded", async () => {
     const port = new FakeUci();
     const engine = new StockfishEngine(port);
