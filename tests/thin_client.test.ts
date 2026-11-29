@@ -327,6 +327,45 @@ describe("thin client", () => {
     }
   });
 
+  it("marks fake answers and shows the debug view", async () => {
+    const coachHints = makeCheckbox();
+    const debugToggle = makeCheckbox();
+    const panel = makeSquare();
+    const engineHints = makeSquare();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => ({
+      ok: true,
+      json: async () => ({
+        text: "Bra spelat!",
+        fake: true,
+        debug: { prompt: "PROMPT-XYZ", answer: "Bra spelat!", provider: "fake", cached: false },
+      }),
+    })) as unknown as typeof fetch;
+    try {
+      const { stop } = await boot({
+        coachHintsElement: coachHints,
+        coachDebugElement: debugToggle,
+        debugPanelElement: panel,
+        engineHintsElement: engineHints,
+      });
+      try {
+        coachHints.setChecked(true);
+        await tick();
+        await tick();
+        const rows = engineHints.children.map((row) => row.textContent ?? "");
+        assert.ok(rows.some((text) => text.includes("(demo – no AI key)")), JSON.stringify(rows));
+        assert.equal(panel.textContent, "");
+        debugToggle.setChecked(true);
+        assert.match(panel.textContent ?? "", /PROMPT-XYZ/);
+        assert.match(panel.textContent ?? "", /provider: fake/i);
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("refuses to boot without an analysis payload", () => {
     const record = { id, state: null as unknown as GameState };
     assert.throws(() =>

@@ -1,56 +1,44 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { coachRequestFor, fetchCoachAdvice } from "../src/coach.ts";
-import type { CoachRequest } from "../src/coach.ts";
+import { fetchSessionCoach } from "../src/coach.ts";
 
-// REQ: coach_teacher - the client sends a slim facts pick, never the full
-// analysis structures, and tolerates every server failure as "no advice".
-describe("coach request", () => {
-  it("picks exactly the agreed fields", () => {
-    const request = coachRequestFor(
-      "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
-      "b",
-      "e4",
-      "White e4: good move.",
-      null,
-    );
-    assert.deepEqual(Object.keys(request).sort(), [
-      "fen",
-      "lastMoveSan",
-      "maiaHint",
-      "stockfishHint",
-      "turn",
-    ]);
-  });
-});
-
-describe("fetchCoachAdvice", () => {
-  it("posts JSON and returns the teacher text", async () => {
+// REQ: coach_teacher - the client only asks for advice on a session id and
+// tolerates every server failure as "no advice".
+describe("fetchSessionCoach", () => {
+  it("posts an empty body and returns text, fake flag, and debug", async () => {
     let seenUrl = "";
     let seenOptions: { method?: string; body?: string } = {};
     const stub = async (url: string, options: { method?: string; body?: string }) => {
       seenUrl = url;
       seenOptions = options;
-      return { ok: true, json: async () => ({ text: "Bra spelat!" }) };
+      return {
+        ok: true,
+        json: async () => ({
+          text: "Bra spelat!",
+          fake: true,
+          debug: { prompt: "P", answer: "Bra spelat!", provider: "fake", cached: false },
+        }),
+      };
     };
-    const request: CoachRequest = coachRequestFor("fen", "w", null, null, null);
-    const text = await fetchCoachAdvice(request, stub as typeof fetch);
-    assert.equal(seenUrl, "/api/coach");
+    const answer = await fetchSessionCoach(stub as typeof fetch, "session-id");
+    assert.equal(seenUrl, "/api/sessions/session-id/coach");
     assert.equal(seenOptions.method, "POST");
-    assert.deepEqual(JSON.parse(seenOptions.body ?? ""), request);
-    assert.equal(text, "Bra spelat!");
+    assert.deepEqual(JSON.parse(seenOptions.body ?? ""), {});
+    assert.equal(answer?.text, "Bra spelat!");
+    assert.equal(answer?.fake, true);
+    assert.equal(answer?.debug?.prompt, "P");
+    assert.equal(answer?.debug?.provider, "fake");
   });
 
   it("answers null when the server cannot help", async () => {
-    const request: CoachRequest = coachRequestFor("fen", "w", null, null, null);
     const failing = async () => ({ ok: false, json: async () => ({}) });
-    assert.equal(await fetchCoachAdvice(request, failing as unknown as typeof fetch), null);
+    assert.equal(await fetchSessionCoach(failing as unknown as typeof fetch, "id"), null);
     const malformed = async () => ({ ok: true, json: async () => ({}) });
-    assert.equal(await fetchCoachAdvice(request, malformed as unknown as typeof fetch), null);
+    assert.equal(await fetchSessionCoach(malformed as unknown as typeof fetch, "id"), null);
     const throwing = async () => {
       throw new Error("down");
     };
-    assert.equal(await fetchCoachAdvice(request, throwing as unknown as typeof fetch), null);
+    assert.equal(await fetchSessionCoach(throwing as unknown as typeof fetch, "id"), null);
   });
 
   it("aborts a hanging server instead of blocking the UI", async () => {
@@ -64,8 +52,7 @@ describe("fetchCoachAdvice", () => {
           reject(new Error("aborted"));
         });
       });
-    const request: CoachRequest = coachRequestFor("fen", "w", null, null, null);
-    assert.equal(await fetchCoachAdvice(request, hanging as unknown as typeof fetch, 10), null);
+    assert.equal(await fetchSessionCoach(hanging as unknown as typeof fetch, "id", "", 10), null);
     assert.equal(aborted, true);
   });
 });

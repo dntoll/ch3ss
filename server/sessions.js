@@ -3,6 +3,7 @@
 // on first use and are shared per store.
 const stockfishModule = require("./stockfish.js");
 const maiaModule = require("./maia.js");
+const coachModule = require("./coach.js");
 
 function resolveStockfishCommand() {
   if (process.env.STOCKFISH_PATH) return process.env.STOCKFISH_PATH;
@@ -419,6 +420,51 @@ function createStore(dbPath, overrides = {}) {
     return generations.get(id) ?? 0;
   }
 
+  function trackController(id) {
+    const controller = new AbortController();
+    let set = pendingAnalysis.get(id);
+    if (set === undefined) {
+      set = new Set();
+      pendingAnalysis.set(id, set);
+    }
+    set.add(controller);
+    return controller;
+  }
+
+  function untrackController(id, controller) {
+    const live = pendingAnalysis.get(id);
+    if (live !== undefined) {
+      live.delete(controller);
+      if (live.size === 0) pendingAnalysis.delete(id);
+    }
+  }
+
+  function checkOptions(options = {}) {
+    const multipv = options.multipv === undefined ? 3 : options.multipv;
+    const depth = options.depth === undefined ? 12 : options.depth;
+    // Stockfish lines are capped at 5 inside the pool; Maia may report
+    // the full legal move list.
+    if (!Number.isInteger(multipv) || multipv < 1 || multipv > 64) fail("INVALID", "multipv must be 1-64");
+    if (!Number.isInteger(depth) || depth < 1 || depth > 18) fail("INVALID", "depth must be 1-18");
+    return { multipv, depth };
+  }
+
+  // Shared cached analysis for one FEN. The key includes the options the
+  // answer depends on, so hint rows and the coach never share stale data.
+  async function analyseFen(fen, { multipv, depth }, maiaElo, signal) {
+    const key = `${fen}|${multipv}|${depth}|${maiaElo}`;
+    const cached = engineCache.get(key);
+    if (cached !== undefined) return { fen, ...cached };
+    const [stockfish, maia] = await Promise.all([
+      backends.stockfish.analyse(fen, { multipv, depth }, signal),
+      backends.maia.analyse(fen, { elo: maiaElo, multipv }),
+    ]);
+    const result = { stockfish, maia };
+    if (engineCache.size >= 200) engineCache.clear();
+    engineCache.set(key, result);
+    return { fen, ...result };
+  }
+
   // REQ: stockfish_engine, maia_engine - engine analysis for one position:
   // Stockfish score plus best line plus Maia move probabilities. Cached by
   // FEN; superseded searches resolve to a 409 instead of stale data.
@@ -432,42 +478,86 @@ function createStore(dbPath, overrides = {}) {
       session.state.castlingRights,
       session.state.enPassantTarget,
     );
-    const cached = engineCache.get(fen);
-    if (cached !== undefined) return { fen, ...cached };
-    const controller = new AbortController();
-    let set = pendingAnalysis.get(id);
-    if (set === undefined) {
-      set = new Set();
-      pendingAnalysis.set(id, set);
-    }
-    set.add(controller);
-    const multipv = options.multipv === undefined ? 3 : options.multipv;
-    const depth = options.depth === undefined ? 12 : options.depth;
-    // Stockfish lines are capped at 5 inside the pool; Maia may report
-    // the full legal move list.
-    if (!Number.isInteger(multipv) || multipv < 1 || multipv > 64) fail("INVALID", "multipv must be 1-64");
-    if (!Number.isInteger(depth) || depth < 1 || depth > 18) fail("INVALID", "depth must be 1-18");
+    const { multipv, depth } = checkOptions(options);
+    const controller = trackController(id);
     try {
-      const [stockfish, maia] = await Promise.all([
-        backends.stockfish.analyse(fen, { multipv, depth }, controller.signal),
-        backends.maia.analyse(fen, { elo: session.state.maiaRating, multipv }),
-      ]);
+      const answer = await analyseFen(fen, { multipv, depth }, session.state.maiaRating, controller.signal);
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
-      const result = { stockfish, maia };
-      if (engineCache.size >= 200) engineCache.clear();
-      engineCache.set(fen, result);
-      return { fen, ...result };
+      return answer;
     } catch (error) {
       if (error?.code === "ABORTED" || generationOf(id) !== gen) {
         fail("SUPERSEDED", "position changed during analysis");
       }
       throw error;
     } finally {
-      const live = pendingAnalysis.get(id);
-      if (live !== undefined) {
-        live.delete(controller);
-        if (live.size === 0) pendingAnalysis.delete(id);
+      untrackController(id, controller);
+    }
+  }
+
+  // REQ: coach_teacher - advice for the live position with full context:
+  // move history, current and recent engine analysis, level and color.
+  // The prompt never contains client text; superseded work resolves to a
+  // 409 instead of stale advice.
+  async function coachAdvice(id) {
+    const modules = await loadGameModules();
+    const session = checkFound(read(id));
+    const gen = generationOf(id);
+    const state = session.state;
+    const fen = modules.model.toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    const history = [
+      ...state.past.map((snapshot) => snapshot.lastMoveSan).filter((san) => san !== null),
+      ...(state.lastMoveSan === null ? [] : [state.lastMoveSan]),
+    ];
+    const controller = trackController(id);
+    try {
+      const past = state.past.slice(-3).map((snapshot) => ({
+        san: snapshot.lastMoveSan,
+        fen: modules.model.toFen(
+          snapshot.board,
+          snapshot.turn,
+          snapshot.enPassantTarget,
+          snapshot.castlingRights,
+        ),
+      }));
+      const [current, ...recentAnalyses] = await Promise.all([
+        analyseFen(fen, { multipv: 1, depth: 10 }, state.maiaRating, controller.signal),
+        ...past.map((entry) =>
+          analyseFen(entry.fen, { multipv: 1, depth: 10 }, state.maiaRating, controller.signal),
+        ),
+      ]);
+      if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
+      const payload = cachedPayload(modules, state);
+      const sansByUci = new Map(payload.moves.map((move) => [`${move.from}${move.to}`, move.san]));
+      const best = current.stockfish?.best;
+      const bestSan = best === null || best === undefined
+        ? null
+        : (sansByUci.get(`${best.from}${best.to}`) ?? `${best.from}${best.to}`);
+      const advice = await coach.advise({
+        sessionId: id,
+        fen,
+        turn: state.turn === "white" ? "w" : "b",
+        history,
+        stockfish: current.stockfish,
+        bestSan,
+        maia: current.maia,
+        recents: past.map((entry, index) => ({
+          san: entry.san,
+          analysis: recentAnalyses[index],
+        })),
+        level: state.aiLevel,
+        humanColor: state.humanColor,
+        opponent: state.opponent,
+        maiaRating: state.maiaRating,
+      });
+      if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
+      return advice;
+    } catch (error) {
+      if (error?.code === "ABORTED" || generationOf(id) !== gen) {
+        fail("SUPERSEDED", "position changed during analysis");
       }
+      throw error;
+    } finally {
+      untrackController(id, controller);
     }
   }
 
@@ -477,6 +567,8 @@ function createStore(dbPath, overrides = {}) {
     const modules = await loadGameModules();
     return { ...session, analysis: cachedPayload(modules, session.state) };
   }
+
+  const coach = coachModule.createCoach();
 
   const store = {
     persistent: backend.persistent,
@@ -567,6 +659,10 @@ function createStore(dbPath, overrides = {}) {
 
     engineAnalysis(id, options) {
       return engineAnalysis(id, options);
+    },
+
+    coachAdvice(id) {
+      return coachAdvice(id);
     },
 
     sweep(now = Date.now()) {

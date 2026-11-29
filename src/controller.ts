@@ -12,13 +12,14 @@ import {
   toFen,
 } from "./model.ts";
 import type { Board, CastlingRights, Color, GameOutcome, Move, Position } from "./model.ts";
+import type { CoachDebug } from "./coach.ts";
 import { engineChooseMove } from "./engine.ts";
 import type { EngineChooser } from "./engine.ts";
 import type { EngineLevel } from "./option_parsers.ts";
 import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
 import type { AnalyseProgress, Engine } from "./engines/types.ts";
 import type { EngineScore } from "./engines/types.ts";
-import { coachRequestFor, fetchCoachAdvice } from "./coach.ts";
+import { coachRowText, fetchSessionCoach } from "./coach.ts";
 import {
   analyzingProgress,
   engineComputerMove,
@@ -107,6 +108,8 @@ export interface GameState {
   readonly showCoachHints: boolean;
   readonly coachAdvice: string | null;
   readonly coachFen: string | null;
+  readonly coachIsDemo: boolean;
+  readonly coachDebug: CoachDebug | null;
   readonly animation: Move[] | null;
   readonly lastMove: Move[] | null;
   readonly lastMoveSan: string | null;
@@ -151,6 +154,8 @@ export function createGame(): GameState {
     showCoachHints: false,
     coachAdvice: null,
     coachFen: null,
+    coachIsDemo: false,
+    coachDebug: null,
     animation: null,
     lastMove: null,
     lastMoveSan: null,
@@ -314,6 +319,8 @@ export function advanceAfterMove(
     hintEval: state.hintEval,
     coachAdvice: null,
     coachFen: null,
+    coachIsDemo: false,
+    coachDebug: null,
     animation,
     lastMove: animation,
     lastMoveSan: playedSan,
@@ -357,6 +364,8 @@ export function undoMove(state: GameState): GameState {
     // position refetches through the normal hint refresh.
     coachAdvice: null,
     coachFen: null,
+    coachIsDemo: false,
+    coachDebug: null,
   };
 }
 
@@ -373,6 +382,8 @@ export function redoMove(state: GameState): GameState {
     // position refetches through the normal hint refresh.
     coachAdvice: null,
     coachFen: null,
+    coachIsDemo: false,
+    coachDebug: null,
   };
 }
 
@@ -814,6 +825,8 @@ export function loadGame(storage: StorageLike): GameState | null {
       showCoachHints,
       coachAdvice: null,
       coachFen: null,
+      coachIsDemo: false,
+      coachDebug: null,
       stockfishHint,
       maiaHint,
       hintFen,
@@ -861,6 +874,9 @@ function rawControlCounts(
 
 export interface StartGameOptions {
   readonly storage?: StorageLike | null;
+  // REQ: coach_teacher - the session id the teacher endpoint answers for.
+  // Without one the coach row names the missing session instead.
+  readonly coachSessionId?: string | null;
   // REQ: server_sessions - when set, game-changing actions are sent to the
   // server, which validates them and returns the complete new position to
   // render. A null answer means the server rejected the action or cannot
@@ -1090,10 +1106,11 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       }
     }
   };
-  // REQ: coach_teacher - fetch the teacher answer for the live position.
-  // The teacher comments on analysed positions, so this runs after the
-  // engine hints land (and on the bare position when they are off). Stale
-  // answers are dropped by fen comparison; failures keep previous advice.
+  // REQ: coach_teacher - fetch the teacher answer for the live position
+  // through the session endpoint: the prompt never contains client text.
+  // Stale answers are dropped by fen comparison; failures keep previous
+  // advice. Without a session id there is nothing to ask: the row names
+  // the missing session instead.
   let coachFlight: string | null = null;
   const refreshCoach = (): void => {
     if (!state.showCoachHints || state.status !== "playing") return;
@@ -1101,20 +1118,34 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (state.coachFen === fen && state.coachAdvice !== null) return;
     if (coachFlight === fen) return;
     coachFlight = fen;
-    const request = coachRequestFor(
-      fen,
-      state.turn === "white" ? "w" : "b",
-      state.lastMoveSan,
-      state.stockfishHint,
-      state.maiaHint,
-    );
-    void fetchCoachAdvice(request).then((text) => {
+    const sessionId = options?.coachSessionId ?? null;
+    if (sessionId === null) {
+      coachFlight = null;
+      state = {
+        ...state,
+        coachAdvice: "Coach needs a server session.",
+        coachFen: fen,
+        coachIsDemo: false,
+        coachDebug: null,
+        animation: null,
+      };
+      render();
+      return;
+    }
+    void fetchSessionCoach(fetch, sessionId).then((answer) => {
       if (coachFlight === fen) coachFlight = null;
-      if (text === null) return;
+      if (answer === null) return;
       if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
         return;
       }
-      state = { ...state, coachAdvice: text, coachFen: fen, animation: null };
+      state = {
+        ...state,
+        coachAdvice: answer.text,
+        coachFen: fen,
+        coachIsDemo: answer.fake,
+        coachDebug: answer.debug,
+        animation: null,
+      };
       render();
     });
   };
@@ -1399,7 +1430,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           ? {
               stockfish: state.showStockfishHints ? state.stockfishHint : null,
               maia: state.showMaiaHints ? state.maiaHint : null,
-              coach: state.showCoachHints ? state.coachAdvice : null,
+              coach: state.showCoachHints ? coachRowText(state.coachAdvice, state.coachIsDemo) : null,
             }
           : { stockfish: null, maia: null, coach: null },
       );
@@ -1748,6 +1779,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         showCoachHints: on,
         coachAdvice: on ? state.coachAdvice : null,
         coachFen: on ? state.coachFen : null,
+        coachIsDemo: on ? state.coachIsDemo : false,
+        coachDebug: on ? state.coachDebug : null,
       };
       persist();
       render();

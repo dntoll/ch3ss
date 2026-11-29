@@ -239,22 +239,34 @@ function evalGraphPoints(state) {
 }
 
 // src/coach.ts
-function coachRequestFor(fen, turn, lastMoveSan, stockfishHint, maiaHint) {
-  return { fen, turn, lastMoveSan, stockfishHint, maiaHint };
+function coachRowText(advice, isDemo) {
+  if (advice === null) return null;
+  return isDemo ? `${advice} (demo \u2013 no AI key)` : advice;
 }
-async function fetchCoachAdvice(request, fetchFn = globalThis.fetch, timeoutMs = 15e3) {
+async function fetchSessionCoach(fetchFn, sessionId, base = "", timeoutMs = 6e4) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeoutMs);
   try {
-    const response = await fetchFn("/api/coach", {
+    const response = await fetchFn(`${base}/api/sessions/${sessionId}/coach`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
+      body: "{}",
       signal: stop.signal
     });
     if (!response.ok) return null;
     const data = await response.json();
-    return typeof data.text === "string" ? data.text : null;
+    if (typeof data.text !== "string") return null;
+    const debug = data.debug;
+    return {
+      text: data.text,
+      fake: data.fake === true,
+      debug: debug !== null && debug !== void 0 && typeof debug.prompt === "string" && typeof debug.answer === "string" ? {
+        prompt: debug.prompt,
+        answer: debug.answer,
+        provider: typeof debug.provider === "string" ? debug.provider : "unknown",
+        cached: debug.cached === true
+      } : null
+    };
   } catch {
     return null;
   } finally {
@@ -766,6 +778,27 @@ function startClientGame(container2, doc, options) {
     return true;
   };
   const sender = options.sender;
+  let showCoachDebug = false;
+  const renderCoachDebug = () => {
+    const panel = options?.debugPanelElement;
+    if (!panel) return;
+    const debug = showCoachDebug ? game.coachDebug : null;
+    if (debug === null) {
+      panel.textContent = "";
+      panel.style?.setProperty("display", "none");
+      return;
+    }
+    panel.textContent = [
+      `Provider: ${debug.provider}${debug.cached ? " (cached)" : ""}`,
+      "",
+      "--- Prompt ---",
+      debug.prompt,
+      "",
+      "--- Answer ---",
+      debug.answer
+    ].join("\n");
+    panel.style?.setProperty("display", "block");
+  };
   const selectedSquare = () => selected === null ? null : algebraic(selected.file, selected.row);
   const legalTargets = () => {
     const from = selectedSquare();
@@ -801,18 +834,18 @@ function startClientGame(container2, doc, options) {
     if (game.coachFen === fen && game.coachAdvice !== null) return;
     if (coachFlight === fen) return;
     coachFlight = fen;
-    const request = coachRequestFor(
-      fen,
-      game.turn === "white" ? "w" : "b",
-      game.lastMoveSan,
-      game.stockfishHint,
-      game.maiaHint
-    );
-    void fetchCoachAdvice(request).then((text) => {
+    void fetchSessionCoach(fetch, options.initial.id).then((answer) => {
       if (coachFlight === fen) coachFlight = null;
-      if (text === null) return;
+      if (answer === null) return;
       if (analysis.fen !== fen) return;
-      game = { ...game, coachAdvice: text, coachFen: fen, animation: null };
+      game = {
+        ...game,
+        coachAdvice: answer.text,
+        coachFen: fen,
+        coachIsDemo: answer.fake,
+        coachDebug: answer.debug,
+        animation: null
+      };
       render();
     });
   };
@@ -1048,7 +1081,7 @@ function startClientGame(container2, doc, options) {
         game.showStockfishHints || game.showMaiaHints || game.showCoachHints ? {
           stockfish: game.showStockfishHints ? game.stockfishHint : null,
           maia: game.showMaiaHints ? game.maiaHint : null,
-          coach: game.showCoachHints ? game.coachAdvice : null
+          coach: game.showCoachHints ? coachRowText(game.coachAdvice, game.coachIsDemo) : null
         } : { stockfish: null, maia: null, coach: null }
       );
     }
@@ -1073,6 +1106,7 @@ function startClientGame(container2, doc, options) {
     if (options?.overloadElement) {
       options.overloadElement.checked = game.showOverload;
     }
+    renderCoachDebug();
   };
   const syncModeElement = () => {
     if (options?.modeElement) {
@@ -1299,6 +1333,13 @@ function startClientGame(container2, doc, options) {
       refreshHints();
     });
   }
+  if (options?.coachDebugElement) {
+    const checkbox = options.coachDebugElement;
+    checkbox.addEventListener("change", () => {
+      showCoachDebug = checkbox.checked === true;
+      renderCoachDebug();
+    });
+  }
   if (options?.coachHintsElement) {
     const checkbox = options.coachHintsElement;
     checkbox.addEventListener("change", () => {
@@ -1307,7 +1348,9 @@ function startClientGame(container2, doc, options) {
         ...game,
         showCoachHints: on,
         coachAdvice: on ? game.coachAdvice : null,
-        coachFen: on ? game.coachFen : null
+        coachFen: on ? game.coachFen : null,
+        coachIsDemo: on ? game.coachIsDemo : false,
+        coachDebug: on ? game.coachDebug : null
       };
       persistPrefs();
       render();
@@ -1401,6 +1444,8 @@ async function boot() {
     sfHintsElement: document.getElementById("sf-hints"),
     maiaHintsElement: document.getElementById("maia-hints"),
     coachHintsElement: document.getElementById("coach-hints"),
+    coachDebugElement: document.getElementById("coach-debug"),
+    debugPanelElement: document.getElementById("coach-debug-panel"),
     engineHintsElement: document.getElementById("engine-hints"),
     engineGraphElement: document.getElementById("eval-graph"),
     menuScreenElement: document.getElementById("screen-menu"),

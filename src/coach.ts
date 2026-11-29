@@ -1,47 +1,65 @@
-// REQ: coach_teacher - the client half of the teacher: a slim facts pick
-// posted to /api/coach. The server owns the prompt and the model key, so
-// the client sends only rendered hint strings plus the position, never the
-// full analysis structures. Every failure answers null: the UI shows the
-// row without advice instead of hanging or erroring.
-export interface CoachRequest {
-  readonly fen: string;
-  readonly turn: "w" | "b";
-  readonly lastMoveSan: string | null;
-  readonly stockfishHint: string | null;
-  readonly maiaHint: string | null;
+// REQ: coach_teacher - the client half of the teacher: it only asks for
+// advice on a session. The prompt is built entirely on the server from
+// session data, so no client text ever reaches the model. Every failure
+// answers null: the UI keeps the previous advice instead of hanging.
+export interface CoachDebug {
+  readonly prompt: string;
+  readonly answer: string;
+  readonly provider: string;
+  readonly cached: boolean;
 }
 
-export interface CoachResponse {
+// REQ: coach_teacher - fake answers are visibly marked in the UI.
+export function coachRowText(advice: string | null, isDemo: boolean): string | null {
+  if (advice === null) return null;
+  return isDemo ? `${advice} (demo – no AI key)` : advice;
+}
+
+export interface CoachAnswer {
   readonly text: string;
+  readonly fake: boolean;
+  readonly debug: CoachDebug | null;
 }
 
-export function coachRequestFor(
-  fen: string,
-  turn: "w" | "b",
-  lastMoveSan: string | null,
-  stockfishHint: string | null,
-  maiaHint: string | null,
-): CoachRequest {
-  return { fen, turn, lastMoveSan, stockfishHint, maiaHint };
-}
-
-export async function fetchCoachAdvice(
-  request: CoachRequest,
-  fetchFn: typeof fetch = globalThis.fetch,
-  timeoutMs = 15000,
-): Promise<string | null> {
+export async function fetchSessionCoach(
+  fetchFn: typeof fetch,
+  sessionId: string,
+  base = "",
+  timeoutMs = 60000,
+): Promise<CoachAnswer | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeoutMs);
   try {
-    const response = await fetchFn("/api/coach", {
+    const response = await fetchFn(`${base}/api/sessions/${sessionId}/coach`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
+      body: "{}",
       signal: stop.signal,
     });
     if (!response.ok) return null;
-    const data = (await response.json()) as Partial<CoachResponse>;
-    return typeof data.text === "string" ? data.text : null;
+    const data = (await response.json()) as {
+      text?: unknown;
+      fake?: unknown;
+      debug?: unknown;
+    };
+    if (typeof data.text !== "string") return null;
+    const debug = data.debug as Partial<CoachDebug> | null | undefined;
+    return {
+      text: data.text,
+      fake: data.fake === true,
+      debug:
+        debug !== null &&
+        debug !== undefined &&
+        typeof debug.prompt === "string" &&
+        typeof debug.answer === "string"
+          ? {
+              prompt: debug.prompt,
+              answer: debug.answer,
+              provider: typeof debug.provider === "string" ? debug.provider : "unknown",
+              cached: debug.cached === true,
+            }
+          : null,
+    };
   } catch {
     return null;
   } finally {

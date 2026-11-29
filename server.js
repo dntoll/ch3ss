@@ -3,7 +3,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-const coach = require("./server/coach.js");
 const { createStore } = require("./server/sessions.js");
 
 const PORT = 3000;
@@ -125,6 +124,10 @@ function sessionRoute(url, method) {
   if (analysis !== null) {
     return method === "POST" ? { kind: "engineAnalysis", id: analysis[1] } : null;
   }
+  const coach = /^\/api\/sessions\/([^/]+)\/coach$/.exec(url);
+  if (coach !== null) {
+    return method === "POST" ? { kind: "coach", id: coach[1] } : null;
+  }
   const action = /^\/api\/sessions\/([^/]+)\/actions$/.exec(url);
   if (action !== null) {
     return method === "POST" ? { kind: "action", id: action[1] } : null;
@@ -177,6 +180,23 @@ function handleSessionRoute(route, req, res, store) {
     );
     return;
   }
+  if (route.kind === "coach") {
+    // REQ: coach_teacher - advice with full session context. The client
+    // only asks; the prompt never contains client text.
+    readJsonBody(req, 64 * 1024).then(
+      () =>
+        store.coachAdvice(route.id).then(
+          (answer) => sessionJson(res, 200, answer),
+          (error) => {
+            if (error?.code === "NOT_FOUND") sessionJson(res, 404, { error: "unknown session" });
+            else if (error?.code === "SUPERSEDED") sessionJson(res, 409, { error: "position changed during analysis" });
+            else sessionJson(res, 500, { error: "could not advise" });
+          },
+        ),
+      () => sessionJson(res, 400, { error: "invalid JSON body" }),
+    );
+    return;
+  }
   readJsonBody(req, 64 * 1024).then(
     (body) =>
       store.applyAction(route.id, body).then(
@@ -198,33 +218,12 @@ function requestHandler(req, res, store) {
     handleSessionRoute(route, req, res, store ?? sessionStore());
     return;
   }
+  // REQ: coach_teacher - the legacy client-pick endpoint is gone: advice
+  // is served per session at /api/sessions/:id/coach, and the client
+  // never contributes prompt text.
   if (req.url === "/api/coach") {
-    if (req.method !== "POST") {
-      res.writeHead(405, { "Content-Type": "text/plain" });
-      res.end("Method not allowed\n");
-      return;
-    }
-    readJsonBody(req, 64 * 1024).then(
-      (body) => {
-        if (!coach.isCoachRequest(body)) {
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "invalid coach request" }));
-          return;
-        }
-        // Real prompt, fake answer: wiring a model later keeps this call.
-        void coach.buildCoachPrompt(body);
-        res.writeHead(200, {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-          ...ISOLATION_HEADERS,
-        });
-        res.end(JSON.stringify({ text: coach.fakeCoachAnswer() }));
-      },
-      () => {
-        res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ error: "invalid JSON body" }));
-      },
-    );
+    res.writeHead(410, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "use POST /api/sessions/:id/coach" }));
     return;
   }
   if (req.method !== "GET") {

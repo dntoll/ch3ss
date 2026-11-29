@@ -71,6 +71,17 @@ export interface EngineBackends {
   };
 }
 
+export interface SessionCoachAdvice {
+  readonly text: string;
+  readonly fake: boolean;
+  readonly debug: {
+    readonly prompt: string;
+    readonly answer: string;
+    readonly provider: string;
+    readonly cached: boolean;
+  };
+}
+
 export interface SessionStore {
   readonly persistent: boolean;
   create(): Promise<SessionRecord>;
@@ -78,6 +89,7 @@ export interface SessionStore {
   applyAction(id: string, action: unknown): Promise<SessionRecord>;
   applyActionNow(id: string, action: unknown): Promise<SessionRecord>;
   engineAnalysis(id: string, options?: { multipv?: number; depth?: number }): Promise<SessionEngineAnalysis>;
+  coachAdvice(id: string): Promise<SessionCoachAdvice>;
   sweep(now?: number): number;
   touchForTest(id: string, updatedAt: number): void;
   close(): Promise<void>;

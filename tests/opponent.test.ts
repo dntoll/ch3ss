@@ -613,10 +613,17 @@ describe("engine game flow", () => {
 describe("coach teacher row", () => {
   it("fetches and shows the teacher answer when enabled", async () => {
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (async () => ({
-      ok: true,
-      json: async () => ({ text: "Bra spelat!" }),
-    })) as unknown as typeof fetch;
+    globalThis.fetch = (async (url: string) => {
+      assert.match(url, /\/api\/sessions\/test-session\/coach/);
+      return {
+        ok: true,
+        json: async () => ({
+          text: "Bra spelat!",
+          fake: true,
+          debug: { prompt: "P", answer: "Bra spelat!", provider: "fake", cached: false },
+        }),
+      };
+    }) as unknown as typeof fetch;
     try {
       const doc: DocumentLike = {
         createElement: (): ElementLike => makeNode(),
@@ -631,6 +638,7 @@ describe("coach teacher row", () => {
         newGameElement: newGameButton,
         coachHintsElement: coachHints,
         engineHintsElement: engineHints,
+        coachSessionId: "test-session",
         computerDelayMs: 5,
       });
       try {
@@ -639,6 +647,7 @@ describe("coach teacher row", () => {
         await new Promise((resolve) => setTimeout(resolve, 60));
         const texts = engineHints.children.map((child) => child.textContent ?? "");
         assert.ok(texts.some((text) => text.includes("Bra spelat!")));
+        assert.ok(texts.some((text) => text.includes("(demo")));
       } finally {
         stop();
       }

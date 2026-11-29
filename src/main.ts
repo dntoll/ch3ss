@@ -90,6 +90,8 @@ async function boot(): Promise<void> {
     sfHintsElement: document.getElementById("sf-hints"),
     maiaHintsElement: document.getElementById("maia-hints"),
     coachHintsElement: document.getElementById("coach-hints"),
+    coachDebugElement: document.getElementById("coach-debug"),
+    debugPanelElement: document.getElementById("coach-debug-panel"),
     engineHintsElement: document.getElementById("engine-hints"),
     engineGraphElement: document.getElementById("eval-graph"),
     menuScreenElement: document.getElementById("screen-menu"),

@@ -225,9 +225,9 @@ Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test
 
 The server serves the client bundle (one `main.js`, see server_analysis),
 the page, and styles, plus a `/version` endpoint reporting the current
-client version, the `POST /api/coach` teacher endpoint (see
-coach_teacher), the game session API (see server_sessions), and the
-engine analysis endpoint (see stockfish_engine). Apart from the session
+client version, the game session API (see server_sessions), the
+engine analysis endpoint (see stockfish_engine), and the session coach
+endpoint (see coach_teacher). Apart from the session
 game logic, analysis, and engines it holds no game logic. Browser engine
 assets (`/stockfish`, `/maia`) are no longer served since phase 3. All
 responses are served uncached so a reloaded client always shows the
@@ -308,9 +308,9 @@ Bundle sizes (unminified `public/js`, measured with `du -b`): before
 classic engine 147 115 B vendor bundle, plus workers 303 363 B on
 demand) → after phase 2: 219 387 B (`main.js` 78 890 B initial load,
 −77%, plus the Maia worker 140 497 B on demand), −66% total → after
-phase 3: 51 332 B (`main.js` alone, −92% total), since the worker
-engines and every engine adapter left the client graph; the build is
-one esbuild bundle step. Removed across both phases: all 18 analysis
+phase 3: ~51 kB (`main.js` alone, −92% total; ~53 kB after the phase-4
+coach debug view), since the worker engines and every engine adapter
+left the client graph; the build is one esbuild bundle step. Removed across both phases: all 18 analysis
 files, the classic engine (vendor bundle, js worker, play path), the
 Maia worker bundle and its onnxruntime-web WASM copy, and every
 per-file compiled module now inside the bundle.
@@ -497,22 +497,36 @@ tests/thin_client.test.ts (server hint rows without worker engines).
 ## coach_teacher
 
 A toggleable teacher row below the engine hints. When enabled, the
-client posts a slim facts pick (FEN, side to move, last move, rendered
-Stockfish/Maia strings — never the full analysis structures) to
-`POST /api/coach`; the server validates the shape, builds the teacher
-prompt (hint-data explanation plus a teacher role answering in Swedish),
-and returns the answer text. Until a model key is configured the server
-answers with one hardcoded sentence, so the client, prompt, validation,
-endpoint, and UI are all exercised by the real chain. The toggle
-persists across games and reloads; the advice itself is transient per
-position and refetched after every move, undo, and redo. Stale answers
-for old positions are discarded by FEN comparison, failures keep the
-previous advice, and a hanging server is aborted so the UI never blocks.
+client only asks for advice (`POST /api/sessions/:id/coach` with an
+empty body) and the server builds the whole prompt from session data:
+full move history in SAN, the current position with its Stockfish score,
+best line, and Maia top moves, the same for up to three recent
+positions, plus the player's level, color, opponent, and Maia rating.
+The prompt never contains client text. The model call sits behind a
+provider interface: a flagged fake answer until `LLM_API_KEY` is set,
+otherwise an OpenAI-compatible HTTP call. Fake answers are visibly
+marked in the UI (`(demo – no AI key)`). Every request and answer is
+appended to `logs/coach.jsonl` (prompt, answer, provider, latency —
+never the key), and answers are cached per position plus history plus
+level. A debug view (toggle in Settings, panel in the game view) shows
+exactly what the model got and answered. The toggle persists across
+games and reloads; the advice itself is transient per position and
+refetched after every move, undo, and redo. Stale answers for old
+positions are discarded by FEN comparison, superseded searches resolve
+to 409, failures keep the previous advice, and a hanging call is aborted
+so the UI never blocks. The legacy `/api/coach` pick endpoint answers
+410 pointing at the session endpoint. The offline-capable reference
+client needs a session id for coaching and otherwise names the missing
+session.
 
-Covered by: tests/coach.test.js (prompt, validation, fake answer,
-endpoint) and tests/coach.test.ts (request pick, client fetch),
+Covered by: tests/server_coach.test.js (prompt content from session
+data, no client text, fake flag, caching, JSONL log without secrets,
+404), tests/server_llm.test.js (fake vs OpenAI-compatible provider,
+request shape, failure), tests/coach.test.js (prompt unit, legacy 410),
+tests/coach.test.ts (session fetch, null tolerance, abort),
 tests/hints.test.ts (teacher row rendering), tests/opponent.test.ts
-(toggle fetches and shows the answer).
+(toggle fetches and shows the flagged answer),
+tests/thin_client.test.ts (demo marking, debug view).
 
 ## last_move_highlight
 

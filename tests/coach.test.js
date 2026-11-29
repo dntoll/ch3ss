@@ -1,18 +1,11 @@
-// REQ: coach_teacher - server-side prompt, validation and fake answer.
+// REQ: coach_teacher - the server builds the prompt from session data
+// only: history, engine analysis, level and color.
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { createRequire } = require("node:module");
 
 const coach = require("../server/coach.js");
 const server = createRequire(__filename)("../server.js");
-
-const REQUEST = {
-  fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
-  turn: "b",
-  lastMoveSan: "e4",
-  stockfishHint: "White e4: good move. White is slightly better.",
-  maiaHint: "Most players at 1500 play e5 (45%)",
-};
 
 function post(url, body) {
   return new Promise((resolve) => {
@@ -45,58 +38,52 @@ function post(url, body) {
   });
 }
 
+function input(overrides = {}) {
+  return {
+    fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+    turn: "b",
+    history: ["e4"],
+    stockfish: {
+      score: { cp: 35, mate: null },
+      best: { from: "e7", to: "e5" },
+      lines: [{ multipv: 1, depth: 12, score: { cp: 35, mate: null }, pv: ["e7e5", "g1f3"] }],
+    },
+    bestSan: "e5",
+    maia: { probs: [{ move: "e7e5", from: "e7", to: "e5", probability: 0.45 }] },
+    recents: [],
+    level: 3,
+    humanColor: "white",
+    opponent: "stockfish",
+    maiaRating: 1500,
+    ...overrides,
+  };
+}
+
 describe("coach prompt", () => {
-  it("explains every hint field and the teacher role", () => {
-    const prompt = coach.buildCoachPrompt(REQUEST);
+  it("explains the position, history, engines, and the teacher role", () => {
+    const prompt = coach.buildCoachPrompt(input());
     assert.match(prompt, /chess teacher/i);
     assert.match(prompt, /Swedish|svenska/i);
-    assert.ok(prompt.includes(REQUEST.fen));
+    assert.ok(prompt.includes("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"));
     assert.ok(prompt.includes("e4"));
-    assert.ok(prompt.includes(REQUEST.stockfishHint));
-    assert.ok(prompt.includes(REQUEST.maiaHint));
+    assert.ok(prompt.includes("level 3"));
+    assert.ok(prompt.includes("1500"));
+    assert.ok(prompt.includes("e7e5") || prompt.includes("e5"));
   });
 
-  it("names missing analysis instead of leaving blanks", () => {
-    const prompt = coach.buildCoachPrompt({ ...REQUEST, lastMoveSan: null, maiaHint: null });
-    assert.match(prompt, /no move played yet/i);
-    assert.match(prompt, /no analysis yet/i);
-  });
-});
-
-describe("coach request validation", () => {
-  it("accepts a complete request", () => {
-    assert.equal(coach.isCoachRequest(REQUEST), true);
-  });
-
-  it("rejects shapes a model must never see", () => {
-    assert.equal(coach.isCoachRequest(null), false);
-    assert.equal(coach.isCoachRequest({ ...REQUEST, fen: "" }), false);
-    assert.equal(coach.isCoachRequest({ ...REQUEST, turn: "x" }), false);
-    assert.equal(coach.isCoachRequest({ ...REQUEST, stockfishHint: 42 }), false);
-  });
-
-  it("answers with one hardcoded sentence", () => {
-    assert.equal(typeof coach.fakeCoachAnswer(), "string");
-    assert.ok(coach.fakeCoachAnswer().length > 0);
-    assert.equal(coach.fakeCoachAnswer(), coach.FAKE_ANSWER);
+  it("handles empty history and missing analysis", () => {
+    const prompt = coach.buildCoachPrompt(
+      input({ history: [], stockfish: null, maia: null, recents: [] }),
+    );
+    assert.match(prompt, /no moves played yet/i);
+    assert.match(prompt, /no evaluation/i);
   });
 });
 
-describe("coach endpoint", () => {
-  it("answers a valid request without caching", async () => {
-    const res = await post("/api/coach", REQUEST);
-    assert.equal(res.status, 200);
-    assert.equal(res.headers["Cache-Control"], "no-store");
-    assert.deepEqual(JSON.parse(res.payload), { text: coach.FAKE_ANSWER });
-  });
-
-  it("rejects invalid bodies and wrong methods", async () => {
-    const bad = await post("/api/coach", { fen: "" });
-    assert.equal(bad.status, 400);
-    const seen = await new Promise((resolve) => {
-      const res = { status: 0, end() { resolve(res); }, writeHead(s) { res.status = s; } };
-      server.requestHandler({ method: "GET", url: "/api/coach" }, res);
-    });
-    assert.equal(seen.status, 405);
+describe("legacy coach endpoint", () => {
+  it("points at the session endpoint with 410", async () => {
+    const res = await post("/api/coach", { fen: "x" });
+    assert.equal(res.status, 410);
+    assert.match(res.payload, /sessions\/:id\/coach/);
   });
 });

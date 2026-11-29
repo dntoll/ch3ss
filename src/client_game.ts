@@ -14,7 +14,7 @@ import {
   mergeHintAnalysis,
   placeholderHints,
 } from "./engine_client.ts";
-import { coachRequestFor, fetchCoachAdvice } from "./coach.ts";
+import { coachRowText, fetchSessionCoach } from "./coach.ts";
 import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
 import type { PositionPayload } from "./position_payload.ts";
 import { watchForUpdates } from "./session_client.ts";
@@ -44,6 +44,9 @@ export type ThinClientOptions = Omit<
   // REQ: stockfish_engine, maia_engine - engine analysis comes from the
   // server; the client only renders the merged rows.
   readonly fetchAnalysis: (fen: string) => Promise<ServerEngineAnalysis | null>;
+  // REQ: coach_teacher - debug view (toggle plus prompt/answer panel).
+  readonly coachDebugElement?: ElementLike | null;
+  readonly debugPanelElement?: ElementLike | null;
 };
 
 // REQ: menu_screens - one visible screen at a time; every screen except
@@ -87,6 +90,30 @@ export function startClientGame(
 
   const sender = options.sender;
 
+  // REQ: coach_teacher - debug view showing exactly what the model got
+  // and answered. Local-only, never persisted.
+  let showCoachDebug = false;
+  const renderCoachDebug = (): void => {
+    const panel = options?.debugPanelElement;
+    if (!panel) return;
+    const debug = showCoachDebug ? game.coachDebug : null;
+    if (debug === null) {
+      panel.textContent = "";
+      panel.style?.setProperty("display", "none");
+      return;
+    }
+    panel.textContent = [
+      `Provider: ${debug.provider}${debug.cached ? " (cached)" : ""}`,
+      "",
+      "--- Prompt ---",
+      debug.prompt,
+      "",
+      "--- Answer ---",
+      debug.answer,
+    ].join("\n");
+    panel.style?.setProperty("display", "block");
+  };
+
   const selectedSquare = (): string | null =>
     selected === null ? null : algebraic(selected.file, selected.row);
 
@@ -126,7 +153,10 @@ export function startClientGame(
     }
   };
 
-  // REQ: coach_teacher - fetch the teacher answer for the live position.
+  // REQ: coach_teacher - fetch the teacher answer for the live position
+  // through the session endpoint: the client only asks, the prompt never
+  // contains client text. Stale answers are dropped by fen comparison;
+  // failures keep previous advice.
   let coachFlight: string | null = null;
   const refreshCoach = (): void => {
     if (!game.showCoachHints || game.status !== "playing") return;
@@ -134,18 +164,18 @@ export function startClientGame(
     if (game.coachFen === fen && game.coachAdvice !== null) return;
     if (coachFlight === fen) return;
     coachFlight = fen;
-    const request = coachRequestFor(
-      fen,
-      game.turn === "white" ? "w" : "b",
-      game.lastMoveSan,
-      game.stockfishHint,
-      game.maiaHint,
-    );
-    void fetchCoachAdvice(request).then((text) => {
+    void fetchSessionCoach(fetch, options.initial.id).then((answer) => {
       if (coachFlight === fen) coachFlight = null;
-      if (text === null) return;
+      if (answer === null) return;
       if (analysis.fen !== fen) return;
-      game = { ...game, coachAdvice: text, coachFen: fen, animation: null };
+      game = {
+        ...game,
+        coachAdvice: answer.text,
+        coachFen: fen,
+        coachIsDemo: answer.fake,
+        coachDebug: answer.debug,
+        animation: null,
+      };
       render();
     });
   };
@@ -420,7 +450,8 @@ export function startClientGame(
           ? {
               stockfish: game.showStockfishHints ? game.stockfishHint : null,
               maia: game.showMaiaHints ? game.maiaHint : null,
-              coach: game.showCoachHints ? game.coachAdvice : null,
+              coach:
+                game.showCoachHints ? coachRowText(game.coachAdvice, game.coachIsDemo) : null,
             }
           : { stockfish: null, maia: null, coach: null },
       );
@@ -446,6 +477,7 @@ export function startClientGame(
     if (options?.overloadElement) {
       options.overloadElement.checked = game.showOverload;
     }
+    renderCoachDebug();
   };
 
   const syncModeElement = (): void => {
@@ -710,6 +742,14 @@ export function startClientGame(
       refreshHints();
     });
   }
+  if (options?.coachDebugElement) {
+    const checkbox = options.coachDebugElement;
+    checkbox.addEventListener("change", () => {
+      showCoachDebug = checkbox.checked === true;
+      renderCoachDebug();
+    });
+  }
+
   // REQ: coach_teacher - the teacher toggle only gates its own row: other
   // hint rows keep their strings, and the advice refetches per position.
   if (options?.coachHintsElement) {
@@ -721,6 +761,8 @@ export function startClientGame(
         showCoachHints: on,
         coachAdvice: on ? game.coachAdvice : null,
         coachFen: on ? game.coachFen : null,
+        coachIsDemo: on ? game.coachIsDemo : false,
+        coachDebug: on ? game.coachDebug : null,
       };
       persistPrefs();
       render();

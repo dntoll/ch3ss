@@ -1,6 +1,7 @@
 node_modules/
 data/
 vendor-native/
+logs/
 .env
 .env.*
 *.log
