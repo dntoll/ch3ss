@@ -63,6 +63,7 @@ startGame(container, document, {
     sfHintsElement: document.getElementById("sf-hints"),
     maiaHintsElement: document.getElementById("maia-hints"),
     engineHintsElement: document.getElementById("engine-hints"),
+    engineGraphElement: document.getElementById("eval-graph"),
     menuScreenElement: document.getElementById("screen-menu"),
     setupScreenElement: document.getElementById("screen-setup"),
     settingsScreenElement: document.getElementById("screen-settings"),

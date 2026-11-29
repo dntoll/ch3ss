@@ -376,6 +376,18 @@ section#screen-menu {
   gap: 6px;
 }
 
+/* REQ: eval_graph - sparkline above the board. */
+#eval-graph {
+  width: min(92vmin, 512px);
+  margin: 0 auto;
+}
+
+#eval-graph svg {
+  display: block;
+  width: 100%;
+  height: 28px;
+}
+
 /* REQ: engine_hints - light text on the dark page, same as the status line. */
 #engine-hints {
   width: min(92vmin, 512px);

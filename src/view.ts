@@ -152,6 +152,58 @@ export function renderVersion(element: ElementLike, version: string | null): voi
   element.textContent = version === null ? "" : `v ${version}`;
 }
 
+// REQ: eval_graph - sparkline of white-perspective evals, one point per
+// ply. Pure rendering: numbers in, SVG out. Nulls break the line.
+export function renderEvalGraph(
+  element: ElementLike,
+  _doc: DocumentLike,
+  points: readonly (number | null)[],
+): void {
+  const width = 100;
+  const height = 30;
+  const mid = height / 2;
+  const scale = (height / 2 - 1) / 1200;
+  const x = (i: number): string =>
+    (points.length < 2 ? width / 2 : (i / (points.length - 1)) * width).toFixed(1);
+  const y = (value: number): string => (mid - value * scale).toFixed(1);
+  const runs: string[][] = [];
+  let current: string[] = [];
+  points.forEach((point, index) => {
+    if (point === null) {
+      if (current.length > 0) {
+        runs.push(current);
+        current = [];
+      }
+    } else {
+      current.push(`${x(index)},${y(point)}`);
+    }
+  });
+  if (current.length > 0) runs.push(current);
+  const segments = runs.filter((run) => run.length > 1);
+  let last: string | null = null;
+  for (let i = points.length - 1; i >= 0; i--) {
+    if (points[i] !== null) {
+      last = `${x(i)},${y(points[i] as number)}`;
+      break;
+    }
+  }
+  if (segments.length === 0 && last === null) {
+    element.innerHTML = "";
+    return;
+  }
+  let svg = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Evaluation graph">`;
+  svg += `<line x1="0" y1="${mid}" x2="${width}" y2="${mid}" stroke="#666" stroke-width="0.5"/>`;
+  for (const run of segments) {
+    svg += `<polyline points="${run.join(" ")}" fill="none" stroke="#f7f7f7" stroke-width="1"/>`;
+  }
+  if (last !== null) {
+    const [cx, cy] = last.split(",");
+    svg += `<circle cx="${cx}" cy="${cy}" r="1.2" fill="#f6c945"/>`;
+  }
+  svg += "</svg>";
+  element.innerHTML = svg;
+}
+
 // REQ: engine_hints - the two toggleable engine hint rows. Rendering only:
 // the controller computes the strings from PositionFacts and MoveFacts.
 export interface EngineHintTexts {

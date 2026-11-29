@@ -417,3 +417,13 @@ round so play resumes on the human's turn.
 
 Covered by: tests/takeback.test.ts (history, undo, redo, branch drop,
 cached hints, full-round undo, new-game reset, button wiring).
+
+## eval_graph
+
+A sparkline above the board plots Stockfish's white-perspective score
+for every analysed position so far, with mates pegged past the
+centipawn clamp and gaps where no fresh analysis exists. It follows undo
+and redo through the stored history.
+
+Covered by: tests/takeback.test.ts (white-perspective mapping, mate
+pegging, gaps, svg rendering, saved history).

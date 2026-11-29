@@ -29,7 +29,7 @@ import { findPins } from "./analysis/pins.ts";
 import { toSan } from "./analysis/san.ts";
 import { algebraic } from "./analysis/squares.ts";
 import { findThreats } from "./analysis/threats.ts";
-import { renderBoard, renderCaptured, renderEngineHints, renderStatus, renderVersion, statusText } from "./view.ts";
+import { renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { BoardArrow, DocumentLike, ElementLike } from "./view.ts";
 
 export type GameMode = "two-player" | "vs-computer";
@@ -496,6 +496,32 @@ export interface EngineHintDeps {
   readonly maiaRating?: number;
 }
 
+// REQ: eval_graph - white-perspective eval points, one per analysed
+// position, for the sparkline above the board. Mate is pegged past the
+// centipawn clamp; positions without a fresh analysis leave gaps.
+export const EVAL_GRAPH_CLAMP = 1000;
+export const EVAL_GRAPH_MATE = 1200;
+
+export function graphValueForScore(score: EngineScore | null, turn: Color): number | null {
+  if (score === null) return null;
+  if (score.mate !== null) {
+    const sign = score.mate > 0 ? 1 : -1;
+    return (turn === "white" ? sign : -sign) * EVAL_GRAPH_MATE;
+  }
+  const value = turn === "white" ? score.cp : -score.cp;
+  return Math.min(EVAL_GRAPH_CLAMP, Math.max(-EVAL_GRAPH_CLAMP, value));
+}
+
+export function evalGraphPoints(state: GameState): (number | null)[] {
+  const snapshots = [...state.past, snapshotOf(state)];
+  return snapshots.map((snapshot) => {
+    if (snapshot.hintEval === null) return null;
+    const fen = toFen(snapshot.board, snapshot.turn, snapshot.castlingRights, snapshot.enPassantTarget);
+    if (snapshot.hintEval.fen !== fen || snapshot.hintEval.score === null) return null;
+    return graphValueForScore(snapshot.hintEval.score, snapshot.turn);
+  });
+}
+
 function sanForUci(state: GameState, from: string, to: string): string | null {
   for (const move of allLegalMoves(
     state.board,
@@ -796,6 +822,8 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         maiaRating: state.maiaRating,
         showStockfishHints: state.showStockfishHints,
         showMaiaHints: state.showMaiaHints,
+        past: state.past,
+        future: state.future,
       }),
     );
   } catch {
@@ -826,6 +854,21 @@ function isValidCastlingRights(value: unknown): value is CastlingRights {
   );
 }
 
+function isValidBoard(board: unknown): board is Board {
+  if (!Array.isArray(board) || board.length !== 8) return false;
+  for (const rank of board) {
+    if (!Array.isArray(rank) || rank.length !== 8) return false;
+    for (const square of rank) {
+      if (square === null) continue;
+      if (typeof square !== "object" || square === null) return false;
+      const { type, color } = square as Record<string, unknown>;
+      if (!(PIECE_TYPES as readonly unknown[]).includes(type)) return false;
+      if (color !== "white" && color !== "black") return false;
+    }
+  }
+  return true;
+}
+
 function isValidSave(
   data: unknown,
 ): data is {
@@ -839,18 +882,87 @@ function isValidSave(
   if (turn !== "white" && turn !== "black") return false;
   if (enPassantTarget !== null && !isValidPosition(enPassantTarget)) return false;
   if (!isValidCastlingRights(castlingRights)) return false;
-  if (!Array.isArray(board) || board.length !== 8) return false;
-  for (const rank of board) {
-    if (!Array.isArray(rank) || rank.length !== 8) return false;
-    for (const square of rank) {
-      if (square === null) continue;
-      if (typeof square !== "object" || square === null) return false;
-      const { type, color } = square as Record<string, unknown>;
-      if (!(PIECE_TYPES as readonly unknown[]).includes(type)) return false;
-      if (color !== "white" && color !== "black") return false;
-    }
+  return isValidBoard(board);
+}
+
+function isValidMove(value: unknown): value is Move {
+  if (typeof value !== "object" || value === null) return false;
+  const move = value as Record<string, unknown>;
+  return (
+    Number.isInteger(move.fromFile) &&
+    Number.isInteger(move.fromRow) &&
+    Number.isInteger(move.toFile) &&
+    Number.isInteger(move.toRow) &&
+    (move.fromFile as number) >= 0 &&
+    (move.fromFile as number) < 8 &&
+    (move.fromRow as number) >= 0 &&
+    (move.fromRow as number) < 8 &&
+    (move.toFile as number) >= 0 &&
+    (move.toFile as number) < 8 &&
+    (move.toRow as number) >= 0 &&
+    (move.toRow as number) < 8
+  );
+}
+
+function isValidHintEval(value: unknown): value is HintEval | null {
+  if (value === null) return true;
+  if (typeof value !== "object") return false;
+  const eval_ = value as Record<string, unknown>;
+  if (typeof eval_.fen !== "string") return false;
+  if (eval_.score === null) return true;
+  if (typeof eval_.score !== "object" || eval_.score === null) return false;
+  const score = eval_.score as Record<string, unknown>;
+  if (typeof score.cp !== "number") return false;
+  return score.mate === null || typeof score.mate === "number";
+}
+
+function isValidSnapshot(value: unknown): value is PositionSnapshot {
+  if (typeof value !== "object" || value === null) return false;
+  const snapshot = value as Record<string, unknown>;
+  if (snapshot.turn !== "white" && snapshot.turn !== "black") return false;
+  if (!isValidBoard(snapshot.board)) return false;
+  if (snapshot.enPassantTarget !== null && !isValidPosition(snapshot.enPassantTarget)) return false;
+  if (!isValidCastlingRights(snapshot.castlingRights)) return false;
+  if (snapshot.selected !== null && !isValidPosition(snapshot.selected)) return false;
+  if (!Array.isArray(snapshot.legalTargets) || !snapshot.legalTargets.every(isValidPosition)) {
+    return false;
+  }
+  if (
+    snapshot.status !== "playing" &&
+    snapshot.status !== "checkmate" &&
+    snapshot.status !== "stalemate"
+  ) {
+    return false;
+  }
+  if (snapshot.winner !== null && snapshot.winner !== "white" && snapshot.winner !== "black") {
+    return false;
+  }
+  if (typeof snapshot.inCheck !== "boolean") return false;
+  for (const key of [
+    "stockfishHint",
+    "maiaHint",
+    "hintFen",
+    "lastMoveSan",
+    "whiteVerdict",
+    "blackVerdict",
+  ] as const) {
+    if (snapshot[key] !== null && typeof snapshot[key] !== "string") return false;
+  }
+  if (!isValidHintEval(snapshot.hintEval)) return false;
+  if (snapshot.lastMove !== null && (!Array.isArray(snapshot.lastMove) || !snapshot.lastMove.every(isValidMove))) {
+    return false;
   }
   return true;
+}
+
+function validHistory(value: unknown): PositionSnapshot[] {
+  if (!Array.isArray(value)) return [];
+  const snapshots: PositionSnapshot[] = [];
+  for (const entry of value) {
+    if (!isValidSnapshot(entry)) return [];
+    snapshots.push(entry);
+  }
+  return snapshots;
 }
 
 // REQ: session_persistence, game_end, flip_board, control_hints, computer_opponent
@@ -919,8 +1031,8 @@ export function loadGame(storage: StorageLike): GameState | null {
       lastMoveSan: null,
       whiteVerdict: null,
       blackVerdict: null,
-      past: [],
-      future: [],
+      past: validHistory(save.past),
+      future: validHistory(save.future),
     };
   } catch {
     return null;
@@ -1027,6 +1139,7 @@ export interface StartGameOptions {
   readonly sfHintsElement?: ElementLike | null;
   readonly maiaHintsElement?: ElementLike | null;
   readonly engineHintsElement?: ElementLike | null;
+  readonly engineGraphElement?: ElementLike | null;
   readonly menuScreenElement?: ElementLike | null;
   readonly setupScreenElement?: ElementLike | null;
   readonly settingsScreenElement?: ElementLike | null;
@@ -1287,6 +1400,13 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     }
     if (options?.redoElement) {
       options.redoElement.disabled = state.future.length === 0;
+    }
+    if (options?.engineGraphElement) {
+      renderEvalGraph(
+        options.engineGraphElement,
+        doc,
+        state.showStockfishHints ? evalGraphPoints(state) : [],
+      );
     }
     if (options?.engineHintsElement) {
       renderEngineHints(

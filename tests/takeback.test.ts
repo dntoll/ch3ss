@@ -2,12 +2,17 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyMove, createInitialBoard } from "../src/model.ts";
+import { applyMove, createInitialBoard, initialCastlingRights, toFen } from "../src/model.ts";
+import type { Engine, EngineAnalysis } from "../src/engines/types.ts";
 import { parseEngineLevel } from "../src/engine.ts";
 import {
   createGame,
+  evalGraphPoints,
   handleSquareClick,
+  loadGame,
   redoMove,
+  refreshEngineHints,
+  saveGame,
   snapshotOf,
   startGame,
   startNewGame,
@@ -15,7 +20,12 @@ import {
   undoMove,
 } from "../src/controller.ts";
 import type { GameState } from "../src/controller.ts";
+import { renderEvalGraph } from "../src/view.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
+
+function makeDoc(): DocumentLike {
+  return { createElement: () => makeUi() as unknown as ElementLike };
+}
 
 function twoMoves(): GameState {
   let state = createGame();
@@ -145,6 +155,135 @@ describe("takeback", () => {
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
     assert.ok(html.includes('id="undo"'));
     assert.ok(html.includes('id="redo"'));
+  });
+});
+
+function scoringEngine(scores: Record<string, { cp: number; mate: number | null }>): Engine {
+  return {
+    kind: "stockfish",
+    bestMove: async (fen: string) => ({ id: 1, fen, move: null }),
+    analyse: async (fen: string): Promise<EngineAnalysis> => ({
+      id: 1,
+      fen,
+      best: null,
+      score: scores[fen] ?? { cp: 0, mate: null },
+      depth: 12,
+      pv: [],
+      moveProbs: [],
+    }),
+    stop: () => {},
+    dispose: () => {},
+  };
+}
+
+// REQ: eval_graph
+describe("evaluation graph", () => {
+  it("plots white-perspective scores for every analysed position", async () => {
+    const engine = scoringEngine({});
+    let state: GameState = { ...createGame(), showStockfishHints: true };
+    state = await refreshEngineHints(state, { stockfish: engine });
+    state = handleSquareClick(handleSquareClick(state, 4, 6), 4, 4);
+    state = await refreshEngineHints(state, { stockfish: engine });
+    const points = evalGraphPoints(state);
+    assert.equal(points.length, 2);
+    assert.ok(Math.abs((points[0] ?? 9) - 0) < 1e-9);
+    assert.ok(Math.abs((points[1] ?? 9) - 0) < 1e-9);
+  });
+
+  it("negates black-to-move scores and pegs mates", async () => {
+    const startFen = toFen(createInitialBoard(), "white", initialCastlingRights(), null);
+    const afterFen = toFen(applyMove(createInitialBoard(), 4, 6, 4, 4), "black", initialCastlingRights(), null);
+    const engine = scoringEngine({ [startFen]: { cp: 30, mate: null } });
+    let state: GameState = { ...createGame(), showStockfishHints: true };
+    state = await refreshEngineHints(state, { stockfish: engine });
+    state = handleSquareClick(handleSquareClick(state, 4, 6), 4, 4);
+    const mated = scoringEngine({ [afterFen]: { cp: 0, mate: 2 } });
+    state = await refreshEngineHints(state, { stockfish: mated });
+    assert.deepEqual(evalGraphPoints(state), [30, -1200]);
+  });
+
+  it("leaves gaps for positions without fresh analysis", () => {
+    const moved = handleSquareClick(handleSquareClick(createGame(), 4, 6), 4, 4);
+    assert.deepEqual(evalGraphPoints({ ...moved, showStockfishHints: true }), [null, null]);
+  });
+
+  it("renders an svg sparkline with clamped mates", () => {
+    const element = makeUi();
+    renderEvalGraph(element as unknown as ElementLike, makeDoc(), [0, 600, null, -1200, 300]);
+    const svg = element.innerHTML;
+    assert.ok(svg.includes("<svg"));
+    assert.ok(svg.includes("0.0,15.0 25.0,8.0"));
+    assert.ok(svg.includes("75.0,29.0"));
+    assert.ok(svg.includes("<circle"));
+  });
+
+  it("renders nothing without points", () => {
+    const element = makeUi();
+    renderEvalGraph(element as unknown as ElementLike, makeDoc(), []);
+    assert.equal(element.innerHTML, "");
+    renderEvalGraph(element as unknown as ElementLike, makeDoc(), [null, null]);
+    assert.equal(element.innerHTML, "");
+  });
+
+  it("has a graph section above the game", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    assert.ok(html.includes('id="eval-graph"'));
+    assert.ok(html.indexOf('id="eval-graph"') < html.indexOf('id="status"'));
+  });
+});
+
+// REQ: session_persistence
+describe("takeback persistence", () => {
+  function memoryStorage(): {
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+    removeItem(key: string): void;
+    raw(): string | null;
+    writeRaw(value: string): void;
+  } {
+    const data = new Map<string, string>();
+    return {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => void data.set(key, value),
+      removeItem: (key) => void data.delete(key),
+      raw: () => data.get("chess-game-v2") ?? null,
+      writeRaw: (value) => void data.set("chess-game-v2", value),
+    };
+  }
+
+  async function playedState(): Promise<GameState> {
+    const engine = scoringEngine({});
+    let state: GameState = { ...createGame(), showStockfishHints: true };
+    state = await refreshEngineHints(state, { stockfish: engine });
+    state = handleSquareClick(handleSquareClick(state, 4, 6), 4, 4);
+    return refreshEngineHints(state, { stockfish: engine });
+  }
+
+  it("saves and restores the undo history with cached hints", async () => {
+    const storage = memoryStorage();
+    const state = await playedState();
+    assert.equal(state.past.length, 1);
+    saveGame(state, storage);
+    const loaded = loadGame(storage);
+    assert.ok(loaded !== null);
+    assert.equal(loaded.past.length, 1);
+    assert.deepEqual(loaded.past[0].board, createInitialBoard());
+    assert.equal(loaded.past[0].hintFen, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    assert.deepEqual(undoMove(loaded).board, createInitialBoard());
+    assert.equal(loaded.future.length, 0);
+  });
+
+  it("drops corrupt history but keeps the game", async () => {
+    const storage = memoryStorage();
+    saveGame(await playedState(), storage);
+    const raw = JSON.parse(storage.raw() as string) as { past: unknown[] };
+    raw.past[0] = { board: "broken", turn: "white" };
+    storage.writeRaw(JSON.stringify(raw));
+    const loaded = loadGame(storage);
+    assert.ok(loaded !== null);
+    assert.deepEqual(loaded.board, applyMove(createInitialBoard(), 4, 6, 4, 4));
+    assert.equal(loaded.past.length, 0);
+    assert.equal(undoMove(loaded), loaded);
   });
 });
 

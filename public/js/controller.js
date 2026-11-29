@@ -9,7 +9,7 @@ import { findPins } from "./analysis/pins.js";
 import { toSan } from "./analysis/san.js";
 import { algebraic } from "./analysis/squares.js";
 import { findThreats } from "./analysis/threats.js";
-import { renderBoard, renderCaptured, renderEngineHints, renderStatus, renderVersion, statusText } from "./view.js";
+import { renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderStatus, renderVersion, statusText } from "./view.js";
 export function parseOpponentKind(value) {
     return value === "stockfish" || value === "maia" ? value : "classic";
 }
@@ -322,6 +322,32 @@ export async function engineComputerMove(state, engine, fallback = (board, turn,
         return state;
     return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
 }
+// REQ: eval_graph - white-perspective eval points, one per analysed
+// position, for the sparkline above the board. Mate is pegged past the
+// centipawn clamp; positions without a fresh analysis leave gaps.
+export const EVAL_GRAPH_CLAMP = 1000;
+export const EVAL_GRAPH_MATE = 1200;
+export function graphValueForScore(score, turn) {
+    if (score === null)
+        return null;
+    if (score.mate !== null) {
+        const sign = score.mate > 0 ? 1 : -1;
+        return (turn === "white" ? sign : -sign) * EVAL_GRAPH_MATE;
+    }
+    const value = turn === "white" ? score.cp : -score.cp;
+    return Math.min(EVAL_GRAPH_CLAMP, Math.max(-EVAL_GRAPH_CLAMP, value));
+}
+export function evalGraphPoints(state) {
+    const snapshots = [...state.past, snapshotOf(state)];
+    return snapshots.map((snapshot) => {
+        if (snapshot.hintEval === null)
+            return null;
+        const fen = toFen(snapshot.board, snapshot.turn, snapshot.castlingRights, snapshot.enPassantTarget);
+        if (snapshot.hintEval.fen !== fen || snapshot.hintEval.score === null)
+            return null;
+        return graphValueForScore(snapshot.hintEval.score, snapshot.turn);
+    });
+}
 function sanForUci(state, from, to) {
     for (const move of allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights)) {
         if (algebraic(move.fromFile, move.fromRow) === from && algebraic(move.toFile, move.toRow) === to) {
@@ -581,6 +607,8 @@ export function saveGame(state, storage) {
             maiaRating: state.maiaRating,
             showStockfishHints: state.showStockfishHints,
             showMaiaHints: state.showMaiaHints,
+            past: state.past,
+            future: state.future,
         }));
     }
     catch {
@@ -605,16 +633,7 @@ function isValidCastlingRights(value) {
     const rights = value;
     return ["whiteKingside", "whiteQueenside", "blackKingside", "blackQueenside"].every((key) => typeof rights[key] === "boolean");
 }
-function isValidSave(data) {
-    if (typeof data !== "object" || data === null)
-        return false;
-    const { board, turn, enPassantTarget, castlingRights } = data;
-    if (turn !== "white" && turn !== "black")
-        return false;
-    if (enPassantTarget !== null && !isValidPosition(enPassantTarget))
-        return false;
-    if (!isValidCastlingRights(castlingRights))
-        return false;
+function isValidBoard(board) {
     if (!Array.isArray(board) || board.length !== 8)
         return false;
     for (const rank of board) {
@@ -633,6 +652,108 @@ function isValidSave(data) {
         }
     }
     return true;
+}
+function isValidSave(data) {
+    if (typeof data !== "object" || data === null)
+        return false;
+    const { board, turn, enPassantTarget, castlingRights } = data;
+    if (turn !== "white" && turn !== "black")
+        return false;
+    if (enPassantTarget !== null && !isValidPosition(enPassantTarget))
+        return false;
+    if (!isValidCastlingRights(castlingRights))
+        return false;
+    return isValidBoard(board);
+}
+function isValidMove(value) {
+    if (typeof value !== "object" || value === null)
+        return false;
+    const move = value;
+    return (Number.isInteger(move.fromFile) &&
+        Number.isInteger(move.fromRow) &&
+        Number.isInteger(move.toFile) &&
+        Number.isInteger(move.toRow) &&
+        move.fromFile >= 0 &&
+        move.fromFile < 8 &&
+        move.fromRow >= 0 &&
+        move.fromRow < 8 &&
+        move.toFile >= 0 &&
+        move.toFile < 8 &&
+        move.toRow >= 0 &&
+        move.toRow < 8);
+}
+function isValidHintEval(value) {
+    if (value === null)
+        return true;
+    if (typeof value !== "object")
+        return false;
+    const eval_ = value;
+    if (typeof eval_.fen !== "string")
+        return false;
+    if (eval_.score === null)
+        return true;
+    if (typeof eval_.score !== "object" || eval_.score === null)
+        return false;
+    const score = eval_.score;
+    if (typeof score.cp !== "number")
+        return false;
+    return score.mate === null || typeof score.mate === "number";
+}
+function isValidSnapshot(value) {
+    if (typeof value !== "object" || value === null)
+        return false;
+    const snapshot = value;
+    if (snapshot.turn !== "white" && snapshot.turn !== "black")
+        return false;
+    if (!isValidBoard(snapshot.board))
+        return false;
+    if (snapshot.enPassantTarget !== null && !isValidPosition(snapshot.enPassantTarget))
+        return false;
+    if (!isValidCastlingRights(snapshot.castlingRights))
+        return false;
+    if (snapshot.selected !== null && !isValidPosition(snapshot.selected))
+        return false;
+    if (!Array.isArray(snapshot.legalTargets) || !snapshot.legalTargets.every(isValidPosition)) {
+        return false;
+    }
+    if (snapshot.status !== "playing" &&
+        snapshot.status !== "checkmate" &&
+        snapshot.status !== "stalemate") {
+        return false;
+    }
+    if (snapshot.winner !== null && snapshot.winner !== "white" && snapshot.winner !== "black") {
+        return false;
+    }
+    if (typeof snapshot.inCheck !== "boolean")
+        return false;
+    for (const key of [
+        "stockfishHint",
+        "maiaHint",
+        "hintFen",
+        "lastMoveSan",
+        "whiteVerdict",
+        "blackVerdict",
+    ]) {
+        if (snapshot[key] !== null && typeof snapshot[key] !== "string")
+            return false;
+    }
+    if (!isValidHintEval(snapshot.hintEval))
+        return false;
+    if (snapshot.lastMove !== null && (!Array.isArray(snapshot.lastMove) || !snapshot.lastMove.every(isValidMove))) {
+        return false;
+    }
+    return true;
+}
+function validHistory(value) {
+    if (!Array.isArray(value))
+        return [];
+    const snapshots = [];
+    for (const entry of value) {
+        if (!isValidSnapshot(entry))
+            return [];
+        snapshots.push(entry);
+    }
+    return snapshots;
 }
 // REQ: session_persistence, game_end, flip_board, control_hints, computer_opponent
 export function loadGame(storage) {
@@ -703,8 +824,8 @@ export function loadGame(storage) {
             lastMoveSan: null,
             whiteVerdict: null,
             blackVerdict: null,
-            past: [],
-            future: [],
+            past: validHistory(save.past),
+            future: validHistory(save.future),
         };
     }
     catch {
@@ -996,6 +1117,9 @@ export function startGame(container, doc, options) {
         }
         if (options?.redoElement) {
             options.redoElement.disabled = state.future.length === 0;
+        }
+        if (options?.engineGraphElement) {
+            renderEvalGraph(options.engineGraphElement, doc, state.showStockfishHints ? evalGraphPoints(state) : []);
         }
         if (options?.engineHintsElement) {
             renderEngineHints(options.engineHintsElement, doc, state.showStockfishHints || state.showMaiaHints
