@@ -125,7 +125,7 @@ describe("menu screens", () => {
   it("opens on the main menu with continue hidden and no running game", () => {
     const r = rig(memoryStorage());
     try {
-      assert.equal(r.screens.menu.display, "");
+      assert.equal(r.screens.menu.display, "block");
       assert.equal(r.screens.game.display, "none");
       assert.equal(r.screens.setup.display, "none");
       assert.equal(r.screens.settings.display, "none");
@@ -140,18 +140,18 @@ describe("menu screens", () => {
     const r = rig(memoryStorage());
     try {
       r.setupButton.click();
-      assert.equal(r.screens.setup.display, "");
+      assert.equal(r.screens.setup.display, "block");
       assert.equal(r.screens.menu.display, "none");
       r.backButtons[0].click();
-      assert.equal(r.screens.menu.display, "");
+      assert.equal(r.screens.menu.display, "block");
       r.settingsButton.click();
-      assert.equal(r.screens.settings.display, "");
+      assert.equal(r.screens.settings.display, "block");
       r.backButtons[1].click();
       assert.equal(r.screens.about.display, "none");
       r.aboutButton.click();
-      assert.equal(r.screens.about.display, "");
+      assert.equal(r.screens.about.display, "block");
       r.backButtons[2].click();
-      assert.equal(r.screens.menu.display, "");
+      assert.equal(r.screens.menu.display, "block");
     } finally {
       r.stop();
     }
@@ -164,10 +164,10 @@ describe("menu screens", () => {
     try {
       assert.equal(r.continueButton.display, "");
       r.continueButton.click();
-      assert.equal(r.screens.game.display, "");
+      assert.equal(r.screens.game.display, "block");
       assert.equal(r.screens.menu.display, "none");
       r.backButtons[3].click();
-      assert.equal(r.screens.menu.display, "");
+      assert.equal(r.screens.menu.display, "block");
     } finally {
       r.stop();
     }
@@ -178,7 +178,7 @@ describe("menu screens", () => {
     try {
       r.setupButton.click();
       r.newGameButton.click();
-      assert.equal(r.screens.game.display, "");
+      assert.equal(r.screens.game.display, "block");
       assert.equal(r.screens.setup.display, "none");
     } finally {
       r.stop();

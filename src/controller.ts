@@ -849,7 +849,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   const showScreen = (name: ScreenName): void => {
     if (!hasScreens) return;
     for (const [key, element] of Object.entries(screens) as [ScreenName, ElementLike | null | undefined][]) {
-      element?.style?.setProperty("display", key === name ? "" : "none");
+      // Inline block, never "": "" would fall back to the stylesheet,
+      // which hides every screen except the menu.
+      element?.style?.setProperty("display", key === name ? "block" : "none");
     }
     if (name === "menu") updateContinueButton();
   };
