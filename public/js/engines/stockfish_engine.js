@@ -127,8 +127,8 @@ export class StockfishEngine {
             move: task.move,
         }));
     }
-    analyse(fen, limits) {
-        return this.enqueue(fen, "analyse", limits).then((task) => ({
+    analyse(fen, limits, onProgress) {
+        return this.enqueue(fen, "analyse", limits, onProgress).then((task) => ({
             id: task.id,
             fen: task.fen,
             best: task.move,
@@ -171,7 +171,7 @@ export class StockfishEngine {
             this.port.onerror = null;
         this.port.terminate();
     }
-    enqueue(fen, mode, limits) {
+    enqueue(fen, mode, limits, onProgress) {
         if (this.disposed)
             return Promise.reject(new EngineCancelledError("disposed"));
         parseFen(fen);
@@ -195,6 +195,10 @@ export class StockfishEngine {
             elo: limits?.elo ?? null,
             resolve: resolve,
             reject,
+            // REQ: engine_hints - live analysis progress only makes sense for
+            // depth-based searches; play uses a clock, so it stays quiet.
+            onProgress: mode === "analyse" ? (onProgress ?? null) : null,
+            reportedDepth: 0,
             infos: [],
         });
         this.pump();
@@ -311,8 +315,16 @@ export class StockfishEngine {
             return;
         if (trimmed.startsWith("info ")) {
             const entry = parseInfo(trimmed);
-            if (entry !== null)
+            if (entry !== null) {
                 current.infos.push(entry);
+                if (current.onProgress !== null) {
+                    const deepest = Math.max(...current.infos.map((e) => e.depth));
+                    if (deepest > current.reportedDepth) {
+                        current.reportedDepth = deepest;
+                        current.onProgress(deepest, current.depth);
+                    }
+                }
+            }
             return;
         }
         const best = BESTMOVE_PATTERN.exec(trimmed);

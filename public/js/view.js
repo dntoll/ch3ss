@@ -116,6 +116,7 @@ export function renderEngineHints(element, doc, hints) {
     const rows = [
         ["engine-hint stockfish-hint", hints.stockfish],
         ["engine-hint maia-hint", hints.maia],
+        ["engine-hint coach-hint", hints.coach ?? null],
     ];
     for (const [className, text] of rows) {
         if (text === null)
@@ -166,6 +167,12 @@ export function renderCaptured(element, doc, summary) {
 // REQ: select_piece, move_piece_ui, piece_identification, square_shading, game_end
 export function renderBoard(board, container, doc, options) {
     container.innerHTML = "";
+    // REQ: piece_size - without the red-green control tint the glyphs get
+    // more of the square; the class is reset on every render either way.
+    const kept = container.className.split(" ").filter((name) => name !== "" && name !== "roomy");
+    if (options?.control === null || options?.control === undefined)
+        kept.push("roomy");
+    container.className = kept.join(" ");
     const flipped = options?.orientation === "black";
     const rows = Array.from({ length: BOARD_SIZE }, (_, row) => (flipped ? BOARD_SIZE - 1 - row : row));
     const files = Array.from({ length: BOARD_SIZE }, (_, file) => flipped ? BOARD_SIZE - 1 - file : file);

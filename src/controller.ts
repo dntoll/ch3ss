@@ -15,6 +15,7 @@ import type { Board, CastlingRights, Color, GameOutcome, Move, Position } from "
 import { engineChooseMove, parseEngineLevel } from "./engine.ts";
 import type { EngineChooser, EngineLevel } from "./engine.ts";
 import type { AnalyseProgress, BestMoveResult, Engine, EngineLimits, EngineScore } from "./engines/types.ts";
+import { coachRequestFor, fetchCoachAdvice } from "./coach.ts";
 import {
   describeEval,
   maiaFrequencyWord,
@@ -123,6 +124,11 @@ export interface GameState {
   readonly maiaHint: string | null;
   readonly hintFen: string | null;
   readonly hintEval: HintEval | null;
+  // REQ: coach_teacher - the teacher toggle persists like the engine hint
+  // toggles; the advice itself is transient per position and refetched.
+  readonly showCoachHints: boolean;
+  readonly coachAdvice: string | null;
+  readonly coachFen: string | null;
   readonly animation: Move[] | null;
   readonly lastMove: Move[] | null;
   readonly lastMoveSan: string | null;
@@ -164,6 +170,9 @@ export function createGame(): GameState {
     maiaHint: null,
     hintFen: null,
     hintEval: null,
+    showCoachHints: false,
+    coachAdvice: null,
+    coachFen: null,
     animation: null,
     lastMove: null,
     lastMoveSan: null,
@@ -203,6 +212,7 @@ export function startNewGame(state: GameState, picks: NewGamePicks): GameState {
     showOverload: state.showOverload,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
+    showCoachHints: state.showCoachHints,
     opponent: picks.opponent,
     maiaRating: picks.maiaRating,
   };
@@ -317,10 +327,13 @@ function advanceAfterMove(
     maiaRating: state.maiaRating,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
+    showCoachHints: state.showCoachHints,
     stockfishHint: null,
     maiaHint: null,
     hintFen: null,
     hintEval: state.hintEval,
+    coachAdvice: null,
+    coachFen: null,
     animation,
     lastMove: animation,
     lastMoveSan: playedSan,
@@ -384,6 +397,10 @@ export function undoMove(state: GameState): GameState {
     past: state.past.slice(0, -1),
     future: [snapshotOf(state), ...state.future],
     animation: reverseMoves(state.lastMove),
+    // REQ: coach_teacher - advice belongs to the undone position; the new
+    // position refetches through the normal hint refresh.
+    coachAdvice: null,
+    coachFen: null,
   };
 }
 
@@ -396,6 +413,10 @@ export function redoMove(state: GameState): GameState {
     past: [...state.past, snapshotOf(state)],
     future: rest,
     animation: next.lastMove,
+    // REQ: coach_teacher - advice belongs to the redone position; the new
+    // position refetches through the normal hint refresh.
+    coachAdvice: null,
+    coachFen: null,
   };
 }
 
@@ -844,6 +865,7 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         maiaRating: state.maiaRating,
         showStockfishHints: state.showStockfishHints,
         showMaiaHints: state.showMaiaHints,
+        showCoachHints: state.showCoachHints,
         stockfishHint: state.stockfishHint,
         maiaHint: state.maiaHint,
         hintFen: state.hintFen,
@@ -1025,6 +1047,7 @@ export function loadGame(storage: StorageLike): GameState | null {
     const maiaRating = parseMaiaRating(save.maiaRating);
     const showStockfishHints = save.showStockfishHints === true;
     const showMaiaHints = save.showMaiaHints === true;
+    const showCoachHints = save.showCoachHints === true;
     const lastMove =
       Array.isArray(save.lastMove) && save.lastMove.every(isValidMove)
         ? (save.lastMove as Move[])
@@ -1063,6 +1086,9 @@ export function loadGame(storage: StorageLike): GameState | null {
       maiaRating,
       showStockfishHints,
       showMaiaHints,
+      showCoachHints,
+      coachAdvice: null,
+      coachFen: null,
       stockfishHint,
       maiaHint,
       hintFen,
@@ -1179,6 +1205,7 @@ export interface StartGameOptions {
   readonly ratingElement?: ElementLike | null;
   readonly sfHintsElement?: ElementLike | null;
   readonly maiaHintsElement?: ElementLike | null;
+  readonly coachHintsElement?: ElementLike | null;
   readonly engineHintsElement?: ElementLike | null;
   readonly engineGraphElement?: ElementLike | null;
   readonly menuScreenElement?: ElementLike | null;
@@ -1313,13 +1340,44 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       );
     }
   };
+  // REQ: coach_teacher - fetch the teacher answer for the live position.
+  // The teacher comments on analysed positions, so this runs after the
+  // engine hints land (and on the bare position when they are off). Stale
+  // answers are dropped by fen comparison; failures keep previous advice.
+  let coachFlight: string | null = null;
+  const refreshCoach = (): void => {
+    if (!state.showCoachHints || state.status !== "playing") return;
+    const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    if (state.coachFen === fen && state.coachAdvice !== null) return;
+    if (coachFlight === fen) return;
+    coachFlight = fen;
+    const request = coachRequestFor(
+      fen,
+      state.turn === "white" ? "w" : "b",
+      state.lastMoveSan,
+      state.stockfishHint,
+      state.maiaHint,
+    );
+    void fetchCoachAdvice(request).then((text) => {
+      if (coachFlight === fen) coachFlight = null;
+      if (text === null) return;
+      if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
+        return;
+      }
+      state = { ...state, coachAdvice: text, coachFen: fen, animation: null };
+      render();
+    });
+  };
   // REQ: engine_hints - refresh the hint rows after every position change.
   // Finished answers are cached by position so undo, redo and reload reuse
   // them instead of refetching; late answers land in the cache too, and
   // concurrent refreshes for the same spot share one engine call. Late
   // answers for a previous position are dropped by fen comparison.
   const refreshHints = (): void => {
-    if (!state.showStockfishHints && !state.showMaiaHints) return;
+    if (!state.showStockfishHints && !state.showMaiaHints) {
+      refreshCoach();
+      return;
+    }
     if (state.status !== "playing") return;
     const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
     if (state.hintFen === fen) return;
@@ -1342,6 +1400,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       };
       persist();
       render();
+      refreshCoach();
       return;
     }
     let deps: { stockfish: Engine | null; maia: Engine | null };
@@ -1355,6 +1414,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       state = markEnginesUnavailable(state);
       persist();
       render();
+      refreshCoach();
       return;
     }
     if (deps.stockfish === null && deps.maia === null) return;
@@ -1419,6 +1479,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         };
         persist();
         render();
+        refreshCoach();
       },
       (error: unknown) => {
         console.error("engine hint refresh failed", error);
@@ -1428,6 +1489,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         state = markEnginesUnavailable(state);
         persist();
         render();
+        refreshCoach();
       },
     );
   };
@@ -1544,12 +1606,13 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       renderEngineHints(
         options.engineHintsElement,
         doc,
-        state.showStockfishHints || state.showMaiaHints
+        state.showStockfishHints || state.showMaiaHints || state.showCoachHints
           ? {
               stockfish: state.showStockfishHints ? state.stockfishHint : null,
               maia: state.showMaiaHints ? state.maiaHint : null,
+              coach: state.showCoachHints ? state.coachAdvice : null,
             }
-          : { stockfish: null, maia: null },
+          : { stockfish: null, maia: null, coach: null },
       );
     }
     if (options?.autoFlipElement) {
@@ -1601,6 +1664,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     }
     if (options?.maiaHintsElement) {
       options.maiaHintsElement.checked = state.showMaiaHints;
+    }
+    if (options?.coachHintsElement) {
+      options.coachHintsElement.checked = state.showCoachHints;
     }
   };
   // REQ: control_hints
@@ -1797,6 +1863,23 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       persist();
       render();
       refreshHints();
+    });
+  }
+  // REQ: coach_teacher - the teacher toggle only gates its own row: other
+  // hint rows keep their strings, and the advice refetches per position.
+  if (options?.coachHintsElement) {
+    const checkbox = options.coachHintsElement;
+    checkbox.addEventListener("change", () => {
+      const on = checkbox.checked === true;
+      state = {
+        ...state,
+        showCoachHints: on,
+        coachAdvice: on ? state.coachAdvice : null,
+        coachFen: on ? state.coachFen : null,
+      };
+      persist();
+      render();
+      refreshCoach();
     });
   }
   scheduleComputerMove();

@@ -1,5 +1,6 @@
 import { allLegalMoves, applyMove, capturedSummary, castlingRookMove, controlCounts, createInitialBoard, findKing, gameStatus, initialCastlingRights, legalMoves, toFen, } from "./model.js";
 import { engineChooseMove, parseEngineLevel } from "./engine.js";
+import { coachRequestFor, fetchCoachAdvice } from "./coach.js";
 import { describeEval, maiaFrequencyWord, moveEvalLoss, moveVerdict, } from "./hints/engine_hints.js";
 import { controlOf } from "./analysis/control.js";
 import { diffMove } from "./analysis/diff.js";
@@ -51,6 +52,9 @@ export function createGame() {
         maiaHint: null,
         hintFen: null,
         hintEval: null,
+        showCoachHints: false,
+        coachAdvice: null,
+        coachFen: null,
         animation: null,
         lastMove: null,
         lastMoveSan: null,
@@ -78,6 +82,7 @@ export function startNewGame(state, picks) {
         showOverload: state.showOverload,
         showStockfishHints: state.showStockfishHints,
         showMaiaHints: state.showMaiaHints,
+        showCoachHints: state.showCoachHints,
         opponent: picks.opponent,
         maiaRating: picks.maiaRating,
     };
@@ -170,10 +175,13 @@ function advanceAfterMove(state, fromFile, fromRow, toFile, toRow) {
         maiaRating: state.maiaRating,
         showStockfishHints: state.showStockfishHints,
         showMaiaHints: state.showMaiaHints,
+        showCoachHints: state.showCoachHints,
         stockfishHint: null,
         maiaHint: null,
         hintFen: null,
         hintEval: state.hintEval,
+        coachAdvice: null,
+        coachFen: null,
         animation,
         lastMove: animation,
         lastMoveSan: playedSan,
@@ -235,6 +243,10 @@ export function undoMove(state) {
         past: state.past.slice(0, -1),
         future: [snapshotOf(state), ...state.future],
         animation: reverseMoves(state.lastMove),
+        // REQ: coach_teacher - advice belongs to the undone position; the new
+        // position refetches through the normal hint refresh.
+        coachAdvice: null,
+        coachFen: null,
     };
 }
 // REQ: takeback - step one move forward along the redo branch.
@@ -247,6 +259,10 @@ export function redoMove(state) {
         past: [...state.past, snapshotOf(state)],
         future: rest,
         animation: next.lastMove,
+        // REQ: coach_teacher - advice belongs to the redone position; the new
+        // position refetches through the normal hint refresh.
+        coachAdvice: null,
+        coachFen: null,
     };
 }
 // REQ: takeback - against the computer, regret the whole round: keep
@@ -386,10 +402,15 @@ export function placeholderHints(state) {
         maiaHint: state.showMaiaHints && state.maiaHint === null ? "Analyzing…" : state.maiaHint,
     };
 }
+// REQ: engine_hints - progress text for the hint row while Stockfish is
+// still searching, so an enabled hint never looks stuck on a slow device.
+export function analyzingProgress(depthSeen, depthTarget) {
+    return `Analyzing… depth ${depthSeen}/${depthTarget}`;
+}
 // REQ: engine_hints - refresh the toggleable engine hint rows. Pure facts
 // in, rendered strings out; stale answers (wrong fen) are ignored and
 // engine failures keep the previous strings.
-export async function refreshEngineHints(state, deps) {
+export async function refreshEngineHints(state, deps, onProgress) {
     if ((!state.showStockfishHints && !state.showMaiaHints) || state.status !== "playing") {
         return state;
     }
@@ -400,11 +421,14 @@ export async function refreshEngineHints(state, deps) {
     let fetched = false;
     if (state.showStockfishHints && deps.stockfish) {
         try {
+            // Analysis always runs at full strength: Skill Level and Elo limits
+            // deliberately weaken and randomise play, which would make both the
+            // verdict baseline and the recommended move unreliable.
             const analysis = await deps.stockfish.analyse(fen, {
-                level: deps.stockfishLevel ?? state.aiLevel,
+                skill: 20,
                 multipv: 1,
                 depth: 12,
-            });
+            }, onProgress);
             if (analysis.fen === fen && analysis.score !== null) {
                 const words = describeEval(analysis.score, state.turn === "white" ? "w" : "b");
                 const previous = state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
@@ -614,6 +638,7 @@ export function saveGame(state, storage) {
             maiaRating: state.maiaRating,
             showStockfishHints: state.showStockfishHints,
             showMaiaHints: state.showMaiaHints,
+            showCoachHints: state.showCoachHints,
             stockfishHint: state.stockfishHint,
             maiaHint: state.maiaHint,
             hintFen: state.hintFen,
@@ -803,6 +828,7 @@ export function loadGame(storage) {
         const maiaRating = parseMaiaRating(save.maiaRating);
         const showStockfishHints = save.showStockfishHints === true;
         const showMaiaHints = save.showMaiaHints === true;
+        const showCoachHints = save.showCoachHints === true;
         const lastMove = Array.isArray(save.lastMove) && save.lastMove.every(isValidMove)
             ? save.lastMove
             : null;
@@ -840,6 +866,9 @@ export function loadGame(storage) {
             maiaRating,
             showStockfishHints,
             showMaiaHints,
+            showCoachHints,
+            coachAdvice: null,
+            coachFen: null,
             stockfishHint,
             maiaHint,
             hintFen,
@@ -1007,14 +1036,43 @@ export function startGame(container, doc, options) {
             }, options?.computerDelayMs ?? 400);
         }
     };
+    // REQ: coach_teacher - fetch the teacher answer for the live position.
+    // The teacher comments on analysed positions, so this runs after the
+    // engine hints land (and on the bare position when they are off). Stale
+    // answers are dropped by fen comparison; failures keep previous advice.
+    let coachFlight = null;
+    const refreshCoach = () => {
+        if (!state.showCoachHints || state.status !== "playing")
+            return;
+        const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+        if (state.coachFen === fen && state.coachAdvice !== null)
+            return;
+        if (coachFlight === fen)
+            return;
+        coachFlight = fen;
+        const request = coachRequestFor(fen, state.turn === "white" ? "w" : "b", state.lastMoveSan, state.stockfishHint, state.maiaHint);
+        void fetchCoachAdvice(request).then((text) => {
+            if (coachFlight === fen)
+                coachFlight = null;
+            if (text === null)
+                return;
+            if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
+                return;
+            }
+            state = { ...state, coachAdvice: text, coachFen: fen, animation: null };
+            render();
+        });
+    };
     // REQ: engine_hints - refresh the hint rows after every position change.
     // Finished answers are cached by position so undo, redo and reload reuse
     // them instead of refetching; late answers land in the cache too, and
     // concurrent refreshes for the same spot share one engine call. Late
     // answers for a previous position are dropped by fen comparison.
     const refreshHints = () => {
-        if (!state.showStockfishHints && !state.showMaiaHints)
+        if (!state.showStockfishHints && !state.showMaiaHints) {
+            refreshCoach();
             return;
+        }
         if (state.status !== "playing")
             return;
         const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
@@ -1037,6 +1095,7 @@ export function startGame(container, doc, options) {
             };
             persist();
             render();
+            refreshCoach();
             return;
         }
         let deps;
@@ -1051,6 +1110,7 @@ export function startGame(container, doc, options) {
             state = markEnginesUnavailable(state);
             persist();
             render();
+            refreshCoach();
             return;
         }
         if (deps.stockfish === null && deps.maia === null)
@@ -1061,7 +1121,20 @@ export function startGame(container, doc, options) {
         const flightKey = hintFlightKey(fen, pending.aiLevel, pending.maiaRating);
         let request = inflightHints.get(flightKey);
         if (request === undefined) {
-            request = refreshEngineHints(pending, deps);
+            // Live search progress: rewrite the Stockfish row as the depth
+            // deepens, but only while this position is still on the board.
+            // No persist here (localStorage churn); the finish persists, and
+            // animation stays null so the move animation never replays.
+            const onProgress = (depthSeen, depthTarget) => {
+                if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
+                    return;
+                }
+                if (state.hintFen === fen)
+                    return;
+                state = { ...state, stockfishHint: analyzingProgress(depthSeen, depthTarget), animation: null };
+                render();
+            };
+            request = refreshEngineHints(pending, deps, onProgress);
             inflightHints.set(flightKey, request);
             const settle = () => {
                 if (inflightHints.get(flightKey) === request)
@@ -1102,6 +1175,7 @@ export function startGame(container, doc, options) {
             };
             persist();
             render();
+            refreshCoach();
         }, (error) => {
             console.error("engine hint refresh failed", error);
             if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
@@ -1110,6 +1184,7 @@ export function startGame(container, doc, options) {
             state = markEnginesUnavailable(state);
             persist();
             render();
+            refreshCoach();
         });
     };
     const render = () => {
@@ -1212,12 +1287,13 @@ export function startGame(container, doc, options) {
             renderEvalGraph(options.engineGraphElement, doc, state.showStockfishHints ? evalGraphPoints(state) : []);
         }
         if (options?.engineHintsElement) {
-            renderEngineHints(options.engineHintsElement, doc, state.showStockfishHints || state.showMaiaHints
+            renderEngineHints(options.engineHintsElement, doc, state.showStockfishHints || state.showMaiaHints || state.showCoachHints
                 ? {
                     stockfish: state.showStockfishHints ? state.stockfishHint : null,
                     maia: state.showMaiaHints ? state.maiaHint : null,
+                    coach: state.showCoachHints ? state.coachAdvice : null,
                 }
-                : { stockfish: null, maia: null });
+                : { stockfish: null, maia: null, coach: null });
         }
         if (options?.autoFlipElement) {
             options.autoFlipElement.checked = state.autoFlip;
@@ -1268,6 +1344,9 @@ export function startGame(container, doc, options) {
         }
         if (options?.maiaHintsElement) {
             options.maiaHintsElement.checked = state.showMaiaHints;
+        }
+        if (options?.coachHintsElement) {
+            options.coachHintsElement.checked = state.showCoachHints;
         }
     };
     // REQ: control_hints
@@ -1469,6 +1548,23 @@ export function startGame(container, doc, options) {
             persist();
             render();
             refreshHints();
+        });
+    }
+    // REQ: coach_teacher - the teacher toggle only gates its own row: other
+    // hint rows keep their strings, and the advice refetches per position.
+    if (options?.coachHintsElement) {
+        const checkbox = options.coachHintsElement;
+        checkbox.addEventListener("change", () => {
+            const on = checkbox.checked === true;
+            state = {
+                ...state,
+                showCoachHints: on,
+                coachAdvice: on ? state.coachAdvice : null,
+                coachFen: on ? state.coachFen : null,
+            };
+            persist();
+            render();
+            refreshCoach();
         });
     }
     scheduleComputerMove();

@@ -224,11 +224,12 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 
 The server only serves static files (the page, styles, compiled client
 scripts including nested bundles such as the analysis module) plus a
-`/version` endpoint reporting the current client version. It holds no
+`/version` endpoint reporting the current client version and the
+`POST /api/coach` teacher endpoint (see coach_teacher). It holds no
 game logic. All responses are served uncached so a reloaded client
 always shows the newest page, styles, and scripts.
 
-Covered by: tests/server.test.js.
+Covered by: tests/server.test.js, tests/coach.test.js.
 
 ## session_persistence
 
@@ -394,6 +395,26 @@ late answer never clobbers the live undo history.
 
 Covered by: tests/hints.test.ts (verdicts, plain-word evals, frequency
 words, row rendering) and tests/opponent.test.ts (hint refresh).
+
+## coach_teacher
+
+A toggleable teacher row below the engine hints. When enabled, the
+client posts a slim facts pick (FEN, side to move, last move, rendered
+Stockfish/Maia strings — never the full analysis structures) to
+`POST /api/coach`; the server validates the shape, builds the teacher
+prompt (hint-data explanation plus a teacher role answering in Swedish),
+and returns the answer text. Until a model key is configured the server
+answers with one hardcoded sentence, so the client, prompt, validation,
+endpoint, and UI are all exercised by the real chain. The toggle
+persists across games and reloads; the advice itself is transient per
+position and refetched after every move, undo, and redo. Stale answers
+for old positions are discarded by FEN comparison, failures keep the
+previous advice, and a hanging server is aborted so the UI never blocks.
+
+Covered by: tests/coach.test.js (prompt, validation, fake answer,
+endpoint) and tests/coach.test.ts (request pick, client fetch),
+tests/hints.test.ts (teacher row rendering), tests/opponent.test.ts
+(toggle fetches and shows the answer).
 
 ## last_move_highlight
 

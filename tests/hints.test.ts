@@ -148,6 +148,26 @@ describe("engine hint rows", () => {
     renderEngineHints(element, fakeDoc, { stockfish: null, maia: null });
     assert.equal(element.children.length, 0);
   });
+
+  // REQ: coach_teacher
+  it("renders the teacher row after the engine rows", () => {
+    const element = makeFakeElement();
+    renderEngineHints(element, fakeDoc, {
+      stockfish: "Mistake — Black is winning",
+      maia: null,
+      coach: "Bra spelat!",
+    });
+    assert.equal(element.children.length, 2);
+    assert.equal(element.children[1].className, "engine-hint coach-hint");
+    assert.equal(element.children[1].textContent, "Bra spelat!");
+  });
+
+  // REQ: coach_teacher
+  it("skips the teacher row without advice", () => {
+    const element = makeFakeElement();
+    renderEngineHints(element, fakeDoc, { stockfish: null, maia: null, coach: null });
+    assert.equal(element.children.length, 0);
+  });
 });
 
 // REQ: engine_hints

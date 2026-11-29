@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
+const coach = require("./server/coach.js");
+
 const PORT = 3000;
 const HOST = "0.0.0.0";
 
@@ -88,7 +90,59 @@ function computeVersion() {
   return hash.digest("hex").slice(0, 16);
 }
 
+// REQ: coach_teacher - the teacher endpoint. Reads a JSON CoachRequest,
+// validates its shape, builds the real prompt (kept for the future model
+// call), and answers with the fake while no model key is configured.
+function readJsonBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) reject(new Error("body too large"));
+      else chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
 function requestHandler(req, res) {
+  if (req.url === "/api/coach") {
+    if (req.method !== "POST") {
+      res.writeHead(405, { "Content-Type": "text/plain" });
+      res.end("Method not allowed\n");
+      return;
+    }
+    readJsonBody(req, 64 * 1024).then(
+      (body) => {
+        if (!coach.isCoachRequest(body)) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "invalid coach request" }));
+          return;
+        }
+        // Real prompt, fake answer: wiring a model later keeps this call.
+        void coach.buildCoachPrompt(body);
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          ...ISOLATION_HEADERS,
+        });
+        res.end(JSON.stringify({ text: coach.fakeCoachAnswer() }));
+      },
+      () => {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "invalid JSON body" }));
+      },
+    );
+    return;
+  }
   if (req.method !== "GET") {
     res.writeHead(405, { "Content-Type": "text/plain" });
     res.end("Method not allowed\n");

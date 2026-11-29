@@ -594,3 +594,42 @@ describe("engine game flow", () => {
     }
   });
 });
+
+// REQ: coach_teacher
+describe("coach teacher row", () => {
+  it("fetches and shows the teacher answer when enabled", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => ({
+      ok: true,
+      json: async () => ({ text: "Bra spelat!" }),
+    })) as unknown as typeof fetch;
+    try {
+      const doc: DocumentLike = {
+        createElement: (): ElementLike => makeNode(),
+      };
+      const container = makeNode();
+      const status = makeNode();
+      const newGameButton = makeNode();
+      const coachHints = makeNode();
+      const engineHints = makeNode();
+      const stop = startGame(container, doc, {
+        statusElement: status,
+        newGameElement: newGameButton,
+        coachHintsElement: coachHints,
+        engineHintsElement: engineHints,
+        computerDelayMs: 5,
+      });
+      try {
+        newGameButton.click();
+        coachHints.setChecked(true);
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const texts = engineHints.children.map((child) => child.textContent ?? "");
+        assert.ok(texts.some((text) => text.includes("Bra spelat!")));
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

@@ -71,6 +71,7 @@ startGame(container, document, {
   ratingElement: document.getElementById("maia-rating"),
   sfHintsElement: document.getElementById("sf-hints"),
   maiaHintsElement: document.getElementById("maia-hints"),
+  coachHintsElement: document.getElementById("coach-hints"),
   engineHintsElement: document.getElementById("engine-hints"),
   engineGraphElement: document.getElementById("eval-graph"),
   menuScreenElement: document.getElementById("screen-menu"),
