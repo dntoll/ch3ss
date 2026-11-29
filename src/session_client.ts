@@ -105,7 +105,13 @@ export async function fetchEngineAnalysis(
 
 export type FetchFn = (
   input: string,
-  init?: { readonly method?: string; readonly headers?: Record<string, string>; readonly body?: string },
+  init?: {
+    readonly method?: string;
+    readonly headers?: Record<string, string>;
+    readonly body?: string;
+    readonly cache?: RequestCache;
+    readonly signal?: AbortSignal | null;
+  },
 ) => Promise<Response>;
 
 function freshId(): string {
@@ -200,8 +206,11 @@ export async function ensureServerSession(
 }
 
 // REQ: auto_reload
-export async function fetchVersion(versionUrl = "/version"): Promise<string> {
-  const response = await fetch(versionUrl, { cache: "no-store" });
+export async function fetchVersion(
+  versionUrl = "/version",
+  fetchFn: FetchFn = fetch,
+): Promise<string> {
+  const response = await fetchFn(versionUrl, { cache: "no-store" });
   const data = (await response.json()) as { version: string };
   return data.version;
 }

@@ -4,6 +4,11 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const { createStore } = require("./server/sessions.js");
+const { createRateLimiter } = require("./server/ratelimit.js");
+
+// REQ: robustness - at most 120 requests per session and minute;
+// over-budget sessions get 429 instead of loading the engines.
+const defaultLimiter = createRateLimiter({ maxPerMinute: 120 });
 
 const PORT = 3000;
 const HOST = "0.0.0.0";
@@ -212,9 +217,14 @@ function handleSessionRoute(route, req, res, store) {
   );
 }
 
-function requestHandler(req, res, store) {
+function requestHandler(req, res, store, limiter) {
   const route = sessionRoute(req.url, req.method);
   if (route !== null) {
+    const check = limiter ?? defaultLimiter;
+    if (route.kind !== "create" && !check.check(route.id)) {
+      sessionJson(res, 429, { error: "rate limited" });
+      return;
+    }
     handleSessionRoute(route, req, res, store ?? sessionStore());
     return;
   }

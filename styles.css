@@ -238,6 +238,21 @@ body {
   min-height: 1.5em;
 }
 
+/* REQ: robustness - the offline banner is visible and hidden by the
+hidden attribute, never by an empty string. */
+#conn-banner {
+  color: #111;
+  background: #f6c945;
+  font-family: system-ui, sans-serif;
+  font-size: 16px;
+  text-align: center;
+  padding: 6px 12px;
+}
+
+#conn-banner[hidden] {
+  display: none;
+}
+
 /* REQ: captured_pieces */
 #captured {
   width: min(92vmin, 512px);

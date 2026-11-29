@@ -347,8 +347,8 @@ async function ensureServerSession(fetchFn, storage, base = "") {
   }
   return created;
 }
-async function fetchVersion(versionUrl = "/version") {
-  const response = await fetch(versionUrl, { cache: "no-store" });
+async function fetchVersion(versionUrl = "/version", fetchFn = fetch) {
+  const response = await fetchFn(versionUrl, { cache: "no-store" });
   const data = await response.json();
   return data.version;
 }
@@ -1381,6 +1381,62 @@ function startClientGame(container2, doc, options) {
   return stop;
 }
 
+// src/reconnect.ts
+function createReconnect(options) {
+  const pollMs = options.pollMs ?? 5e3;
+  const set = options.setTimeout ?? setTimeout;
+  const clear = options.clearTimeout ?? clearTimeout;
+  let down = false;
+  let timer;
+  let stopped = false;
+  const poll = () => {
+    if (stopped) return;
+    timer = void 0;
+    void options.probe().then((reachable) => {
+      if (stopped) return;
+      if (reachable) {
+        noteSuccess();
+      } else {
+        timer = set(() => poll(), pollMs);
+      }
+    });
+  };
+  const arm = () => {
+    if (stopped || timer !== void 0) return;
+    timer = set(() => poll(), pollMs);
+  };
+  function noteFailure() {
+    if (down || stopped) return;
+    down = true;
+    options.onDown();
+    arm();
+  }
+  function noteSuccess() {
+    if (stopped) return;
+    if (down) {
+      down = false;
+      options.onUp();
+    }
+    if (timer !== void 0) {
+      clear(timer);
+      timer = void 0;
+    }
+  }
+  function stop() {
+    stopped = true;
+    if (timer !== void 0) {
+      clear(timer);
+      timer = void 0;
+    }
+  }
+  return {
+    noteFailure,
+    noteSuccess,
+    isDown: () => down,
+    stop
+  };
+}
+
 // src/main.ts
 var container = document.getElementById("board");
 if (container === null) {
@@ -1415,11 +1471,41 @@ async function boot() {
     return;
   }
   const sessionId = session.id;
+  const banner = document.getElementById("conn-banner");
+  const showBanner = (text) => {
+    if (banner === null) return;
+    if (text === null) {
+      banner.setAttribute("hidden", "");
+      banner.textContent = "";
+    } else {
+      banner.removeAttribute("hidden");
+      banner.textContent = text;
+    }
+  };
+  const watch = createReconnect({
+    probe: async () => await fetchSessionState(fetch, sessionId).catch(() => null) !== null,
+    onDown: () => showBanner("Servern svarar inte. Partiet ligger kvar p\xE5 servern \u2013 f\xF6rs\xF6ker ansluta igen\u2026"),
+    onUp: () => {
+      showBanner(null);
+      location.reload();
+    },
+    pollMs: 5e3
+  });
+  const watchedFetch = (async (input, init) => {
+    try {
+      const response = await fetch(input, init);
+      watch.noteSuccess();
+      return response;
+    } catch (error) {
+      watch.noteFailure();
+      throw error;
+    }
+  });
   startClientGame(root, document, {
-    sender: async (action) => postSessionAction(fetch, sessionId, action),
+    sender: async (action) => postSessionAction(watchedFetch, sessionId, action),
     initial: session,
     fetchAnalysis: async (fen) => {
-      const answer = await fetchEngineAnalysis(fetch, sessionId, { multipv: 1, depth: 12 });
+      const answer = await fetchEngineAnalysis(watchedFetch, sessionId, { multipv: 1, depth: 12 });
       if (answer === null || answer.fen !== fen) return null;
       return answer;
     },
@@ -1467,7 +1553,7 @@ async function boot() {
     pollIntervalMs: 5e3,
     getVersion: async () => {
       try {
-        return await fetchVersion();
+        return await fetchVersion("/version", watchedFetch);
       } catch (error) {
         console.warn("version poll failed", error);
         throw error;

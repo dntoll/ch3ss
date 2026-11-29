@@ -7,9 +7,11 @@
 // REQ: stockfish_engine, maia_engine - hint rows and computer replies are
 // computed on the server through the native pool and onnxruntime-node.
 import { startClientGame } from "./client_game.ts";
+import { createReconnect } from "./reconnect.ts";
 import {
   ensureServerSession,
   fetchEngineAnalysis,
+  fetchSessionState,
   fetchVersion,
   postSessionAction,
 } from "./session_client.ts";
@@ -57,15 +59,51 @@ async function boot(): Promise<void> {
     return;
   }
   const sessionId = session.id;
+  // REQ: robustness - any completed HTTP answer means the server is
+  // reachable; only a network failure counts as down. The banner says so
+  // plainly, and on reconnect the page reloads from the server-owned
+  // position, so no game is lost.
+  const banner = document.getElementById("conn-banner");
+  const showBanner = (text: string | null): void => {
+    if (banner === null) return;
+    if (text === null) {
+      banner.setAttribute("hidden", "");
+      banner.textContent = "";
+    } else {
+      banner.removeAttribute("hidden");
+      banner.textContent = text;
+    }
+  };
+  const watch = createReconnect({
+    probe: async () =>
+      (await fetchSessionState(fetch, sessionId).catch(() => null)) !== null,
+    onDown: () =>
+      showBanner("Servern svarar inte. Partiet ligger kvar på servern – försöker ansluta igen…"),
+    onUp: () => {
+      showBanner(null);
+      location.reload();
+    },
+    pollMs: 5000,
+  });
+  const watchedFetch: typeof fetch = (async (input, init) => {
+    try {
+      const response = await fetch(input, init);
+      watch.noteSuccess();
+      return response;
+    } catch (error) {
+      watch.noteFailure();
+      throw error;
+    }
+  }) as typeof fetch;
   // REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, computer_opponent, engine_opponent, engine_hints
   // REQ: server_sessions, server_analysis - every game-changing action
   // goes to the server; the client renders the returned position.
   startClientGame(root, document, {
     sender: async (action: ServerAction) =>
-      postSessionAction(fetch, sessionId, action),
+      postSessionAction(watchedFetch, sessionId, action),
     initial: session,
     fetchAnalysis: async (fen: string) => {
-      const answer = await fetchEngineAnalysis(fetch, sessionId, { multipv: 1, depth: 12 });
+      const answer = await fetchEngineAnalysis(watchedFetch, sessionId, { multipv: 1, depth: 12 });
       if (answer === null || answer.fen !== fen) return null;
       return answer;
     },
@@ -113,7 +151,7 @@ async function boot(): Promise<void> {
     pollIntervalMs: 5000,
     getVersion: async () => {
       try {
-        return await fetchVersion();
+        return await fetchVersion("/version", watchedFetch);
       } catch (error) {
         console.warn("version poll failed", error);
         throw error;

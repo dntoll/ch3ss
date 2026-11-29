@@ -494,6 +494,32 @@ Covered by: tests/hints.test.ts (verdicts, plain-word evals, frequency
 words, row rendering), tests/opponent.test.ts (hint refresh) and
 tests/thin_client.test.ts (server hint rows without worker engines).
 
+## robustness
+
+Sessions are cheap for the server to hold but engine searches are not:
+each session id gets at most 120 session-scoped requests per minute
+(create is exempt — it carries no id yet); over-budget answers are 429
+instead of loading the engines. Searches serialize per session, the
+native pool caps concurrent Stockfish processes at 2, every search has a
+thinking-time cap, and a superseded search resolves to 409.
+The client notices when the server stops answering: any completed HTTP
+answer counts as reachable, only a network failure counts as down. A
+yellow banner says so plainly and probing continues every 5 s; on
+reconnect the page reloads from the server-owned position, so no game is
+lost (view setup survives in localStorage). Measured server response
+times on this host (2 CPUs, native Stockfish 17, onnxruntime-node;
+single samples): new session with render payload ~2 ms, human move with
+fresh payload ~260 ms, classic engine reply ~instant, Stockfish level-3
+reply with analysis ~0.7 s, engine analysis (MultiPV 3, depth 12)
+~0.7 s uncached / ~0 ms on FEN cache hit, full-context coach ~0.4 s
+uncached / ~1 ms cached.
+
+Covered by: tests/server_ratelimit.test.js (unit: budget, per-session
+isolation, window rollover; HTTP: 429 with body), tests/reconnect.test.ts
+(quiet while reachable, down-announce once, background poll, up-reload,
+success recovery), tests/client_bundle.test.js (no engine code paths
+that could stall the client).
+
 ## coach_teacher
 
 A toggleable teacher row below the engine hints. When enabled, the
