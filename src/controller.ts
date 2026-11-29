@@ -492,7 +492,6 @@ export async function engineComputerMove(
 export interface EngineHintDeps {
   readonly stockfish?: Engine | null;
   readonly maia?: Engine | null;
-  readonly stockfishLevel?: EngineLevel;
   readonly maiaRating?: number;
 }
 
@@ -584,8 +583,11 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
   let fetched = false;
   if (state.showStockfishHints && deps.stockfish) {
     try {
+      // Analysis always runs at full strength: Skill Level and Elo limits
+      // deliberately weaken and randomise play, which would make both the
+      // verdict baseline and the recommended move unreliable.
       const analysis = await deps.stockfish.analyse(fen, {
-        level: deps.stockfishLevel ?? state.aiLevel,
+        skill: 20,
         multipv: 1,
         depth: 12,
       });

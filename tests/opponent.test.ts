@@ -381,6 +381,30 @@ describe("engine hint refresh", () => {
     assert.equal(words.stockfishHint, "White is winning.");
   });
 
+  it("analyses at full strength regardless of play level", async () => {
+    let seen: Record<string, unknown> | null = null;
+    const recording = new FakeEngine(
+      "stockfish",
+      { id: 0, fen: "", best: null, score: { cp: 20, mate: null }, depth: 12, pv: [], moveProbs: [] },
+      null,
+    );
+    const engine: Engine = {
+      kind: "stockfish",
+      bestMove: (fen) => recording.bestMove(fen),
+      analyse: (fen, limits) => {
+        seen = { ...(limits as Record<string, unknown>) };
+        return recording.analyse(fen);
+      },
+      stop: () => {},
+      dispose: () => {},
+    };
+    const low: GameState = { ...createGame(), showStockfishHints: true, aiLevel: 1 };
+    await refreshEngineHints(low, { stockfish: engine });
+    assert.ok(seen !== null);
+    assert.equal((seen as Record<string, unknown>).level, undefined);
+    assert.equal((seen as Record<string, unknown>).skill, 20);
+  });
+
   it("names the most common human move with its share", async () => {
     const on: GameState = { ...createGame(), showMaiaHints: true, maiaRating: 1500 };
     const next = await refreshEngineHints(on, {

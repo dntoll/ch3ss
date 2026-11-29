@@ -376,7 +376,9 @@ Two toggleable hint rows computed from PositionFacts and MoveFacts, never
 from UI logic: Stockfish keeps one verdict per side (White's e4, Black's
 e5, ...) with the evaluation in plain words, and always recommends the
 best next move; Maia names the most common move at the player's rating
-with its share. Strings are computed by pure helpers and rendered as-is.
+with its share. Stockfish analysis always runs at full strength — Skill
+Level and Elo limits only weaken play, never hints. Strings are computed
+by pure helpers and rendered as-is.
 Enabled rows show an Analyzing placeholder while engines boot, name an
 unavailable engine instead of going quiet, and never replay the move
 animation; worker errors fail pending work and unanswered searches time
