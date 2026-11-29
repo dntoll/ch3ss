@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "build": "tsc -p tsconfig.build.json && esbuild vendor/js-chess-engine-entry.js --bundle --format=esm --outfile=public/js/js-chess-engine.js --log-level=error && esbuild src/engines/js_worker.ts --bundle --format=iife --outfile=public/js/workers/js-engine.js --log-level=error && esbuild src/engines/maia_worker.ts --bundle --format=iife --outfile=public/js/workers/maia-engine.js --log-level=error && mkdir -p public/maia/ort && cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm public/maia/ort/",
+    "build": "esbuild src/main.ts --bundle --format=esm --outfile=public/js/main.js --log-level=error && esbuild src/engines/maia_worker.ts --bundle --format=iife --outfile=public/js/workers/maia-engine.js --log-level=error && mkdir -p public/maia/ort && cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm public/maia/ort/",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts tests/*.test.js"
   },

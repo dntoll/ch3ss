@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { engineChooseMove, parseEngineLevel } from "../src/engine.ts";
+import { engineChooseMove } from "../src/engine.ts";
+import { parseEngineLevel } from "../src/option_parsers.ts";
 import { allLegalMoves, applyMove, createInitialBoard } from "../src/model.ts";
 import { initialCastlingRights } from "../src/model.ts";
 

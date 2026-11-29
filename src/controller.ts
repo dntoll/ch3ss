@@ -12,16 +12,25 @@ import {
   toFen,
 } from "./model.ts";
 import type { Board, CastlingRights, Color, GameOutcome, Move, Position } from "./model.ts";
-import { engineChooseMove, parseEngineLevel } from "./engine.ts";
-import type { EngineChooser, EngineLevel } from "./engine.ts";
-import type { AnalyseProgress, BestMoveResult, Engine, EngineLimits, EngineScore } from "./engines/types.ts";
+import { engineChooseMove } from "./engine.ts";
+import type { EngineChooser } from "./engine.ts";
+import type { EngineLevel } from "./option_parsers.ts";
+import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
+import type { AnalyseProgress, Engine } from "./engines/types.ts";
+import type { EngineScore } from "./engines/types.ts";
 import { coachRequestFor, fetchCoachAdvice } from "./coach.ts";
 import {
-  describeEval,
-  maiaFrequencyWord,
-  moveEvalLoss,
-  moveVerdict,
-} from "./hints/engine_hints.ts";
+  analyzingProgress,
+  engineComputerMove,
+  evalGraphPoints,
+  markEnginesUnavailable,
+  placeholderHints,
+  refreshEngineHints,
+} from "./engine_client.ts";
+import type { EngineHintDeps } from "./engine_client.ts";
+import { chooseRandomMove, snapshotOf } from "./engine_client.ts";
+import type { PositionSnapshot } from "./engine_client.ts";
+import { watchForUpdates } from "./session_client.ts";
 import { controlOf } from "./analysis/control.ts";
 import { diffMove } from "./analysis/diff.ts";
 import { findHanging } from "./analysis/hanging.ts";
@@ -31,6 +40,7 @@ import { toSan } from "./analysis/san.ts";
 import { algebraic } from "./analysis/squares.ts";
 import type { ServerAction } from "./session_client.ts";
 import { findThreats } from "./analysis/threats.ts";
+import { viewPrefsOf } from "./view_prefs.ts";
 import { renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { BoardArrow, DocumentLike, ElementLike } from "./view.ts";
 
@@ -40,16 +50,6 @@ export type GameMode = "two-player" | "vs-computer";
 // Classic is the bundled js-chess-engine; the others run behind the
 // Engine interface in Web Workers.
 export type OpponentKind = "classic" | "stockfish" | "maia";
-
-export function parseOpponentKind(value: unknown): OpponentKind {
-  return value === "stockfish" || value === "maia" ? value : "classic";
-}
-
-export function parseMaiaRating(value: unknown): number {
-  const rating = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(rating)) return 1500;
-  return Math.min(2600, Math.max(600, Math.round(rating)));
-}
 
 // REQ: diff_preview - preview of the hovered candidate move: control
 // swings, weakened squares, new threat targets, and opened/closed lines.
@@ -70,29 +70,6 @@ export interface HoverDiff {
 export interface HintEval {
   readonly fen: string;
   readonly score: EngineScore | null;
-}
-
-// REQ: takeback - a restorable position: the board plus the cached engine
-// calculations. UI preferences (toggles, orientation, opponent) live on
-// and stay untouched by undo and redo.
-export interface PositionSnapshot {
-  readonly board: Board;
-  readonly turn: Color;
-  readonly selected: Position | null;
-  readonly legalTargets: Position[];
-  readonly enPassantTarget: Position | null;
-  readonly castlingRights: CastlingRights;
-  readonly status: GameOutcome;
-  readonly winner: Color | null;
-  readonly inCheck: boolean;
-  readonly stockfishHint: string | null;
-  readonly maiaHint: string | null;
-  readonly hintFen: string | null;
-  readonly hintEval: HintEval | null;
-  readonly lastMove: Move[] | null;
-  readonly lastMoveSan: string | null;
-  readonly whiteVerdict: string | null;
-  readonly blackVerdict: string | null;
 }
 
 export interface GameState {
@@ -347,30 +324,6 @@ export function advanceAfterMove(
   };
 }
 
-// REQ: takeback - snapshot the restorable part of a position: the board
-// plus the cached engine verdicts, without UI preferences or history.
-export function snapshotOf(state: GameState): PositionSnapshot {
-  return {
-    board: state.board,
-    turn: state.turn,
-    selected: state.selected,
-    legalTargets: state.legalTargets,
-    enPassantTarget: state.enPassantTarget,
-    castlingRights: state.castlingRights,
-    status: state.status,
-    winner: state.winner,
-    inCheck: state.inCheck,
-    stockfishHint: state.stockfishHint,
-    maiaHint: state.maiaHint,
-    hintFen: state.hintFen,
-    hintEval: state.hintEval,
-    lastMove: state.lastMove,
-    lastMoveSan: state.lastMoveSan,
-    whiteVerdict: state.whiteVerdict,
-    blackVerdict: state.blackVerdict,
-  };
-}
-
 function restoreSnapshot(state: GameState, snapshot: PositionSnapshot): GameState {
   return {
     ...state,
@@ -439,12 +392,6 @@ export function undoFullMove(state: GameState): GameState {
   return next;
 }
 
-// REQ: computer_opponent
-export function chooseRandomMove(moves: readonly Move[], random: () => number = Math.random): Move | null {
-  if (moves.length === 0) return null;
-  return moves[Math.floor(random() * moves.length) % moves.length];
-}
-
 function sameMove(a: Move, b: Move): boolean {
   return (
     a.fromFile === b.fromFile &&
@@ -469,231 +416,6 @@ export function maybeComputerMove(
   const move = pick !== null && all.some((m) => sameMove(m, pick)) ? pick : chooseRandomMove(all, random);
   if (move === null) return state;
   return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
-}
-
-// REQ: engine_opponent - per-engine play limits for the Engine interface.
-export function engineLimitsFor(kind: OpponentKind, state: GameState): EngineLimits {
-  if (kind === "stockfish") return { level: state.aiLevel };
-  if (kind === "maia") return { elo: state.maiaRating, temperature: 1 };
-  return {};
-}
-
-// REQ: engine_opponent - one computer reply through an Engine. A stale or
-// failed answer falls back to the classic synchronous engine so the game
-// never stalls on the computer's turn.
-export async function engineComputerMove(
-  state: GameState,
-  engine: Engine,
-  fallback: EngineChooser = (board, turn, rights, target) =>
-    engineChooseMove(board, turn, rights, target, state.aiLevel),
-  random: () => number = Math.random,
-): Promise<GameState> {
-  if (state.mode !== "vs-computer" || state.turn === state.humanColor || state.status !== "playing") {
-    return state;
-  }
-  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-  let result: BestMoveResult | null = null;
-  try {
-    result = await engine.bestMove(fen, engineLimitsFor(state.opponent, state));
-  } catch {
-    result = null;
-  }
-  if (result === null || result.fen !== fen || result.move === null) {
-    return maybeComputerMove(state, fallback, random);
-  }
-  const all = allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights);
-  const match = all.find(
-    (move) =>
-      algebraic(move.fromFile, move.fromRow) === result.move?.from &&
-      algebraic(move.toFile, move.toRow) === result.move?.to,
-  );
-  const move = match ?? chooseRandomMove(all, random);
-  if (move === null) return state;
-  return advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
-}
-
-// REQ: engine_hints
-export interface EngineHintDeps {
-  readonly stockfish?: Engine | null;
-  readonly maia?: Engine | null;
-  readonly maiaRating?: number;
-}
-
-// REQ: eval_graph - white-perspective eval points, one per analysed
-// position, for the sparkline above the board. Mate is pegged past the
-// centipawn clamp; positions without a fresh analysis leave gaps.
-export const EVAL_GRAPH_CLAMP = 1000;
-export const EVAL_GRAPH_MATE = 1200;
-
-export function graphValueForScore(score: EngineScore | null, turn: Color): number | null {
-  if (score === null) return null;
-  if (score.mate !== null) {
-    const sign = score.mate > 0 ? 1 : -1;
-    return (turn === "white" ? sign : -sign) * EVAL_GRAPH_MATE;
-  }
-  const value = turn === "white" ? score.cp : -score.cp;
-  return Math.min(EVAL_GRAPH_CLAMP, Math.max(-EVAL_GRAPH_CLAMP, value));
-}
-
-export function evalGraphPoints(state: GameState): (number | null)[] {
-  // REQ: eval_graph - from the human player's point of view against the
-  // computer (up is good for you), else White's.
-  const perspective: Color = state.mode === "vs-computer" ? state.humanColor : "white";
-  const snapshots = [...state.past, snapshotOf(state)];
-  return snapshots.map((snapshot) => {
-    if (snapshot.hintEval === null) return null;
-    const fen = toFen(snapshot.board, snapshot.turn, snapshot.castlingRights, snapshot.enPassantTarget);
-    if (snapshot.hintEval.fen !== fen || snapshot.hintEval.score === null) return null;
-    const value = graphValueForScore(snapshot.hintEval.score, snapshot.turn);
-    if (value === null) return null;
-    const oriented = perspective === "white" ? value : -value;
-    return oriented === 0 ? 0 : oriented;
-  });
-}
-
-function sanForUci(state: GameState, from: string, to: string): string | null {
-  for (const move of allLegalMoves(
-    state.board,
-    state.turn,
-    state.enPassantTarget,
-    state.castlingRights,
-  )) {
-    if (algebraic(move.fromFile, move.fromRow) === from && algebraic(move.toFile, move.toRow) === to) {
-      return toSan(state.board, move, state.enPassantTarget, state.castlingRights);
-    }
-  }
-  return null;
-}
-
-function capitalize(word: string): string {
-  return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
-}
-
-// REQ: engine_hints - name an engine that cannot answer instead of going
-// quiet; a later refresh retries.
-export function markEnginesUnavailable(state: GameState): GameState {
-  return {
-    ...state,
-    stockfishHint:
-      state.showStockfishHints && state.stockfishHint === null
-        ? "Stockfish is unavailable right now"
-        : state.stockfishHint,
-    maiaHint:
-      state.showMaiaHints && state.maiaHint === null ? "Maia is unavailable right now" : state.maiaHint,
-  };
-}
-
-// REQ: engine_hints - placeholder rows while the first answers load, so an
-// enabled hint never looks dead while engines boot or download.
-export function placeholderHints(state: GameState): GameState {
-  return {
-    ...state,
-    stockfishHint:
-      state.showStockfishHints && state.stockfishHint === null ? "Analyzing…" : state.stockfishHint,
-    maiaHint: state.showMaiaHints && state.maiaHint === null ? "Analyzing…" : state.maiaHint,
-  };
-}
-
-// REQ: engine_hints - progress text for the hint row while Stockfish is
-// still searching, so an enabled hint never looks stuck on a slow device.
-export function analyzingProgress(depthSeen: number, depthTarget: number): string {
-  return `Analyzing… depth ${depthSeen}/${depthTarget}`;
-}
-
-// REQ: engine_hints - refresh the toggleable engine hint rows. Pure facts
-// in, rendered strings out; stale answers (wrong fen) are ignored and
-// engine failures keep the previous strings.
-export async function refreshEngineHints(
-  state: GameState,
-  deps: EngineHintDeps,
-  onProgress?: AnalyseProgress,
-): Promise<GameState> {
-  if ((!state.showStockfishHints && !state.showMaiaHints) || state.status !== "playing") {
-    return state;
-  }
-  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-  if (state.hintFen === fen) return state;
-  let { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict } = state;
-  let fetched = false;
-  if (state.showStockfishHints && deps.stockfish) {
-    try {
-      // Analysis always runs at full strength: Skill Level and Elo limits
-      // deliberately weaken and randomise play, which would make both the
-      // verdict baseline and the recommended move unreliable.
-      const analysis = await deps.stockfish.analyse(
-        fen,
-        {
-          skill: 20,
-          multipv: 1,
-          depth: 12,
-        },
-        onProgress,
-      );
-      if (analysis.fen === fen && analysis.score !== null) {
-        const words = describeEval(analysis.score, state.turn === "white" ? "w" : "b");
-        const previous =
-          state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
-        const verdict = moveVerdict(moveEvalLoss(previous, analysis.score));
-        if (verdict !== null && state.lastMoveSan !== null) {
-          const mover = state.turn === "white" ? "black" : "white";
-          const sentence = `${capitalize(mover)} ${state.lastMoveSan}: ${verdict}`;
-          if (mover === "white") whiteVerdict = sentence;
-          else blackVerdict = sentence;
-        }
-        const bestSan =
-          analysis.best === null
-            ? null
-            : (sanForUci(state, analysis.best.from, analysis.best.to) ??
-              `${analysis.best.from}${analysis.best.to}${analysis.best.promotion ?? ""}`);
-        const parts: string[] = [];
-        if (whiteVerdict !== null) parts.push(whiteVerdict);
-        if (blackVerdict !== null) parts.push(blackVerdict);
-        parts.push(words);
-        if (bestSan !== null) {
-          parts.push(`Best for ${state.turn === "white" ? "White" : "Black"}: ${bestSan}`);
-        }
-        stockfishHint = parts.join(". ") + ".";
-        hintEval = { fen, score: analysis.score };
-        fetched = true;
-      }
-    } catch {
-      // Keep the previous hint strings when the engine fails, but say so
-      // when there is nothing to keep.
-      if (stockfishHint === null) stockfishHint = "Stockfish is unavailable right now";
-      console.warn("stockfish hint refresh failed");
-    }
-  }
-  if (state.showMaiaHints && deps.maia) {
-    try {
-      const rating = deps.maiaRating ?? state.maiaRating;
-      const analysis = await deps.maia.analyse(fen, { elo: rating, multipv: 3 });
-      const top = analysis.moveProbs[0];
-      if (analysis.fen === fen && top !== undefined) {
-        const san =
-          sanForUci(state, top.move.from, top.move.to) ??
-          `${top.move.from}${top.move.to}${top.move.promotion ?? ""}`;
-        const percent = Math.round(top.probability * 100);
-        maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${rating} play ${san} (${percent}%)`;
-        fetched = true;
-      }
-    } catch {
-      if (maiaHint === null) maiaHint = "Maia is unavailable right now";
-      console.warn("maia hint refresh failed");
-    }
-  }
-  // A hint answer always arrives after the move animation played: never
-  // replay it when the rows render. Only advance hintFen on an answer so a
-  // failure retries instead of going quiet.
-  return {
-    ...state,
-    stockfishHint,
-    maiaHint,
-    hintFen: fetched ? fen : state.hintFen,
-    hintEval,
-    whiteVerdict,
-    blackVerdict,
-    animation: null,
-  };
 }
 
 export interface ThreatArrow {
@@ -1109,58 +831,6 @@ export function loadGame(storage: StorageLike): GameState | null {
   }
 }
 
-// REQ: auto_reload
-export async function fetchVersion(versionUrl = "/version"): Promise<string> {
-  const response = await fetch(versionUrl, { cache: "no-store" });
-  const data = (await response.json()) as { version: string };
-  return data.version;
-}
-
-// REQ: auto_reload
-export async function checkForUpdate(
-  currentVersion: string | null,
-  getVersion: () => Promise<string>,
-): Promise<{ changed: boolean; latest: string | null }> {
-  try {
-    const latest = await getVersion();
-    return { changed: currentVersion !== null && latest !== currentVersion, latest };
-  } catch {
-    return { changed: false, latest: null };
-  }
-}
-
-export interface UpdateWatcherOptions {
-  readonly getVersion: () => Promise<string>;
-  readonly onNewVersion: () => void;
-  readonly onVersion?: (version: string) => void;
-  readonly pollIntervalMs: number;
-}
-
-// REQ: auto_reload
-export function watchForUpdates(options: UpdateWatcherOptions): () => void {
-  let currentVersion: string | null = null;
-  let active = true;
-  const poll = async (): Promise<void> => {
-    if (!active) return;
-    const { changed, latest } = await checkForUpdate(currentVersion, options.getVersion);
-    if (!active) return;
-    if (latest !== null) {
-      currentVersion = latest;
-      options.onVersion?.(latest);
-    }
-    if (changed) {
-      active = false;
-      clearInterval(timer);
-      options.onNewVersion();
-    }
-  };
-  const timer = setInterval(poll, options.pollIntervalMs);
-  return () => {
-    active = false;
-    clearInterval(timer);
-  };
-}
-
 // REQ: smart_hints - perspective-mapped attacker counts from the
 // analysis module (pin- and king-aware).
 export function smartControlCounts(
@@ -1245,37 +915,6 @@ export interface StartGameOptions {
 // (saved) game.
 export type ScreenName = "menu" | "setup" | "settings" | "about" | "game";
 
-// REQ: server_sessions - view-only preferences stay on the client: they
-// are reapplied over every server-provided position so adopting the
-// authoritative state never flips the user's toggles or board orientation.
-function viewPrefsOf(state: GameState): {
-  readonly orientation: Color;
-  readonly autoFlip: boolean;
-  readonly hints: boolean;
-  readonly smartHints: boolean;
-  readonly showPins: boolean;
-  readonly showHanging: boolean;
-  readonly showThreats: boolean;
-  readonly showOverload: boolean;
-  readonly showStockfishHints: boolean;
-  readonly showMaiaHints: boolean;
-  readonly showCoachHints: boolean;
-} {
-  return {
-    orientation: state.orientation,
-    autoFlip: state.autoFlip,
-    hints: state.hints,
-    smartHints: state.smartHints,
-    showPins: state.showPins,
-    showHanging: state.showHanging,
-    showThreats: state.showThreats,
-    showOverload: state.showOverload,
-    showStockfishHints: state.showStockfishHints,
-    showMaiaHints: state.showMaiaHints,
-    showCoachHints: state.showCoachHints,
-  };
-}
-
 // REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, control_hints, computer_opponent
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
   // REQ: server_sessions - boot from the server truth when the caller
@@ -1345,7 +984,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   const engineFor = (kind: OpponentKind): Engine | null =>
     kind === "classic" ? null : (options?.createEngine?.(kind) ?? null);
   // REQ: engine_opponent - worker engines answer asynchronously; a stale
-  // answer (the position moved on) is dropped by fen comparison.
+  // answer (the position moved on) is dropped by fen comparison. A failed
+  // answer names the outage instead of stalling or playing a wrong move.
   const scheduleEngineMove = (engine: Engine): void => {
     if (computerTimer !== undefined) {
       clearTimeout(computerTimer);
@@ -1357,18 +997,55 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     computerTimer = setTimeout(
       () => {
         computerTimer = undefined;
-        void engineComputerMove(pending, engine).then((next) => {
-          if (
-            next === pending ||
-            toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen
-          ) {
+        void engineComputerMove(pending, engine).then((move) => {
+          if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
             return;
           }
-          commitComputerReply(next);
+          const sender = options?.serverSend ?? null;
+          if (move === null) {
+            if (sender === null) {
+              // Local classic fallback keeps the game moving, as before.
+              state = maybeComputerMove(pending, chooseClassic());
+              persist();
+              render();
+              state = { ...state, animation: null };
+              refreshHints();
+            } else {
+              state = markEnginesUnavailable(state);
+              render();
+            }
+            return;
+          }
+          if (sender !== null) {
+            // REQ: server_sessions - the reply is posted as a regular move
+            // so the server history never misses a move.
+            void sender({
+              type: "move",
+              from: algebraic(move.fromFile, move.fromRow),
+              to: algebraic(move.toFile, move.toRow),
+            }).then((adopted) => {
+              if (adopted !== null) adoptServerState(adopted);
+              else state = advanceAfterMove(pending, move.fromFile, move.fromRow, move.toFile, move.toRow);
+              persist();
+              render();
+              state = { ...state, animation: null };
+              refreshHints();
+            });
+            return;
+          }
+          state = advanceAfterMove(pending, move.fromFile, move.fromRow, move.toFile, move.toRow);
+          persist();
+          render();
+          state = { ...state, animation: null };
+          refreshHints();
         });
       },
       options?.computerDelayMs ?? 400,
     );
+  };
+  const chooseClassic = (): EngineChooser => {
+    const level = state.aiLevel;
+    return (board, turn, rights, target) => engineChooseMove(board, turn, rights, target, level);
   };
   const scheduleComputerMove = (): void => {
     if (computerTimer !== undefined) {
@@ -1376,52 +1053,42 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       computerTimer = undefined;
     }
     if (state.mode === "vs-computer" && state.turn !== state.humanColor && state.status === "playing") {
-      if (state.opponent !== "classic") {
-        const engine = engineFor(state.opponent);
-        if (engine !== null) {
-          scheduleEngineMove(engine);
+      if (state.opponent === "classic") {
+        const sender = options?.serverSend ?? null;
+        if (sender !== null) {
+          // REQ: server_analysis - the classic reply is computed on the server.
+          void sender({ type: "computerMove" }).then((adopted) => {
+            if (adopted === null) {
+              console.warn("server action failed; keeping the last known position");
+              return;
+            }
+            adoptServerState(adopted);
+            persist();
+            render();
+            state = { ...state, animation: null };
+            refreshHints();
+          });
           return;
         }
+        const choose = chooseClassic();
+        computerTimer = setTimeout(
+          () => {
+            computerTimer = undefined;
+            state = maybeComputerMove(state, choose);
+            persist();
+            render();
+            state = { ...state, animation: null };
+            refreshHints();
+          },
+          options?.computerDelayMs ?? 400,
+        );
+        return;
       }
-      const choose: EngineChooser = (board, turn, rights, target) =>
-        engineChooseMove(board, turn, rights, target, state.aiLevel);
-      computerTimer = setTimeout(
-        () => {
-          computerTimer = undefined;
-          commitComputerReply(maybeComputerMove(state, choose));
-        },
-        options?.computerDelayMs ?? 400,
-      );
+      const engine = engineFor(state.opponent);
+      if (engine !== null) {
+        scheduleEngineMove(engine);
+      }
     }
-  };
-  // REQ: server_sessions - in server mode the computer's reply is posted
-  // as a regular move action so the server history never misses a move.
-  // The reply was computed from the live position, so the server accepts
-  // it like any legal move; if the post fails the locally computed reply
-  // still shows and the next action resynchronises.
-  const commitComputerReply = (next: GameState): void => {
-    const sender = options?.serverSend ?? null;
-    const primary = sender !== null && next !== state ? (next.lastMove?.[0] ?? null) : null;
-    if (sender === null || primary === null) {
-      state = next;
-      persist();
-      render();
-      state = { ...state, animation: null };
-      refreshHints();
-      return;
-    }
-    void sender({
-      type: "move",
-      from: algebraic(primary.fromFile, primary.fromRow),
-      to: algebraic(primary.toFile, primary.toRow),
-    }).then((adopted) => {
-      if (adopted !== null) adoptServerState(adopted);
-      else state = next;
-      persist();
-      render();
-      state = { ...state, animation: null };
-      refreshHints();
-    });
   };
   // REQ: coach_teacher - fetch the teacher answer for the live position.
   // The teacher comments on analysed positions, so this runs after the
@@ -1519,7 +1186,17 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         state = { ...state, stockfishHint: analyzingProgress(depthSeen, depthTarget), animation: null };
         render();
       };
-      request = refreshEngineHints(pending, deps, onProgress);
+      const moveList = allLegalMoves(
+        pending.board,
+        pending.turn,
+        pending.enPassantTarget,
+        pending.castlingRights,
+      ).map((move) => ({
+        from: algebraic(move.fromFile, move.fromRow),
+        to: algebraic(move.toFile, move.toRow),
+        san: toSan(pending.board, move, pending.enPassantTarget, pending.castlingRights),
+      }));
+      request = refreshEngineHints(pending, moveList, deps, onProgress);
       inflightHints.set(flightKey, request);
       const settle = (): void => {
         if (inflightHints.get(flightKey) === request) inflightHints.delete(flightKey);

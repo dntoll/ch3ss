@@ -10,7 +10,8 @@ import {
   moveVerdict,
   withMaiaEval,
 } from "../src/hints/engine_hints.ts";
-import { createGame, markEnginesUnavailable, placeholderHints } from "../src/controller.ts";
+import { createGame } from "../src/controller.ts";
+import { markEnginesUnavailable, placeholderHints } from "../src/engine_client.ts";
 import { renderEngineHints } from "../src/view.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 

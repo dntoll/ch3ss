@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createGame, saveGame, startGame, startNewGame } from "../src/controller.ts";
 import type { GameState } from "../src/controller.ts";
-import type { EngineLevel } from "../src/engine.ts";
+import type { EngineLevel } from "../src/option_parsers.ts";
 import { createInitialBoard } from "../src/model.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 

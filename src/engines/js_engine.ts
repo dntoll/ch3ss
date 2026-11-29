@@ -3,7 +3,8 @@
 // and no human probabilities, so analyse returns the best move with null
 // score and empty moveProbs. Synchronous and fast; the threaded variant
 // lives in js_worker.ts.
-import { engineChooseMove, parseEngineLevel } from "../engine.ts";
+import { engineChooseMove } from "../engine.ts";
+import { parseEngineLevel } from "../option_parsers.ts";
 import { parseFen } from "../analysis/fen.ts";
 import { algebraic } from "../analysis/squares.ts";
 import { isPromotionRank, toLan } from "./moves.ts";

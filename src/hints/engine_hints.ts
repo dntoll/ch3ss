@@ -13,6 +13,11 @@ function otherName(turn: "w" | "b"): string {
   return turn === "w" ? "Black" : "White";
 }
 
+// REQ: engine_hints - sentence-case a mover name for verdict rows.
+export function capitalize(word: string): string {
+  return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
+}
+
 /** Evaluation in plain words from the side to move, never just a number. */
 export function describeEval(score: EngineScore, turn: "w" | "b"): string {
   if (score.mate !== null) {

@@ -4,21 +4,24 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyMove, createInitialBoard, initialCastlingRights, toFen } from "../src/model.ts";
 import type { Engine, EngineAnalysis } from "../src/engines/types.ts";
-import { parseEngineLevel } from "../src/engine.ts";
+import { parseEngineLevel } from "../src/option_parsers.ts";
 import {
   createGame,
-  evalGraphPoints,
   handleSquareClick,
   loadGame,
   redoMove,
-  refreshEngineHints,
   saveGame,
-  snapshotOf,
   startGame,
   startNewGame,
   undoFullMove,
   undoMove,
 } from "../src/controller.ts";
+import { buildPositionPayload } from "../src/position_payload.ts";
+import {
+  evalGraphPoints,
+  refreshEngineHints,
+  snapshotOf,
+} from "../src/engine_client.ts";
 import type { GameState } from "../src/controller.ts";
 import { renderEvalGraph } from "../src/view.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
@@ -185,9 +188,9 @@ describe("evaluation graph", () => {
   it("plots white-perspective scores for every analysed position", async () => {
     const engine = scoringEngine({});
     let state: GameState = { ...createGame(), showStockfishHints: true };
-    state = await refreshEngineHints(state, { stockfish: engine });
+    state = await refreshEngineHints(state, buildPositionPayload(state).moves, { stockfish: engine });
     state = handleSquareClick(handleSquareClick(state, 4, 6), 4, 4);
-    state = await refreshEngineHints(state, { stockfish: engine });
+    state = await refreshEngineHints(state, buildPositionPayload(state).moves, { stockfish: engine });
     const points = evalGraphPoints(state);
     assert.equal(points.length, 2);
     assert.ok(Math.abs((points[0] ?? 9) - 0) < 1e-9);
@@ -199,10 +202,10 @@ describe("evaluation graph", () => {
     const afterFen = scoringFen(applyMove(createInitialBoard(), 4, 6, 4, 4), "black");
     const engine = scoringEngine({ [startFen]: { cp: 30, mate: null } });
     let state: GameState = { ...createGame(), showStockfishHints: true };
-    state = await refreshEngineHints(state, { stockfish: engine });
+    state = await refreshEngineHints(state, buildPositionPayload(state).moves, { stockfish: engine });
     state = handleSquareClick(handleSquareClick(state, 4, 6), 4, 4);
     const mated = scoringEngine({ [afterFen]: { cp: 0, mate: 2 } });
-    state = await refreshEngineHints(state, { stockfish: mated });
+    state = await refreshEngineHints(state, buildPositionPayload(state).moves, { stockfish: mated });
     assert.deepEqual(evalGraphPoints(state), [30, -1200]);
   });
 
@@ -215,7 +218,7 @@ describe("evaluation graph", () => {
       humanColor: "black",
       showStockfishHints: true,
     };
-    state = await refreshEngineHints(state, { stockfish: engine });
+    state = await refreshEngineHints(state, buildPositionPayload(state).moves, { stockfish: engine });
     assert.deepEqual(evalGraphPoints(state), [-30]);
   });
 
@@ -293,9 +296,9 @@ describe("takeback persistence", () => {
   async function playedState(): Promise<GameState> {
     const engine = scoringEngine({});
     let state: GameState = { ...createGame(), showStockfishHints: true };
-    state = await refreshEngineHints(state, { stockfish: engine });
+    state = await refreshEngineHints(state, buildPositionPayload(state).moves, { stockfish: engine });
     state = handleSquareClick(handleSquareClick(state, 4, 6), 4, 4);
-    return refreshEngineHints(state, { stockfish: engine });
+    return refreshEngineHints(state, buildPositionPayload(state).moves, { stockfish: engine });
   }
 
   it("saves and restores the undo history with cached hints", async () => {

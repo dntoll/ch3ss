@@ -1,7 +1,7 @@
 // REQ: engine_interface - the common engine contract. Stockfish and Maia
 // sit behind this interface so the UI and hints never care which engine
 // answers. Moves are language-neutral LAN (e2e4, promotion suffix q/r/b/n).
-import type { EngineLevel } from "../engine.ts";
+import type { EngineLevel } from "../option_parsers.ts";
 
 export type EngineKind = "js-chess-engine" | "stockfish" | "maia";
 

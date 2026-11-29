@@ -1,0 +1,97 @@
+// REQ: server_analysis - view-only preferences stay on the client. They
+// are reapplied over every server-provided position so adopting the
+// authoritative state never flips the user's toggles or board orientation,
+// and they persist in localStorage so a reload keeps the view setup.
+// Importing this module pulls in no game logic, so the client bundle can
+// use it freely.
+import type { Color } from "./model.ts";
+import type { GameState, StorageLike } from "./controller.ts";
+
+export interface ViewPrefs {
+  readonly orientation: Color;
+  readonly autoFlip: boolean;
+  readonly hints: boolean;
+  readonly smartHints: boolean;
+  readonly showPins: boolean;
+  readonly showHanging: boolean;
+  readonly showThreats: boolean;
+  readonly showOverload: boolean;
+  readonly showStockfishHints: boolean;
+  readonly showMaiaHints: boolean;
+  readonly showCoachHints: boolean;
+}
+
+export function viewPrefsOf(state: GameState): ViewPrefs {
+  return {
+    orientation: state.orientation,
+    autoFlip: state.autoFlip,
+    hints: state.hints,
+    smartHints: state.smartHints,
+    showPins: state.showPins,
+    showHanging: state.showHanging,
+    showThreats: state.showThreats,
+    showOverload: state.showOverload,
+    showStockfishHints: state.showStockfishHints,
+    showMaiaHints: state.showMaiaHints,
+    showCoachHints: state.showCoachHints,
+  };
+}
+
+const VIEW_PREFS_KEY = "chess-view-prefs-v1";
+
+function isBool(value: unknown): value is boolean {
+  return value === true || value === false;
+}
+
+// REQ: server_analysis - a missing or corrupt view setup falls back to the
+// server position untouched instead of failing the boot.
+export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
+  let raw: string | null;
+  try {
+    raw = storage.getItem(VIEW_PREFS_KEY);
+  } catch {
+    return null;
+  }
+  if (raw === null) return null;
+  try {
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    if (data.orientation !== "white" && data.orientation !== "black") return null;
+    for (const key of [
+      "autoFlip",
+      "hints",
+      "smartHints",
+      "showPins",
+      "showHanging",
+      "showThreats",
+      "showOverload",
+      "showStockfishHints",
+      "showMaiaHints",
+      "showCoachHints",
+    ] as const) {
+      if (!isBool(data[key])) return null;
+    }
+    return {
+      orientation: data.orientation,
+      autoFlip: data.autoFlip as boolean,
+      hints: data.hints as boolean,
+      smartHints: data.smartHints as boolean,
+      showPins: data.showPins as boolean,
+      showHanging: data.showHanging as boolean,
+      showThreats: data.showThreats as boolean,
+      showOverload: data.showOverload as boolean,
+      showStockfishHints: data.showStockfishHints as boolean,
+      showMaiaHints: data.showMaiaHints as boolean,
+      showCoachHints: data.showCoachHints as boolean,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveViewPrefs(storage: StorageLike, prefs: ViewPrefs): void {
+  try {
+    storage.setItem(VIEW_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Storage unavailable: the view setup lives only in memory.
+  }
+}

@@ -4,7 +4,7 @@
 // Searches carry a generation: stop() aborts the run, and any bestmove
 // from an older generation is discarded. MultiPV analysis maps onto
 // EngineAnalysis and, via engineEvaluationFromAnalysis, onto withEngineEval.
-import { parseEngineLevel } from "../engine.ts";
+import { parseEngineLevel } from "../option_parsers.ts";
 import { parseFen } from "../analysis/fen.ts";
 import type { EngineEvaluation } from "../analysis/stockfish.ts";
 import { parseLan } from "./moves.ts";

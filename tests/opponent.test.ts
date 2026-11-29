@@ -1,17 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createGame, loadGame, saveGame, startGame } from "../src/controller.ts";
 import {
   analyzingProgress,
-  createGame,
   engineComputerMove,
   engineLimitsFor,
-  loadGame,
-  parseMaiaRating,
-  parseOpponentKind,
   refreshEngineHints,
-  saveGame,
-  startGame,
-} from "../src/controller.ts";
+} from "../src/engine_client.ts";
+import { parseMaiaRating, parseOpponentKind } from "../src/option_parsers.ts";
+import { buildPositionPayload } from "../src/position_payload.ts";
 import type { GameState } from "../src/controller.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 import { applyMove, createInitialBoard } from "../src/model.ts";
@@ -206,12 +203,11 @@ describe("engine opponent selection", () => {
 
   it("plays the engine move as the computer", async () => {
     const engine = stockfishEngine({ cp: 30, mate: null });
-    const next = await engineComputerMove(vsComputer(), engine);
-    assert.equal(next.turn, "black");
-    assert.notDeepEqual(next.board, createInitialBoard());
+    const move = await engineComputerMove(vsComputer(), engine);
+    assert.deepEqual(move, { fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 });
   });
 
-  it("falls back to the classic engine when the worker fails", async () => {
+  it("resolves null when the worker fails so the caller can name the outage", async () => {
     const failing = new FakeEngine(
       "stockfish",
       {
@@ -226,11 +222,10 @@ describe("engine opponent selection", () => {
       null,
       true,
     );
-    const next = await engineComputerMove(vsComputer(), failing);
-    assert.equal(next.turn, "black");
+    assert.equal(await engineComputerMove(vsComputer(), failing), null);
   });
 
-  it("uses the fallback when the answer is for a stale position", async () => {
+  it("resolves null for a stale answer instead of playing it", async () => {
     const staleEngine = new FakeEngine(
       "stockfish",
       {
@@ -246,16 +241,35 @@ describe("engine opponent selection", () => {
       false,
       "stale-fen",
     );
-    const knight = { fromFile: 6, fromRow: 7, toFile: 5, toRow: 5 };
-    const next = await engineComputerMove(vsComputer(), staleEngine, () => knight);
-    assert.equal(next.turn, "black");
-    assert.deepEqual(next.board[5][5], { type: "knight", color: "white" });
+    assert.equal(await engineComputerMove(vsComputer(), staleEngine), null);
   });
 
-  it("leaves the state alone when it is not the computer's turn", async () => {
+  it("plays a random legal move when the engine suggests an illegal one", async () => {
+    const dishonest = new FakeEngine(
+      "stockfish",
+      {
+        id: 7,
+        fen: "",
+        best: { from: "e2", to: "e5" },
+        score: { cp: 30, mate: null },
+        depth: 12,
+        pv: ["e2e5"],
+        moveProbs: [],
+      },
+      { from: "e2", to: "e5" },
+    );
+    assert.deepEqual(await engineComputerMove(vsComputer(), dishonest, () => 0), {
+      fromFile: 0,
+      fromRow: 6,
+      toFile: 0,
+      toRow: 5,
+    });
+  });
+
+  it("resolves null when it is not the computer's turn", async () => {
     const engine = stockfishEngine({ cp: 30, mate: null });
     const human = { ...vsComputer(), turn: "black" as const };
-    assert.equal(await engineComputerMove(human, engine), human);
+    assert.equal(await engineComputerMove(human, engine), null);
   });
 
   it("persists the opponent, rating and hint toggles", () => {
@@ -292,9 +306,9 @@ describe("engine opponent selection", () => {
 describe("engine hint refresh", () => {
   it("leaves the state alone when hints are off or the game is over", async () => {
     const state = createGame();
-    assert.equal(await refreshEngineHints(state, { stockfish: stockfishEngine({ cp: 1, mate: null }) }), state);
+    assert.equal(await refreshEngineHints(state, buildPositionPayload(state).moves, { stockfish: stockfishEngine({ cp: 1, mate: null }) }), state);
     const over = { ...state, showStockfishHints: true, status: "checkmate" as const };
-    assert.equal(await refreshEngineHints(over, { stockfish: stockfishEngine({ cp: 1, mate: null }) }), over);
+    assert.equal(await refreshEngineHints(over, buildPositionPayload(over).moves, { stockfish: stockfishEngine({ cp: 1, mate: null }) }), over);
   });
 
   it("never replays the move animation when hints resolve", async () => {
@@ -303,7 +317,7 @@ describe("engine hint refresh", () => {
       showStockfishHints: true,
       animation: [{ fromFile: 4, fromRow: 6, toFile: 4, toRow: 4 }],
     };
-    const next = await refreshEngineHints(on, {
+    const next = await refreshEngineHints(on, buildPositionPayload(on).moves, {
       stockfish: stockfishEngine({ cp: 30, mate: null }),
     });
     assert.equal(next.animation, null);
@@ -312,7 +326,7 @@ describe("engine hint refresh", () => {
 
   it("grades the last move in plain words on the second refresh", async () => {
     const on: GameState = { ...createGame(), showStockfishHints: true };
-    const first = await refreshEngineHints(on, {
+    const first = await refreshEngineHints(on, buildPositionPayload(on).moves, {
       stockfish: stockfishEngine({ cp: 120, mate: null }),
     });
     assert.equal(first.stockfishHint, "White is better. Best for White: e4.");
@@ -326,7 +340,7 @@ describe("engine hint refresh", () => {
       stockfishHint: null,
       hintFen: null,
     };
-    const second = await refreshEngineHints(afterMove, {
+    const second = await refreshEngineHints(afterMove, buildPositionPayload(afterMove).moves, {
       stockfish: stockfishEngine({ cp: 30, mate: null }),
     });
     assert.equal(
@@ -347,7 +361,7 @@ describe("engine hint refresh", () => {
       showStockfishHints: true,
       hintEval: { fen: "old", score: { cp: 120, mate: null } },
     };
-    const gradedWhite = await refreshEngineHints(whiteMove, {
+    const gradedWhite = await refreshEngineHints(whiteMove, buildPositionPayload(whiteMove).moves, {
       stockfish: stockfishEngine({ cp: 30, mate: null }, { from: "e7", to: "e5" }),
     });
     assert.equal(
@@ -362,7 +376,7 @@ describe("engine hint refresh", () => {
       stockfishHint: null,
       hintFen: null,
     };
-    const gradedBoth = await refreshEngineHints(blackMove, {
+    const gradedBoth = await refreshEngineHints(blackMove, buildPositionPayload(blackMove).moves, {
       stockfish: stockfishEngine({ cp: -25, mate: null }, { from: "g1", to: "f3" }),
     });
     assert.equal(
@@ -378,7 +392,7 @@ describe("engine hint refresh", () => {
       { id: 7, fen: "", best: null, score: { cp: 300, mate: null }, depth: 12, pv: [], moveProbs: [] },
       null,
     );
-    const words = await refreshEngineHints(on, { stockfish: noBest });
+    const words = await refreshEngineHints(on, buildPositionPayload(on).moves, { stockfish: noBest });
     assert.equal(words.stockfishHint, "White is winning.");
   });
 
@@ -400,7 +414,7 @@ describe("engine hint refresh", () => {
       dispose: () => {},
     };
     const low: GameState = { ...createGame(), showStockfishHints: true, aiLevel: 1 };
-    await refreshEngineHints(low, { stockfish: engine });
+    await refreshEngineHints(low, buildPositionPayload(low).moves, { stockfish: engine });
     assert.ok(seen !== null);
     assert.equal((seen as Record<string, unknown>).level, undefined);
     assert.equal((seen as Record<string, unknown>).skill, 20);
@@ -424,7 +438,7 @@ describe("engine hint refresh", () => {
       dispose: () => {},
     };
     const on: GameState = { ...createGame(), showStockfishHints: true };
-    await refreshEngineHints(on, { stockfish: engine }, (depthSeen, depthTarget) => {
+    await refreshEngineHints(on, buildPositionPayload(on).moves, { stockfish: engine }, (depthSeen, depthTarget) => {
       seen.push([depthSeen, depthTarget]);
     });
     assert.deepEqual(seen, [[4, 12]]);
@@ -436,7 +450,7 @@ describe("engine hint refresh", () => {
 
   it("names the most common human move with its share", async () => {
     const on: GameState = { ...createGame(), showMaiaHints: true, maiaRating: 1500 };
-    const next = await refreshEngineHints(on, {
+    const next = await refreshEngineHints(on, buildPositionPayload(on).moves, {
       maia: maiaEngine([{ from: "e2", to: "e4", prob: 0.64 }]),
     });
     assert.equal(next.maiaHint, "Most players at 1500 play e4 (64%)");
@@ -456,7 +470,7 @@ describe("engine hint refresh", () => {
       null,
       true,
     );
-    const next = await refreshEngineHints(on, { stockfish: failing, maia: failing });
+    const next = await refreshEngineHints(on, buildPositionPayload(on).moves, { stockfish: failing, maia: failing });
     assert.equal(next.stockfishHint, "old");
     assert.equal(next.maiaHint, "older");
   });
@@ -473,7 +487,7 @@ describe("engine hint refresh", () => {
       null,
       true,
     );
-    const next = await refreshEngineHints(on, { stockfish: failing, maia: failing });
+    const next = await refreshEngineHints(on, buildPositionPayload(on).moves, { stockfish: failing, maia: failing });
     assert.ok(next.stockfishHint?.includes("unavailable"));
     assert.ok(next.maiaHint?.includes("unavailable"));
     assert.equal(next.hintFen, null);

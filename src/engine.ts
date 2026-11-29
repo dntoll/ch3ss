@@ -1,13 +1,7 @@
 import { ai } from "js-chess-engine";
 import { BOARD_SIZE, FILES, toFen } from "./model.ts";
 import type { Board, CastlingRights, Color, Move, Position } from "./model.ts";
-
-export type EngineLevel = 1 | 2 | 3 | 4 | 5;
-
-// REQ: computer_opponent
-export function parseEngineLevel(value: unknown): EngineLevel {
-  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
-}
+import type { EngineLevel } from "./option_parsers.ts";
 
 export type EngineChooser = (
   board: Board,

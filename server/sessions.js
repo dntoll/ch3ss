@@ -26,15 +26,91 @@ try {
   DatabaseSync = null;
 }
 
-// The controller is TypeScript; Node strips types on import. Loaded once.
+// The game code is TypeScript; Node strips types on import. Loaded once.
 let gameModules = null;
 function loadGameModules() {
   if (gameModules === null) {
-    gameModules = Promise.all([import("../src/controller.ts"), import("../src/model.ts")]).then(
-      ([controller, model]) => ({ controller, model }),
-    );
+    gameModules = Promise.all([
+      import("../src/controller.ts"),
+      import("../src/model.ts"),
+      import("../src/engine.ts"),
+      import("../src/position_payload.ts"),
+      import("../src/engine_client.ts"),
+    ]).then(([controller, model, engine, positionPayload, engineClient]) => ({
+      controller,
+      model,
+      engine,
+      positionPayload,
+      engineClient,
+    }));
   }
   return gameModules;
+}
+
+// REQ: server_analysis - payloads are pure functions of the position, so
+// identical FENs share one cached payload instead of recomputing.
+const payloadCache = new Map();
+function cachedPayload(modules, state) {
+  const fen = modules.model.toFen(
+    state.board,
+    state.turn,
+    state.castlingRights,
+    state.enPassantTarget,
+  );
+  let found = payloadCache.get(fen);
+  if (found === undefined) {
+    if (payloadCache.size >= 1000) payloadCache.clear();
+    found = modules.positionPayload.buildPositionPayload(state);
+    payloadCache.set(fen, found);
+  }
+  return found;
+}
+
+function sameMove(a, b) {
+  return (
+    a.fromFile === b.fromFile &&
+    a.fromRow === b.fromRow &&
+    a.toFile === b.toFile &&
+    a.toRow === b.toRow
+  );
+}
+
+// REQ: server_analysis - the classic computer reply, computed on the
+// server. A failed or illegal engine suggestion falls back to a random
+// legal move so the game never stalls, mirroring the client fallback.
+function computerReply(modules, state) {
+  const { controller, engine, model } = modules;
+  if (
+    state.mode !== "vs-computer" ||
+    state.status !== "playing" ||
+    state.turn === state.humanColor ||
+    state.opponent !== "classic"
+  ) {
+    fail("ILLEGAL", "not the classic computer's turn");
+  }
+  const all = model.allLegalMoves(
+    state.board,
+    state.turn,
+    state.enPassantTarget,
+    state.castlingRights,
+  );
+  if (all.length === 0) fail("ILLEGAL", "no legal moves");
+  let pick = null;
+  try {
+    pick = engine.engineChooseMove(
+      state.board,
+      state.turn,
+      state.castlingRights,
+      state.enPassantTarget,
+      state.aiLevel,
+    );
+  } catch {
+    pick = null;
+  }
+  const move =
+    pick !== null && all.some((m) => sameMove(m, pick)) ? pick : modules.engineClient.chooseRandomMove(all);
+  if (move === null) fail("ILLEGAL", "no legal moves");
+  return controller.advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
 }
 
 function isValidId(id) {
@@ -243,6 +319,13 @@ function createStore(dbPath) {
     return { id, state };
   }
 
+  // REQ: server_analysis - every answer carries the render payload for
+  // its position alongside the authoritative state.
+  async function withAnalysis(session) {
+    const modules = await loadGameModules();
+    return { ...session, analysis: cachedPayload(modules, session.state) };
+  }
+
   const store = {
     persistent: backend.persistent,
 
@@ -251,7 +334,7 @@ function createStore(dbPath) {
       return loadGameModules().then(({ controller }) => {
         const created = write(id, controller.createGame());
         store.sweep();
-        return created;
+        return withAnalysis(created);
       });
     },
 
@@ -260,7 +343,7 @@ function createStore(dbPath) {
       if (session === null) return Promise.resolve(null);
       // Touch on read so actively used sessions survive.
       backend.set(id, JSON.stringify(session.state), Date.now());
-      return Promise.resolve(session);
+      return withAnalysis(session);
     },
 
     applyAction(id, action) {
@@ -285,6 +368,7 @@ function createStore(dbPath) {
         if (typeof action !== "object" || action === null || typeof action.type !== "string") {
           fail("INVALID", "action needs a type");
         }
+        const done = (next) => withAnalysis(write(id, next));
         switch (action.type) {
           case "move": {
             if (
@@ -295,24 +379,27 @@ function createStore(dbPath) {
             ) {
               fail("INVALID", "move needs from/to squares like e2e4");
             }
-            return write(id, applyValidatedMove(modules, state, action.from, action.to));
+            return done(applyValidatedMove(modules, state, action.from, action.to));
           }
           case "undo": {
             if (state.past.length === 0) fail("ILLEGAL", "nothing to undo");
-            return write(id, modules.controller.undoMove(state));
+            return done(modules.controller.undoMove(state));
           }
           case "redo": {
             if (state.future.length === 0) fail("ILLEGAL", "nothing to redo");
-            return write(id, modules.controller.redoMove(state));
+            return done(modules.controller.redoMove(state));
           }
           case "newGame": {
-            return write(id, modules.controller.startNewGame(state, checkNewGame(action)));
+            return done(modules.controller.startNewGame(state, checkNewGame(action)));
+          }
+          case "computerMove": {
+            return done(computerReply(modules, state));
           }
           case "settings": {
             const patch = checkSettingsPatch(action.patch);
             // A new engine or rating answers differently: drop cached
             // strings so the client refetches for the live position.
-            return write(id, {
+            return done({
               ...state,
               ...patch,
               stockfishHint: null,

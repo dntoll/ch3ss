@@ -3,10 +3,7 @@ import assert from "node:assert/strict";
 import { createInitialBoard } from "../src/model.ts";
 import { parseFen } from "../src/analysis/fen.ts";
 import {
-  checkForUpdate,
-  chooseRandomMove,
   createGame,
-  fetchVersion,
   handleSquareClick,
   loadGame,
   maybeComputerMove,
@@ -14,8 +11,13 @@ import {
   saveGame,
   startGame,
   updateCastlingRights,
-  watchForUpdates,
 } from "../src/controller.ts";
+import { chooseRandomMove } from "../src/engine_client.ts";
+import {
+  checkForUpdate,
+  fetchVersion,
+  watchForUpdates,
+} from "../src/session_client.ts";
 import type { GameState } from "../src/controller.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 

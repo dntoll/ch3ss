@@ -6,6 +6,7 @@
 // rendering the last known position.
 import type { GameState } from "./controller.ts";
 import type { StorageLike } from "./controller.ts";
+import type { PositionPayload } from "./position_payload.ts";
 
 export const SESSION_ID_KEY = "chess-session-id";
 
@@ -16,6 +17,7 @@ export type ServerAction =
   | { readonly type: "move"; readonly from: string; readonly to: string }
   | { readonly type: "undo" }
   | { readonly type: "redo" }
+  | { readonly type: "computerMove" }
   | {
       readonly type: "newGame";
       readonly mode?: string;
@@ -32,6 +34,9 @@ export type ServerAction =
 export interface ServerSession {
   readonly id: string;
   readonly state: GameState;
+  // REQ: server_analysis - the render payload for the state's position.
+  // Absent only in hand-written fakes; the server always sends it.
+  readonly analysis?: PositionPayload | null;
 }
 
 export type FetchFn = (
@@ -71,11 +76,19 @@ export function ensureSessionId(storage: StorageLike): string {
 async function readSession(response: Response): Promise<ServerSession | null> {
   if (!response.ok) return null;
   try {
-    const body = (await response.json()) as { id?: unknown; state?: unknown };
+    const body = (await response.json()) as {
+      id?: unknown;
+      state?: unknown;
+      analysis?: unknown;
+    };
     if (typeof body.id !== "string" || typeof body.state !== "object" || body.state === null) {
       return null;
     }
-    return { id: body.id, state: body.state as GameState };
+    return {
+      id: body.id,
+      state: body.state as GameState,
+      analysis: (body.analysis ?? null) as PositionPayload | null,
+    };
   } catch {
     return null;
   }
@@ -120,6 +133,58 @@ export async function ensureServerSession(
     // Storage unavailable: the session id lives only in memory.
   }
   return created;
+}
+
+// REQ: auto_reload
+export async function fetchVersion(versionUrl = "/version"): Promise<string> {
+  const response = await fetch(versionUrl, { cache: "no-store" });
+  const data = (await response.json()) as { version: string };
+  return data.version;
+}
+
+// REQ: auto_reload
+export async function checkForUpdate(
+  currentVersion: string | null,
+  getVersion: () => Promise<string>,
+): Promise<{ changed: boolean; latest: string | null }> {
+  try {
+    const latest = await getVersion();
+    return { changed: currentVersion !== null && latest !== currentVersion, latest };
+  } catch {
+    return { changed: false, latest: null };
+  }
+}
+
+export interface UpdateWatcherOptions {
+  readonly getVersion: () => Promise<string>;
+  readonly onNewVersion: () => void;
+  readonly onVersion?: (version: string) => void;
+  readonly pollIntervalMs: number;
+}
+
+// REQ: auto_reload
+export function watchForUpdates(options: UpdateWatcherOptions): () => void {
+  let currentVersion: string | null = null;
+  let active = true;
+  const poll = async (): Promise<void> => {
+    if (!active) return;
+    const { changed, latest } = await checkForUpdate(currentVersion, options.getVersion);
+    if (!active) return;
+    if (latest !== null) {
+      currentVersion = latest;
+      options.onVersion?.(latest);
+    }
+    if (changed) {
+      active = false;
+      clearInterval(timer);
+      options.onNewVersion();
+    }
+  };
+  const timer = setInterval(poll, options.pollIntervalMs);
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
 }
 
 // REQ: server_sessions - reload the authoritative position, e.g. after a

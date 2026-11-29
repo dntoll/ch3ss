@@ -90,7 +90,7 @@ Covered by: tests/model.test.ts, tests/controller.test.ts, tests/view.test.ts.
 Above the board the interface shows whose turn it is and announces check,
 checkmate, and stalemate there.
 
-Covered by: tests/view.test.ts, tests/controller.test.ts.
+Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
 
 ## captured_pieces
 
@@ -110,7 +110,7 @@ initial position and white to move, using the mode dropdown
 and clears the saved game so a reload starts fresh too. When the human
 plays Black, the computer opens.
 
-Covered by: tests/controller.test.ts, tests/view.test.ts.
+Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test.ts.
 
 ## flip_board
 
@@ -124,13 +124,14 @@ Covered by: tests/controller.test.ts, tests/view.test.ts.
 
 The player can face the computer as White or Black, or two players can
 share the board. The mode dropdown chooses player-vs-player or which
-color the human plays; the computer (js-chess-engine) replies to every
-human move after a short delay, falling back to a random legal move if its
-suggestion is illegal. Our board converts to FEN for the engine.
-Difficulty is selectable from level 1 (beginner) to 5 (expert) and defaults
-to intermediate.
+color the human plays. The classic computer (js-chess-engine) is computed
+on the server (`computerMove` action) and sent to the client; a failed or
+illegal suggestion falls back to a random legal move so the game never
+stalls. Worker opponents (Stockfish, Maia) still answer from browser
+workers until phase 3 moves them server-side. Difficulty is selectable
+from level 1 (beginner) to 5 (expert) and defaults to intermediate.
 
-Covered by: tests/model.test.ts, tests/controller.test.ts, tests/engine.test.ts.
+Covered by: tests/model.test.ts, tests/controller.test.ts, tests/engine.test.ts, tests/server_analysis.test.js, tests/thin_client.test.ts.
 
 ## board_coordinates
 
@@ -155,7 +156,7 @@ Clicking one of your own pieces selects it and highlights its legal
 destination squares. Clicking another of your pieces moves the selection;
 clicking an empty non-target square clears it.
 
-Covered by: tests/controller.test.ts, tests/view.test.ts.
+Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test.ts.
 
 ## control_hints
 
@@ -170,7 +171,7 @@ nothing. The count itself is neutral dark; only the tile carries color, in
 a single green and a single red shade translucent enough to keep light and
 dark squares apart.
 
-Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts.
+Covered by: tests/model.test.ts, tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
 
 ## smart_hints
 
@@ -179,7 +180,7 @@ module (pinned pieces excluded off their pin line, kings barred from
 defended squares) instead of raw geometric counts. A Smart toggle
 (default on) switches between the two; off restores the classic raw view.
 
-Covered by: tests/view.test.ts, tests/controller.test.ts.
+Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
 
 ## hint_layers
 
@@ -191,7 +192,7 @@ which now controls only the control tints and counts.
 Pins and hanging pieces show by default; threats and overload stay off so
 at most the counts plus two layers compete for attention.
 
-Covered by: tests/view.test.ts, tests/controller.test.ts.
+Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
 
 ## diff_preview
 
@@ -201,7 +202,7 @@ squares losing a defender (or flipping away) in red, newly threatened
 squares glow, and opened/closed lines draw as green/red arrows. Moving to
 another square updates the preview, and any click clears it.
 
-Covered by: tests/view.test.ts, tests/controller.test.ts.
+Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
 
 ## move_animation
 
@@ -218,30 +219,34 @@ Clicking a highlighted legal square moves the selected piece there
 the turn. White moves first and turns alternate; only the side to move can
 be selected.
 
-Covered by: tests/controller.test.ts, tests/view.test.ts.
+Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test.ts.
 
 ## static_server_only
 
-The server serves static files (the page, styles, compiled client
-scripts including nested bundles such as the analysis module) plus a
-`/version` endpoint reporting the current client version, the
-`POST /api/coach` teacher endpoint (see coach_teacher), and the game
-session API (see server_sessions). Apart from the session game logic it
-holds no game logic. All responses are served uncached so a reloaded
-client always shows the newest page, styles, and scripts.
+The server serves the client bundle (one `main.js` plus the Maia engine
+worker, see server_analysis), the page, and styles, plus a `/version`
+endpoint reporting the current client version, the `POST /api/coach`
+teacher endpoint (see coach_teacher), and the game session API (see
+server_sessions), whose answers carry the render payload. Apart from
+the session game logic and analysis it holds no game logic. All
+responses are served uncached so a reloaded client always shows the
+newest page, styles, and scripts.
 
-Covered by: tests/server.test.js, tests/coach.test.js, tests/server_sessions.test.js.
+Covered by: tests/server.test.js, tests/coach.test.js, tests/server_sessions.test.js, tests/server_analysis.test.js, tests/client_bundle.test.js.
 
 ## session_persistence
 
 The game position (board, side to move, en passant target) is saved in the
 browser after every move and restored on page load, so reloading never loses
 the game in progress. A missing or corrupt save starts a fresh game.
-The browser save is also the offline boot cache under server sessions
-(see server_sessions): the server is authoritative from the first action,
-the local save keeps instant reloads working.
+Under server sessions (see server_sessions) the server is the store of
+record: the production client boots from the fetched session and replays
+no local game, while the local save remains the offline boot cache of the
+reference client and its tests. View-only setup (toggles, orientation)
+persists separately in localStorage and is reapplied over every server
+answer.
 
-Covered by: tests/controller.test.ts, tests/server_game.test.ts.
+Covered by: tests/controller.test.ts, tests/server_game.test.ts, tests/thin_client.test.ts.
 
 ## server_sessions
 
@@ -273,6 +278,44 @@ Covered by: tests/server_sessions.test.js (API, validation, persistence,
 expiry, serialisation), tests/session_client.test.ts (session id, boot,
 action encoding), tests/server_game.test.ts (server-driven play through
 startGame, fallback, view preferences, server boot).
+
+## server_analysis
+
+The analysis module runs on the server in Node, unchanged. Every
+session answer carries a render payload for its position: all legal
+moves with SAN, effective and raw control grids for both colors, pins,
+hanging pieces and best-capture arrows and overloads for both colors,
+captured pieces, and a hover preview for EVERY legal move, so hovering
+stays instant with no further network calls. Payloads are pure functions
+of the FEN and cached per position server-side; identical positions
+share one computation. The production client (`src/client_game.ts`,
+booted from `src/main.ts`) owns no game logic: it posts actions, adopts
+the returned position plus payload, maps perspective locally, and keeps
+only selection, hover, and view setup on the client. The classic
+computer reply is computed on the server (`computerMove`, with random
+fallback). The client bundle holds no analysis engine, classic motor,
+shared rules, or payload builder — enforced by tests/client_bundle.test.js
+— only rendering, session plumbing, the display worker engines (Stockfish
+and Maia stay in browser workers until phase 3), and shared codecs.
+The reference client (`startGame` in `src/controller.ts`) keeps full
+offline play and its integration tests. Without a server answer the page
+shows a reconnect notice and retries; visible reconnect handling arrives
+with robustness in phase 5.
+
+Bundle sizes (unminified `public/js`, measured with `du -b`):
+before 652 816 B (initial page load ~349 453 B: controller, model,
+analysis, classic engine 147 115 B vendor bundle, plus workers
+303 363 B on demand) → after 219 387 B (`main.js` 78 890 B initial
+load, −77%, plus the unchanged Maia worker 140 497 B on demand),
+−66% total. Removed: all 18 analysis files, the classic engine
+(vendor bundle, js worker, play path), and every per-file compiled
+module now inside the bundle; the build is one esbuild bundle step.
+
+Covered by: tests/server_analysis.test.js (payload completeness,
+module agreement, refresh, classic reply, rejections), tests/client_bundle.test.js
+(no analysis/motor/rules in the client graph), tests/server.test.js (no
+analysis files served), tests/thin_client.test.ts (render, post, hover
+without network, undo, prefs, new game, screens, fallback, boot gate).
 
 ## auto_reload
 
@@ -347,14 +390,15 @@ unit tests of behavior).
 ## engine_interface
 
 Every playing and analysis engine sits behind one `Engine` interface
-(`src/engines/`): `bestMove(fen, opts)` for play, `analyse(fen, opts)` for
-evaluation (Stockfish fills score in centipawns plus MultiPV lines;
-Maia fills per-move probabilities; the bundled js-chess-engine reports
-the best move with null score), plus `stop()` and `dispose()`. All
-engines run in Web Workers behind a message port: each request is stamped
-with id and FEN, answers for unknown ids are discarded, `stop()` aborts
-ongoing calculations when the position changes, and the existing
-js-chess-engine opponent is kept as one implementation of the interface.
+(`src/engines/`): `bestMove(fen, opts)` for play returning a verified
+legal move or null, `analyse(fen, opts)` for evaluation (Stockfish fills
+score in centipawns plus MultiPV lines; Maia fills per-move
+probabilities), plus `stop()` and `dispose()`. Stockfish and Maia run in
+Web Workers behind a message port until phase 3 moves them server-side:
+each request is stamped with id and FEN, answers for unknown ids are
+discarded, `stop()` aborts ongoing calculations when the position
+changes. The classic js-chess-engine opponent answers on the server
+(see server_analysis) instead of through the interface.
 
 Covered by: tests/engines.test.ts (protocol guard, id/FEN stamping,
 stale-answer discard, stop/dispose, a real worker-thread round-trip, and
@@ -401,24 +445,28 @@ official implementation, download cache and progress).
 
 ## engine_opponent
 
-The computer side can be the classic bundled engine, Stockfish (levels)
-or Maia (rating 600-2600) playing as White or Black. Worker engines
-answer through the Engine interface with per-engine limits; stale or
-failed answers fall back to the classic engine so the game never stalls.
-The choice, rating and hint toggles persist across reloads.
+The computer side can be the classic server-side engine, Stockfish
+(levels) or Maia (rating 600-2600) playing as White or Black. The
+classic choice is answered by the server; worker engines answer through
+the Engine interface with per-engine limits. Stale or failed worker
+answers resolve to null and name the outage instead of silently playing
+a classic move; the game waits for the next user action (visible
+reconnect handling arrives with robustness in phase 5). The choice,
+rating and hint toggles persist across reloads.
 
 Covered by: tests/opponent.test.ts (limits, parsing, engine replies,
-fallback, stale answers, persistence).
+outage handling, persistence).
 
 ## engine_hints
 
-Two toggleable hint rows computed from PositionFacts and MoveFacts, never
-from UI logic: Stockfish keeps one verdict per side (White's e4, Black's
-e5, ...) with the evaluation in plain words, and always recommends the
-best next move; Maia names the most common move at the player's rating
-with its share. Stockfish analysis always runs at full strength — Skill
-Level and Elo limits only weaken play, never hints. Strings are computed
-by pure helpers and rendered as-is.
+Two toggleable hint rows computed from engine answers plus the server
+payload's SAN list, never from UI logic: Stockfish keeps one verdict
+per side (White's e4, Black's e5, ...) with the evaluation in plain
+words, and always recommends the best next move; Maia names the most
+common move at the player's rating with its share. Stockfish analysis
+always runs at full strength — Skill Level and Elo limits only weaken
+play, never hints. Strings are computed by pure helpers and rendered
+as-is.
 Enabled rows show an Analyzing placeholder while engines boot, then live
 depth progress (Analyzing… depth 4/12) while Stockfish searches, name an
 unavailable engine instead of going quiet, and never replay the move
@@ -471,7 +519,7 @@ holds the licenses and credits; the game view keeps the Turn board
 button. Every screen except the menu goes back to it. Starting a new game
 resets the position but keeps every UI preference.
 
-Covered by: tests/screens.test.ts (initial menu, navigation, continue
+Covered by: tests/screens.test.ts, tests/thin_client.test.ts (initial menu, navigation, continue
 visibility, setup starts the game, settings survive new games).
 
 ## takeback
@@ -482,7 +530,7 @@ its calculated engine hints, so moving back needs no recalculation unless
 a new path is taken. Against the computer, undo takes back the whole
 round so play resumes on the human's turn.
 
-Covered by: tests/takeback.test.ts (history, undo, redo, branch drop,
+Covered by: tests/takeback.test.ts, tests/thin_client.test.ts, tests/server_game.test.ts (history, undo, redo, branch drop,
 cached hints, full-round undo, new-game reset, button wiring).
 
 ## eval_graph

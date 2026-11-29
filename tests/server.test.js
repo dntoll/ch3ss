@@ -10,13 +10,12 @@ describe("static file whitelist", () => {
     assert.equal(resolveFile("/index.html"), "index.html");
     assert.equal(resolveFile("/styles.css"), "styles.css");
     assert.equal(resolveFile("/js/main.js"), path.join("public", "js", "main.js"));
-    assert.equal(resolveFile("/js/view.js"), path.join("public", "js", "view.js"));
   });
 
-  it("serves compiled scripts in subdirectories", () => {
+  it("serves the engine worker bundle in its subdirectory", () => {
     assert.equal(
-      resolveFile("/js/analysis/control.js"),
-      path.join("public", "js", "analysis", "control.js"),
+      resolveFile("/js/workers/maia-engine.js"),
+      path.join("public", "js", "workers", "maia-engine.js"),
     );
   });
 
@@ -31,8 +30,8 @@ describe("static file whitelist", () => {
       "/js/app.ts",
       "/js/../server.js",
       "/js/..%2Fserver.js",
-      "/js/analysis/../../server.js",
-      "/js/analysis/%2e%2e/server.js",
+      "/js/workers/../../server.js",
+      "/js/workers/%2e%2e/server.js",
       "/../server.js",
     ]) {
       assert.equal(resolveFile(url), null, url);
@@ -47,10 +46,21 @@ describe("client version", () => {
     assert.equal(computeVersion(), computeVersion());
   });
 
-  it("hashes nested client scripts into the version", () => {
+  it("hashes the client bundle and the engine worker into the version", () => {
     assert.ok(
-      clientFiles().includes(path.join("public", "js", "analysis", "control.js")),
-      "analysis bundle is versioned",
+      clientFiles().includes(path.join("public", "js", "main.js")),
+      "client bundle is versioned",
+    );
+    assert.ok(
+      clientFiles().includes(path.join("public", "js", "workers", "maia-engine.js")),
+      "engine worker bundle is versioned",
+    );
+  });
+
+  it("no longer ships the analysis engine to the client", () => {
+    assert.ok(
+      clientFiles().every((file) => !file.includes(`${path.sep}analysis${path.sep}`)),
+      "no analysis files in the client bundle",
     );
   });
 
