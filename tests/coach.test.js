@@ -402,7 +402,7 @@ describe("coach underlag för modellen", () => {
     const prompt = promptFromFacts(facts, current);
     assert.match(prompt, /Vit drar \(din tur\)/);
     assert.match(prompt, /Material: vit \d+, svart \d+ \(vit leder med/);
-    assert.match(prompt, /Lönsamma slag: .*Dxd6 \(dam d3→d6\)/);
+    assert.match(prompt, /Lönsamma slag: .*Dxd6 \(dam d3 slår bonde d6\)/);
     assert.match(prompt, /# Hot från svart/);
     assert.match(prompt, /Röntgenangrepp:/);
     assert.match(prompt, /Så här svarar du/);
@@ -443,8 +443,26 @@ describe("coach underlag för modellen", () => {
     assert.match(prompt, /Ett grovt misstag/);
     assert.match(prompt, /Dd4 \(dam d2→d4\)/, "motorns förstaval med pjäsnamn");
     assert.match(prompt, /Lämnade hängande: dam d7/);
-    assert.match(prompt, /Det gav motståndaren: .*vinner ungefär 9 bondeenheter/);
+    assert.match(prompt, /Det gav svart: Kxd7 \(kung e8 slår dam d7\) som vinner ungefär 9 bondeenheter/);
+    assert.ok(!prompt.includes("motståndaren:"), "sidan namnges, inte 'motståndaren'");
     assert.match(prompt, /Svart drar \(motståndarens tur\)/);
     assert.match(prompt, /Svart står i schack/);
+  });
+
+  // Regression (2026-11-29): the model called the c7 pawn "löparen på c7"
+  // after reading "Lxc7 (löpare d8→c7)". Captures now name both pieces.
+  it("namnger både slående och slagen pjäs: Lxc7 (löpare d8 slår bonde c7)", async () => {
+    const { parseFen, positionPayload, modules } = await loadModules();
+    const fen = "r1bBkb2/1pp4p/5Qp1/p1p5/3PP3/2N5/PPP2P1P/R3K2R w KQ - 0 1";
+    const state = stateFromFen(parseFen, fen);
+    const current = {
+      stockfish: { score: { cp: 954, mate: null }, best: { from: "h1", to: "g1" }, lines: [] },
+      maia: { probs: [{ move: "d8c7", from: "d8", to: "c7", probability: 0.3 }] },
+    };
+    const facts = coachFacts.buildCoachFacts(modules, state, positionPayload.buildPositionPayload(state), current, [], []);
+    const prompt = promptFromFacts(facts, current, { maiaRating: 600, opponent: "maia" });
+    assert.ok(prompt.includes("Lxc7 (löpare d8 slår bonde c7)"), "slaget namnger bonden på c7");
+    assert.ok(!/löpare c7|löparen på c7/.test(prompt), "c7 beskrivs aldrig som löpare");
+    assert.match(prompt, /Hängande pjäser: vit: inga; svart: bonde c7/);
   });
 });

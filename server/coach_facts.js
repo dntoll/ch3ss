@@ -70,22 +70,33 @@ function describeHistory(state) {
     if (san === null || san === undefined) continue;
     const raw = Array.isArray(past[i].lastMove) ? past[i].lastMove[0] : null;
     const before = i > 0 ? (past[i - 1].board ?? null) : null;
-    const from =
-      raw !== null ? squareName(raw.fromFile, raw.fromRow) : null;
-    const to = raw !== null ? squareName(raw.toFile, raw.toRow) : null;
-    const piece = raw !== null && before !== null ? pieceJson(before[raw.fromRow]?.[raw.fromFile] ?? null) : null;
-    out.push({ san, from, to, piece });
+    out.push(historyMove(san, raw, before));
   }
   const lastSan = state.lastMoveSan;
   if (lastSan !== null && lastSan !== undefined) {
     const raw = Array.isArray(state.lastMove) ? state.lastMove[0] : null;
     const before = past.length > 0 ? (past[past.length - 1].board ?? null) : null;
-    const from = raw !== null ? squareName(raw.fromFile, raw.fromRow) : null;
-    const to = raw !== null ? squareName(raw.toFile, raw.toRow) : null;
-    const piece = raw !== null && before !== null ? pieceJson(before[raw.fromRow]?.[raw.fromFile] ?? null) : null;
-    out.push({ san: lastSan, from, to, piece });
+    out.push(historyMove(lastSan, raw, before));
   }
   return out;
+}
+
+// One history move with squares, moved piece and (if any) captured piece,
+// read from the board before the move.
+function historyMove(san, raw, before) {
+  if (raw === null || raw === undefined) return { san, from: null, to: null, piece: null, captured: null };
+  const moved = before !== null ? (before[raw.fromRow]?.[raw.fromFile] ?? null) : null;
+  let target = before !== null ? (before[raw.toRow]?.[raw.toFile] ?? null) : null;
+  if (target === null && moved?.type === "pawn" && raw.fromFile !== raw.toFile && before !== null) {
+    target = before[raw.fromRow]?.[raw.toFile] ?? null; // en passant
+  }
+  return {
+    san,
+    from: squareName(raw.fromFile, raw.fromRow),
+    to: squareName(raw.toFile, raw.toRow),
+    piece: pieceJson(moved),
+    captured: target !== null && moved !== null && target.color !== moved.color ? pieceJson(target) : null,
+  };
 }
 
 // Pieces with no effective defender of their own color (kings excluded:
@@ -186,6 +197,7 @@ function describeBestMove(modules, state, fen, best, bestSan, unprotected) {
     to: best.to,
     piece: beforePiece,
     capture,
+    captured: capture,
     attacks,
     protects,
     isCheck,
@@ -238,7 +250,9 @@ function describeBestLine(modules, state, payload, best) {
         break;
       }
     }
-    out.push({ san, from, to, piece });
+    const target = board[coords.toRow]?.[coords.toFile] ?? null;
+    const captured = target !== null && piece !== null && target.color !== piece.color ? pieceJson(target) : null;
+    out.push({ san, from, to, piece, captured });
     const moved = board[coords.fromRow]?.[coords.fromFile] ?? null;
     const beforeBoard = board;
     try {
@@ -300,14 +314,29 @@ function sanIndex(modules, board, color, enPassant, rights) {
     } catch {
       continue;
     }
+    const piece = board[move.fromRow][move.fromFile];
+    let target = board[move.toRow][move.toFile];
+    // En passant: the captured pawn is beside the target square.
+    if (target === null && piece?.type === "pawn" && move.fromFile !== move.toFile) {
+      target = board[move.fromRow][move.toFile];
+    }
     index.set(san, {
       san,
       from: squareName(move.fromFile, move.fromRow),
       to: squareName(move.toFile, move.toRow),
-      piece: pieceJson(board[move.fromRow][move.fromFile]),
+      piece: pieceJson(piece),
+      captured: target !== null && target !== undefined && target.color !== piece?.color ? pieceJson(target) : null,
     });
   }
   return index;
+}
+
+// The indexed move for from/to (promotions share from/to; the first wins).
+function byFromTo(index, from, to) {
+  for (const move of index.values()) {
+    if (move.from === from && move.to === to) return move;
+  }
+  return null;
 }
 
 function resolveSans(index, sans) {
@@ -403,10 +432,8 @@ function describeLastMove(modules, state, recentAnalyses, current) {
   const loss = cpBefore === null || cpAfter === null ? null : Math.max(0, sign * (cpBefore - cpAfter));
   const bestBefore = before?.stockfish?.best ?? null;
   const beforeIndex = sanIndex(modules, snap.board, mover, snap.enPassantTarget, snap.castlingRights);
-  const bestMove =
-    bestBefore === null
-      ? null
-      : ([...beforeIndex.values()].find((move) => move.from === bestBefore.from && move.to === bestBefore.to) ?? null);
+  const bestMove = bestBefore === null ? null : byFromTo(beforeIndex, bestBefore.from, bestBefore.to);
+  const played = byFromTo(beforeIndex, from, to);
   // becameHanging / droppedDefenses name squares in the position after the
   // move; keep the mover's own pieces.
   const pieceAt = (square) => state.board[8 - Number(square[1])]?.[square.charCodeAt(0) - 97] ?? null;
@@ -417,6 +444,7 @@ function describeLastMove(modules, state, recentAnalyses, current) {
     from,
     to,
     piece: pieceJson(snap.board[raw.fromRow]?.[raw.fromFile] ?? null),
+    captured: played?.captured ?? null,
     mover,
     evalBefore,
     evalAfter,
@@ -457,13 +485,19 @@ function buildCoachFacts(modules, state, payload, current, pastEntries, recentAn
     payload,
     current.stockfish?.lines?.[0] ?? null,
   );
-  const maiaMoves = (current.maia?.probs ?? []).map((entry) => ({
-    san: sansByUci.get(`${entry.from}${entry.to}`) ?? null,
-    move: entry.move,
-    from: entry.from,
-    to: entry.to,
-    probability: entry.probability,
-  }));
+  const moverIndex = sanIndex(modules, state.board, state.turn, state.enPassantTarget, state.castlingRights);
+  const maiaMoves = (current.maia?.probs ?? []).map((entry) => {
+    const known = byFromTo(moverIndex, entry.from, entry.to);
+    return {
+      san: known?.san ?? sansByUci.get(`${entry.from}${entry.to}`) ?? null,
+      move: entry.move,
+      from: entry.from,
+      to: entry.to,
+      piece: known?.piece ?? null,
+      captured: known?.captured ?? null,
+      probability: entry.probability,
+    };
+  });
   const past = state.past ?? [];
   const start = Math.max(0, past.length - 3);
   const recents = [];
@@ -472,14 +506,19 @@ function buildCoachFacts(modules, state, payload, current, pastEntries, recentAn
     const analysis = withWhiteScore(recentAnalyses[i - start], snap.turn);
     const raw = Array.isArray(snap.lastMove) ? snap.lastMove[0] : null;
     const before = i > 0 ? (past[i - 1].board ?? null) : null;
+    // Maia's top move in that position, named with that position's board.
+    const top = analysis?.maia?.probs?.[0] ?? null;
+    const snapIndex = top ? sanIndex(modules, snap.board, snap.turn, snap.enPassantTarget, snap.castlingRights) : null;
+    const topMove = top ? byFromTo(snapIndex, top.from, top.to) : null;
+    const target = raw !== null && before !== null ? (before[raw.toRow]?.[raw.toFile] ?? null) : null;
+    const moved = raw !== null && before !== null ? (before[raw.fromRow]?.[raw.fromFile] ?? null) : null;
     recents.push({
       san: snap.lastMoveSan ?? pastEntries[i - start]?.san ?? null,
       from: raw !== null ? squareName(raw.fromFile, raw.fromRow) : null,
       to: raw !== null ? squareName(raw.toFile, raw.toRow) : null,
-      piece:
-        raw !== null && before !== null
-          ? pieceJson(before[raw.fromRow]?.[raw.fromFile] ?? null)
-          : null,
+      piece: pieceJson(moved),
+      captured: target !== null && moved !== null && target.color !== moved.color ? pieceJson(target) : null,
+      maiaTop: topMove ? { ...topMove, probability: top.probability } : null,
       analysis: analysis ?? null,
     });
   }

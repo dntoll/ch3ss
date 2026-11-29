@@ -106,6 +106,10 @@ function formatMove(move, pieces) {
   if (!move.from || !move.to) return san;
   const piece = move.piece ?? pieces.get(move.from) ?? null;
   const name = piece !== null ? pieceSv(piece.type) : "pjäs";
+  // REQ: coach_teacher - captures name both pieces ("Lxc7 (löpare d8 slår
+  // bonde c7)") so the model cannot mistake the mover for the victim.
+  const captured = move.captured ?? move.capture ?? null;
+  if (captured) return `${san} (${name} ${move.from} slår ${pieceSv(captured.type)} ${move.to})`;
   return `${san} (${name} ${move.from}→${move.to})`;
 }
 
@@ -165,10 +169,12 @@ function recentText(recents, pieces) {
   return recents
     .map((recent) => {
       const score = recent.analysis?.stockfish?.score;
-      const top = recent.analysis?.maia?.probs?.[0];
+      // maiaTop is resolved against that position's board; the current
+      // board would name the wrong pieces.
+      const top = recent.maiaTop ?? null;
       const parts = [`efter ${recent.san ? formatMove(recent, pieces) : "start"}`];
       parts.push(`Stockfish: ${evaluationText(score ?? null)}`);
-      if (top) parts.push(`Maia: ${formatMove(top, pieces)} (${percent(top.probability)})`);
+      if (top && top.san) parts.push(`Maia: ${formatMove(top, pieces)} (${percent(top.probability)})`);
       return `- ${parts.join("; ")}`;
     })
     .join("\n");
@@ -231,7 +237,7 @@ function overloadText(overload, pieces) {
 
 // REQ: coach_teacher - what the best move attacks and protects, with
 // piece names: "Dh7 angriper oskyddat torn g8 och bonde g7".
-function bestDetailText(detail, pieces) {
+function bestDetailText(detail, pieces, opponentName) {
   if (!detail) return [];
   const lines = [`Bästa draget: ${formatMove(detail, pieces)}.`];
   const extra = [];
@@ -260,7 +266,7 @@ function bestDetailText(detail, pieces) {
     lines.push(`Efter draget hänger: ${sideList(pieces, detail.leftHanging)}.`);
   }
   const allowed = allowedText(detail.allowed, pieces);
-  if (allowed !== null) lines.push(`Draget ger motståndaren: ${allowed}.`);
+  if (allowed !== null) lines.push(`Draget ger ${opponentName ?? "motståndaren"}: ${allowed}.`);
   return lines;
 }
 
@@ -395,8 +401,19 @@ function lastMoveLines(last, pieces, input) {
   if ((last.createsPins ?? []).length > 0) lines.push(`- Skapade bindning: ${pinsText(last.createsPins, pieces)}.`);
   if ((last.breaksPins ?? []).length > 0) lines.push(`- Bröt bindning av: ${sideList(pieces, last.breaksPins)}.`);
   const allowed = allowedText(last.allowed, pieces);
-  if (allowed !== null) lines.push(`- Det gav motståndaren: ${allowed}.`);
+  if (allowed !== null) lines.push(`- Det gav ${sideLabel(other(last.mover), input)}: ${allowed}.`);
   return lines;
+}
+
+function other(color) {
+  return color === "white" ? "black" : "white";
+}
+
+// "dig (vit)" for the player, "vit"/"svart" otherwise: never the ambiguous
+// "motståndaren".
+function sideLabel(color, input) {
+  const vsComputer = input.mode === undefined || input.mode === "vs-computer";
+  return vsComputer && color === input.humanColor ? `dig (${sideName(color)})` : sideName(color);
 }
 
 function levelSv(level) {
@@ -430,6 +447,7 @@ const INSTRUCTIONS = [
   "Du är en schacklärare som coachar en spelare under ett parti. Målet är att spelaren ska lära sig att tänka själv, inte bara få rätt drag.",
   "Underlaget nedan är beräknat av schackmotorer och en analysmodul och är korrekt. Använd bara det: hitta inte på egna varianter, värderingar eller pjäsplaceringar.",
   "Värderingar anges alltid ur vits perspektiv: plus betyder fördel för vit, minus fördel för svart.",
+  "Pjäser och rutor i underlaget är exakta. I \"Lxc7 (löpare d8 slår bonde c7)\" är det löparen som drar och bonden som slås: blanda aldrig ihop pjäsen som drar med pjäsen som slås, och kontrollera under Pjässäkerhet vilken pjäs som står på en ruta innan du nämner den.",
   "",
   "Så här svarar du:",
   "- Svara på svenska, i 2-4 korta meningar, direkt till spelaren (du).",
@@ -486,7 +504,7 @@ function buildCoachPrompt(input) {
     // which resolves every move before calling): never leak LAN.
     lines.push("Bästa linjen: ingen upplöst linje.");
   }
-  lines.push(...bestDetailText(input.bestDetail ?? null, pieces));
+  lines.push(...bestDetailText(input.bestDetail ?? null, pieces, side === "vit" ? "svart" : "vit"));
   if (position?.chances) {
     const chances = tacticsLines(position.chances, pieces);
     lines.push(...(chances.length > 0 ? chances : ["- Inga matter, schackar eller lönsamma slag just nu."]));
