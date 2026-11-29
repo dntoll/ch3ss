@@ -376,4 +376,51 @@ describe("thin client", () => {
       }),
     );
   });
+
+  // REQ: robustness - reserved layout space appears with the toggles so the
+  // page never jumps when hint content loads after a move.
+  it("reserves hint and graph space only while hints are enabled", async () => {
+    const engineHints = makeSquare();
+    const engineGraph = makeSquare();
+    const sfHints = makeCheckbox();
+    const { stop } = await boot({
+      engineHintsElement: engineHints,
+      engineGraphElement: engineGraph,
+      sfHintsElement: sfHints,
+    });
+    try {
+      assert.equal(engineHints.className, "");
+      assert.equal(engineGraph.className, "");
+      sfHints.setChecked(true);
+      assert.equal(engineHints.className, "hints-on");
+      assert.equal(engineGraph.className, "graph-on");
+      sfHints.setChecked(false);
+      assert.equal(engineHints.className, "");
+      assert.equal(engineGraph.className, "");
+    } finally {
+      stop();
+    }
+  });
+
+  // REQ: robustness - a click gets immediate feedback: the selection and
+  // hover preview clear synchronously instead of lingering until the
+  // server answers.
+  it("clears the selection immediately when a move is posted", async () => {
+    const { container, stop } = await boot();
+    try {
+      squareByName(container, "e2").click();
+      assert.match(squareByName(container, "e2").className, /selected/);
+      squareByName(container, "e4").click();
+      assert.equal(calls.length, 1);
+      assert.ok(!squareByName(container, "e2").className.includes("selected"));
+      assert.ok(
+        !container.squares.some((square) => square.className.includes("legal-move")),
+        "no legal targets linger while the server answers",
+      );
+      await tick();
+      assert.equal(pieceOn(container, "e4"), "white-pawn");
+    } finally {
+      stop();
+    }
+  });
 });

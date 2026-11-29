@@ -721,3 +721,13 @@ describe("smart hint layers", () => {
     assert.deepEqual(seen, [[6, 3]]);
   });
 });
+
+// REQ: robustness - the page must not jump when hint content loads after a
+// move: the graph and hint rows keep reserved space once enabled.
+describe("stable hint layout", () => {
+  it("reserves graph and hint-row space in styles.css", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /#eval-graph\.graph-on\s*\{[^}]*min-height\s*:\s*36px/);
+    assert.match(css, /#engine-hints\.hints-on\s*\{[^}]*min-height\s*:\s*calc\(3\s*\*\s*1\.5em\)/);
+  });
+});

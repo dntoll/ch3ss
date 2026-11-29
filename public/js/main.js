@@ -1004,7 +1004,11 @@ function startClientGame(container2, doc, options) {
       onSquareClick(file, row) {
         if (selected !== null && targets.some((move) => move.file === file && move.row === row)) {
           const from = algebraic(selected.file, selected.row);
-          void sender({ type: "move", from, to: algebraic(file, row) }).then((answer) => {
+          const to = algebraic(file, row);
+          selected = null;
+          hoverKey = null;
+          render();
+          void sender({ type: "move", from, to }).then((answer) => {
             if (!adoptAnswer(answer)) return;
             render();
             game = { ...game, animation: null };
@@ -1068,6 +1072,7 @@ function startClientGame(container2, doc, options) {
       options.redoElement.disabled = game.future.length === 0;
     }
     if (options?.engineGraphElement) {
+      options.engineGraphElement.className = game.showStockfishHints ? "graph-on" : "";
       renderEvalGraph(
         options.engineGraphElement,
         doc,
@@ -1075,6 +1080,7 @@ function startClientGame(container2, doc, options) {
       );
     }
     if (options?.engineHintsElement) {
+      options.engineHintsElement.className = game.showStockfishHints || game.showMaiaHints || game.showCoachHints ? "hints-on" : "";
       renderEngineHints(
         options.engineHintsElement,
         doc,

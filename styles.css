@@ -401,6 +401,13 @@ section#screen-menu {
   border-radius: 6px;
 }
 
+/* REQ: robustness - reserved space once hints are enabled, so the first
+   analysed position does not push the board down. 36px matches
+   EVAL_GRAPH_HEIGHT in view.ts. */
+#eval-graph.graph-on {
+  min-height: 36px;
+}
+
 #eval-graph svg {
   display: block;
 }
@@ -419,6 +426,13 @@ section#screen-menu {
 .engine-hint {
   color: #f7f7f7;
   min-height: 1.5em;
+}
+
+/* REQ: robustness - reserved space for up to three hint rows once hints
+   are enabled, so rows arriving after each move never move the board.
+   Each row keeps min-height 1.5em above. */
+#engine-hints.hints-on {
+  min-height: calc(3 * 1.5em);
 }
 
 /* REQ: engine_licenses - the About section lists engines with license

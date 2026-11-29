@@ -321,6 +321,18 @@ module agreement, refresh, classic reply, rejections), tests/client_bundle.test.
 analysis files served), tests/thin_client.test.ts (render, post, hover
 without network, undo, prefs, new game, screens, fallback, boot gate).
 
+## robustness
+
+Rendering never moves the page: the eval graph and the engine hint rows
+keep reserved space once their toggles are on (`graph-on` holds the
+36 px SVG height, `hints-on` holds three hint rows), so content arriving
+after a move cannot push the board down. A move click clears the
+selection and hover preview synchronously for immediate feedback instead
+of letting them linger until the server answers.
+
+Covered by: tests/view.test.ts (reserved-space rules), tests/thin_client.test.ts
+(hint/graph space classes follow the toggles, immediate selection clear on post).
+
 ## auto_reload
 
 The client polls the server version uncached and reloads the page when a

@@ -370,7 +370,14 @@ export function startClientGame(
         // need no roundtrip.
         if (selected !== null && targets.some((move) => move.file === file && move.row === row)) {
           const from = algebraic(selected.file, selected.row);
-          void sender({ type: "move", from, to: algebraic(file, row) }).then((answer) => {
+          const to = algebraic(file, row);
+          // REQ: robustness - immediate feedback: clear the selection and
+          // hover preview now instead of letting them linger (and flicker
+          // under the mouse) until the server answers.
+          selected = null;
+          hoverKey = null;
+          render();
+          void sender({ type: "move", from, to }).then((answer) => {
             if (!adoptAnswer(answer)) return;
             render();
             game = { ...game, animation: null };
@@ -436,6 +443,9 @@ export function startClientGame(
       options.redoElement.disabled = game.future.length === 0;
     }
     if (options?.engineGraphElement) {
+      // REQ: robustness - reserve graph space while its hints are on so
+      // the first analysed position never pushes the board down.
+      options.engineGraphElement.className = game.showStockfishHints ? "graph-on" : "";
       renderEvalGraph(
         options.engineGraphElement,
         doc,
@@ -443,6 +453,10 @@ export function startClientGame(
       );
     }
     if (options?.engineHintsElement) {
+      // REQ: robustness - reserve hint-row space while any hint row is on
+      // so rows arriving after each move never move the board.
+      options.engineHintsElement.className =
+        game.showStockfishHints || game.showMaiaHints || game.showCoachHints ? "hints-on" : "";
       renderEngineHints(
         options.engineHintsElement,
         doc,
