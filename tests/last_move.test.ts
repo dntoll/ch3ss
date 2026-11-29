@@ -76,13 +76,22 @@ describe("last move highlight", () => {
     assert.equal(marked.length, 2);
   });
 
-  it("keeps light and dark squares apart under a subtle tint", () => {
+  it("keeps light and dark squares apart under the last-move tint", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     const rule = css.match(/\.square\.last-move\s*{([^}]*)}/);
     assert.ok(rule, "missing .square.last-move rule");
     assert.match(rule[1], /background-image/);
     assert.doesNotMatch(rule[1], /background-color/);
-    assert.match(rule[1], /0\.05/, "last-move tint should stay subtle");
+    assert.match(rule[1], /0\.45/, "last-move tint strength");
+  });
+
+  it("keeps the control hints translucent", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    for (const name of ["controls-own", "controls-enemy", "controls-both"]) {
+      const rule = css.match(new RegExp(`\\.square\\.${name}\\s*{([^}]*)}`));
+      assert.ok(rule, `missing .square.${name} rule`);
+      assert.match(rule[1], /0\.2[^0-9]/, `${name} tint should stay subtle`);
+    }
   });
 
   it("follows every move and clears on new game and load", () => {

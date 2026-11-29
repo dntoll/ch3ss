@@ -55,24 +55,24 @@ body {
 
 /* REQ: control_hints */
 .square.controls-own {
-  background-image: linear-gradient(rgba(46, 160, 67, 0.35), rgba(46, 160, 67, 0.35));
+  background-image: linear-gradient(rgba(46, 160, 67, 0.2), rgba(46, 160, 67, 0.2));
 }
 
 /* REQ: control_hints */
 .square.controls-enemy {
-  background-image: linear-gradient(rgba(207, 34, 46, 0.35), rgba(207, 34, 46, 0.35));
+  background-image: linear-gradient(rgba(207, 34, 46, 0.2), rgba(207, 34, 46, 0.2));
 }
 
 /* REQ: control_hints */
 .square.controls-both {
-  background-image: linear-gradient(135deg, rgba(46, 160, 67, 0.35) 50%, rgba(207, 34, 46, 0.35) 50%);
+  background-image: linear-gradient(135deg, rgba(46, 160, 67, 0.2) 50%, rgba(207, 34, 46, 0.2) 50%);
 }
 
 /* REQ: last_move_highlight - background tint over the square color, so
    light and dark squares stay apart. Later in the file than the control
    tints, so the latest move wins where they overlap. */
 .square.last-move {
-  background-image: linear-gradient(rgba(246, 201, 69, 0.05), rgba(246, 201, 69, 0.05));
+  background-image: linear-gradient(rgba(246, 201, 69, 0.45), rgba(246, 201, 69, 0.45));
 }
 
 /* REQ: control_hints - the count stays neutral dark; only the tile
