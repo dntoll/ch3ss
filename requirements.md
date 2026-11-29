@@ -372,9 +372,11 @@ fallback, stale answers, persistence).
 ## engine_hints
 
 Two toggleable hint rows computed from PositionFacts and MoveFacts, never
-from UI logic: Stockfish grades the last move and states the evaluation
-in plain words, Maia names the most common move at the player's rating
-with its share. Strings are computed by pure helpers and rendered as-is.
+from UI logic: Stockfish grades the last move (naming whose move it was:
+your, the computer's, White's or Black's), states the evaluation in plain
+words, and suggests the engine's best move when the move was not good;
+Maia names the most common move at the player's rating with its share.
+Strings are computed by pure helpers and rendered as-is.
 Enabled rows show an Analyzing placeholder while engines boot, name an
 unavailable engine instead of going quiet, and never replay the move
 animation; worker errors fail pending work and unanswered searches time

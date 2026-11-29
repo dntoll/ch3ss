@@ -313,6 +313,7 @@ describe("engine hint refresh", () => {
     });
     assert.ok(first.stockfishHint !== null && !first.stockfishHint.includes("—"));
     assert.ok(first.stockfishHint.includes("White is better"));
+    assert.ok(first.stockfishHint.includes("Best: e4"));
     // White plays e2e4, black is now slightly better: white lost ~150cp.
     const moved = applyMove(createInitialBoard(), 4, 6, 4, 4);
     const afterMove: GameState = {
@@ -325,7 +326,63 @@ describe("engine hint refresh", () => {
     const second = await refreshEngineHints(afterMove, {
       stockfish: stockfishEngine({ cp: 30, mate: null }),
     });
-    assert.ok(second.stockfishHint?.startsWith("Mistake — "), second.stockfishHint ?? "no hint");
+    assert.ok(
+      second.stockfishHint?.startsWith("White's last move: mistake — "),
+      second.stockfishHint ?? "no hint",
+    );
+    assert.ok(second.stockfishHint?.includes("Try e2e4"));
+  });
+
+  it("names whose last move is graded", async () => {
+    const moved = applyMove(applyMove(createInitialBoard(), 4, 6, 4, 4), 4, 1, 4, 3);
+    const old = { fen: "old", score: { cp: 0, mate: null } } as const;
+    const computerMoved: GameState = {
+      ...createGame(),
+      mode: "vs-computer",
+      humanColor: "white",
+      turn: "white",
+      board: moved,
+      showStockfishHints: true,
+      hintEval: old,
+    };
+    const computerGraded = await refreshEngineHints(computerMoved, {
+      stockfish: stockfishEngine({ cp: 150, mate: null }),
+    });
+    assert.ok(
+      computerGraded.stockfishHint?.startsWith("Computer's last move: mistake — "),
+      computerGraded.stockfishHint ?? "no hint",
+    );
+    const iMoved: GameState = {
+      ...computerMoved,
+      humanColor: "black",
+      turn: "white",
+      showStockfishHints: true,
+    };
+    const iGraded = await refreshEngineHints(
+      { ...iMoved, hintEval: old },
+      { stockfish: stockfishEngine({ cp: 50, mate: null }) },
+    );
+    assert.ok(
+      iGraded.stockfishHint?.startsWith("Your last move: good move — "),
+      iGraded.stockfishHint ?? "no hint",
+    );
+  });
+
+  it("skips the recommendation when the move was good and without a best move", async () => {
+    const on: GameState = { ...createGame(), showStockfishHints: true };
+    const good = await refreshEngineHints(
+      { ...on, hintEval: { fen: "old", score: { cp: 40, mate: null } } },
+      { stockfish: stockfishEngine({ cp: 10, mate: null }) },
+    );
+    assert.ok(good.stockfishHint?.includes("good move"), good.stockfishHint ?? "no hint");
+    assert.ok(!good.stockfishHint?.includes("Try"), good.stockfishHint ?? "no hint");
+    const noBest = new FakeEngine(
+      "stockfish",
+      { id: 7, fen: "", best: null, score: { cp: 300, mate: null }, depth: 12, pv: [], moveProbs: [] },
+      null,
+    );
+    const words = await refreshEngineHints(on, { stockfish: noBest });
+    assert.equal(words.stockfishHint, "White is winning");
   });
 
   it("names the most common human move with its share", async () => {

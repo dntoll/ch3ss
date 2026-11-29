@@ -357,6 +357,16 @@ function capitalize(word: string): string {
   return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
 }
 
+// REQ: engine_hints - name whose move the verdict grades: the side that
+// just moved, phrased for the game mode.
+function moverLabel(state: GameState): string {
+  const mover: Color = state.turn === "white" ? "black" : "white";
+  if (state.mode === "vs-computer") {
+    return mover === state.humanColor ? "Your last move" : "Computer's last move";
+  }
+  return mover === "white" ? "White's last move" : "Black's last move";
+}
+
 // REQ: engine_hints - placeholder rows while the first answers load, so an
 // enabled hint never looks dead while engines boot or download.
 export function placeholderHints(state: GameState): GameState {
@@ -391,7 +401,21 @@ export async function refreshEngineHints(state: GameState, deps: EngineHintDeps)
         const previous =
           state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
         const verdict = moveVerdict(moveEvalLoss(previous, analysis.score));
-        stockfishHint = verdict === null ? words : `${capitalize(verdict)} — ${words}`;
+        const bestSan =
+          analysis.best === null
+            ? null
+            : (sanForUci(state, analysis.best.from, analysis.best.to) ??
+              `${analysis.best.from}${analysis.best.to}${analysis.best.promotion ?? ""}`);
+        if (verdict === null) {
+          stockfishHint = bestSan === null ? words : `${words}. Best: ${bestSan}.`;
+        } else if (verdict === "best move" || verdict === "good move") {
+          stockfishHint = `${moverLabel(state)}: ${verdict} — ${words}`;
+        } else {
+          stockfishHint =
+            bestSan === null
+              ? `${moverLabel(state)}: ${verdict} — ${words}`
+              : `${moverLabel(state)}: ${verdict} — ${words}. Try ${bestSan}.`;
+        }
         hintEval = { fen, score: analysis.score };
         fetched = true;
       }
