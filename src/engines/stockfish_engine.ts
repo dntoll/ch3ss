@@ -5,6 +5,7 @@
 // from an older generation is discarded. MultiPV analysis maps onto
 // EngineAnalysis and, via engineEvaluationFromAnalysis, onto withEngineEval.
 import { parseEngineLevel } from "../option_parsers.ts";
+import { mateToCp } from "../hints/engine_hints.ts";
 import { parseFen } from "../analysis/fen.ts";
 import type { EngineEvaluation } from "../analysis/stockfish.ts";
 import { parseLan } from "./moves.ts";
@@ -75,12 +76,6 @@ export function levelToStockfish(level: number): { skill: number; movetimeMs: nu
     case 5:
       return { skill: 20, movetimeMs: 250 };
   }
-}
-
-/** Map a mate score to centipawns: mate in N beats any plain evaluation. */
-export function mateToCp(mate: number): number {
-  const sign = mate > 0 ? 1 : mate < 0 ? -1 : 0;
-  return sign * (100000 - 100 * Math.abs(mate));
 }
 
 export function engineEvaluationFromAnalysis(analysis: EngineAnalysis): EngineEvaluation {

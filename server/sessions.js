@@ -1,3 +1,51 @@
+// REQ: stockfish_engine, maia_engine - engine backends behind a tiny
+// interface so tests can inject scripted fakes. Real backends spawn lazily
+// on first use and are shared per store.
+const stockfishModule = require("./stockfish.js");
+const maiaModule = require("./maia.js");
+
+function resolveStockfishCommand() {
+  if (process.env.STOCKFISH_PATH) return process.env.STOCKFISH_PATH;
+  const vendor = path.join(process.cwd(), "vendor-native", "stockfish");
+  try {
+    fs.accessSync(vendor, fs.constants.X_OK);
+    return vendor;
+  } catch {
+    return "stockfish";
+  }
+}
+
+function realBackends() {
+  let pool = null;
+  let maiaEngine = null;
+  const ensurePool = () => {
+    if (pool === null) {
+      pool = stockfishModule.createStockfishPool({ command: resolveStockfishCommand(), maxProcesses: 2 });
+    }
+    return pool;
+  };
+  const ensureMaia = () => {
+    if (maiaEngine === null) maiaEngine = maiaModule.createMaiaEngine();
+    return maiaEngine;
+  };
+  return {
+    stockfish: {
+      play: (fen, opts, signal) => ensurePool().play(fen, opts, signal),
+      analyse: (fen, opts, signal) => ensurePool().analyse(fen, opts, signal),
+      close: async () => {
+        await pool?.close();
+      },
+    },
+    maia: {
+      play: (fen, opts) => ensureMaia().play(fen, opts),
+      analyse: (fen, opts) => ensureMaia().analyse(fen, opts),
+      close: async () => {
+        await maiaEngine?.close();
+      },
+    },
+  };
+}
+
 // REQ: server_sessions - server-owned game sessions. Each player gets a
 // session with a cryptographic id. The server owns the position, move
 // history, undo/redo stacks, and game settings; clients only send actions
@@ -75,18 +123,42 @@ function sameMove(a, b) {
   );
 }
 
-// REQ: server_analysis - the classic computer reply, computed on the
-// server. A failed or illegal engine suggestion falls back to a random
-// legal move so the game never stalls, mirroring the client fallback.
-function computerReply(modules, state) {
+// REQ: stockfish_engine, maia_engine - every computer reply is computed
+// on the server: classic synchronously, Stockfish through the native UCI
+// pool, Maia through onnxruntime-node. A failed or illegal suggestion
+// falls back to a random legal move so the game never stalls.
+async function computerReply(modules, backends, state) {
   const { controller, engine, model } = modules;
   if (
     state.mode !== "vs-computer" ||
     state.status !== "playing" ||
-    state.turn === state.humanColor ||
-    state.opponent !== "classic"
+    state.turn === state.humanColor
   ) {
-    fail("ILLEGAL", "not the classic computer's turn");
+    fail("ILLEGAL", "not the computer's turn");
+  }
+  const fen = model.toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+  let uci = null;
+  if (state.opponent === "classic") {
+    try {
+      const pick = engine.engineChooseMove(
+        state.board,
+        state.turn,
+        state.castlingRights,
+        state.enPassantTarget,
+        state.aiLevel,
+      );
+      uci = pick === null ? null : coordsToUci(pick);
+    } catch {
+      uci = null;
+    }
+  } else if (state.opponent === "stockfish") {
+    const { skill, movetimeMs } = stockfishModule.levelToPlay(state.aiLevel);
+    const played = await backends.stockfish.play(fen, { skill, movetimeMs });
+    uci = played.move;
+  } else if (state.opponent === "maia") {
+    uci = await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 });
+  } else {
+    fail("INVALID", `unknown opponent ${state.opponent}`);
   }
   const all = model.allLegalMoves(
     state.board,
@@ -95,22 +167,27 @@ function computerReply(modules, state) {
     state.castlingRights,
   );
   if (all.length === 0) fail("ILLEGAL", "no legal moves");
-  let pick = null;
-  try {
-    pick = engine.engineChooseMove(
-      state.board,
-      state.turn,
-      state.castlingRights,
-      state.enPassantTarget,
-      state.aiLevel,
-    );
-  } catch {
-    pick = null;
-  }
+  const candidate = uci === null ? null : uciToMove(uci);
   const move =
-    pick !== null && all.some((m) => sameMove(m, pick)) ? pick : modules.engineClient.chooseRandomMove(all);
+    candidate !== null && all.some((m) => sameMove(m, candidate))
+      ? candidate
+      : modules.engineClient.chooseRandomMove(all);
   if (move === null) fail("ILLEGAL", "no legal moves");
   return controller.advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
+}
+
+function coordsToUci(move) {
+  const name = (file, row) => String.fromCharCode(97 + file) + String(8 - row);
+  return { from: name(move.fromFile, move.fromRow), to: name(move.toFile, move.toRow) };
+}
+
+function uciToMove(uci) {
+  return {
+    fromFile: uci.from.charCodeAt(0) - 97,
+    fromRow: 8 - Number(uci.from[1]),
+    toFile: uci.to.charCodeAt(0) - 97,
+    toRow: 8 - Number(uci.to[1]),
+  };
 }
 
 function isValidId(id) {
@@ -298,9 +375,16 @@ function createSqliteBackend(dbPath) {
   };
 }
 
-function createStore(dbPath) {
+function createStore(dbPath, overrides = {}) {
   const backend = DatabaseSync === null ? createMemoryBackend() : createSqliteBackend(dbPath);
+  const backends = overrides.engines ?? realBackends();
   const chains = new Map();
+  // REQ: stockfish_engine - per-session search generations: every write
+  // bumps the generation and aborts pending engine analysis, so a stale
+  // search never lands on a newer position.
+  const generations = new Map();
+  const pendingAnalysis = new Map();
+  const engineCache = new Map();
 
   function read(id) {
     if (!isValidId(id)) return null;
@@ -316,7 +400,75 @@ function createStore(dbPath) {
 
   function write(id, state) {
     backend.set(id, JSON.stringify(state), Date.now());
+    generations.set(id, (generations.get(id) ?? 0) + 1);
+    const pending = pendingAnalysis.get(id);
+    if (pending !== undefined) {
+      pendingAnalysis.delete(id);
+      for (const controller of pending) {
+        try {
+          controller.abort();
+        } catch {
+          // A broken controller must not break the write.
+        }
+      }
+    }
     return { id, state };
+  }
+
+  function generationOf(id) {
+    return generations.get(id) ?? 0;
+  }
+
+  // REQ: stockfish_engine, maia_engine - engine analysis for one position:
+  // Stockfish score plus best line plus Maia move probabilities. Cached by
+  // FEN; superseded searches resolve to a 409 instead of stale data.
+  async function engineAnalysis(id, options = {}) {
+    const modules = await loadGameModules();
+    const session = checkFound(read(id));
+    const gen = generationOf(id);
+    const fen = modules.model.toFen(
+      session.state.board,
+      session.state.turn,
+      session.state.castlingRights,
+      session.state.enPassantTarget,
+    );
+    const cached = engineCache.get(fen);
+    if (cached !== undefined) return { fen, ...cached };
+    const controller = new AbortController();
+    let set = pendingAnalysis.get(id);
+    if (set === undefined) {
+      set = new Set();
+      pendingAnalysis.set(id, set);
+    }
+    set.add(controller);
+    const multipv = options.multipv === undefined ? 3 : options.multipv;
+    const depth = options.depth === undefined ? 12 : options.depth;
+    // Stockfish lines are capped at 5 inside the pool; Maia may report
+    // the full legal move list.
+    if (!Number.isInteger(multipv) || multipv < 1 || multipv > 64) fail("INVALID", "multipv must be 1-64");
+    if (!Number.isInteger(depth) || depth < 1 || depth > 18) fail("INVALID", "depth must be 1-18");
+    try {
+      const [stockfish, maia] = await Promise.all([
+        backends.stockfish.analyse(fen, { multipv, depth }, controller.signal),
+        backends.maia.analyse(fen, { elo: session.state.maiaRating, multipv }),
+      ]);
+      if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
+      const result = { stockfish, maia };
+      if (engineCache.size >= 200) engineCache.clear();
+      engineCache.set(fen, result);
+      return { fen, ...result };
+    } catch (error) {
+      if (error?.code === "ABORTED" || generationOf(id) !== gen) {
+        fail("SUPERSEDED", "position changed during analysis");
+      }
+      throw error;
+    } finally {
+      const live = pendingAnalysis.get(id);
+      if (live !== undefined) {
+        live.delete(controller);
+        if (live.size === 0) pendingAnalysis.delete(id);
+      }
+    }
   }
 
   // REQ: server_analysis - every answer carries the render payload for
@@ -393,7 +545,7 @@ function createStore(dbPath) {
             return done(modules.controller.startNewGame(state, checkNewGame(action)));
           }
           case "computerMove": {
-            return done(computerReply(modules, state));
+            return computerReply(modules, backends, state).then(done);
           }
           case "settings": {
             const patch = checkSettingsPatch(action.patch);
@@ -413,6 +565,10 @@ function createStore(dbPath) {
       });
     },
 
+    engineAnalysis(id, options) {
+      return engineAnalysis(id, options);
+    },
+
     sweep(now = Date.now()) {
       return backend.sweepOlderThan(now - SESSION_TTL_MS);
     },
@@ -424,8 +580,10 @@ function createStore(dbPath) {
       backend.set(id, row.state, updatedAt);
     },
 
-    close() {
+    async close() {
       backend.close();
+      await backends.stockfish.close?.();
+      await backends.maia.close?.();
     },
   };
   return store;

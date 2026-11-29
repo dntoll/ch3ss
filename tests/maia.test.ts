@@ -162,37 +162,12 @@ describe("maia request handling", () => {
 
 // REQ: maia_engine
 describe("maia static routes", () => {
-  it("serves the model and runtime with isolation headers", async () => {
-    assert.equal(
-      serverRequire.resolveFile("/maia/maia3-5m.onnx"),
-      ["public", "maia", "maia3-5m.onnx"].join("/"),
-    );
-    assert.equal(
-      serverRequire.resolveFile("/maia/ort/ort-wasm-simd-threaded.wasm"),
-      ["public", "maia", "ort", "ort-wasm-simd-threaded.wasm"].join("/"),
-    );
+  it("no longer serves browser model files", async () => {
+    // onnxruntime-node reads the model from disk on the server; the
+    // browser loads nothing.
+    assert.equal(serverRequire.resolveFile("/maia/maia3-5m.onnx"), null);
+    assert.equal(serverRequire.resolveFile("/maia/ort/ort-wasm-simd-threaded.wasm"), null);
     assert.equal(serverRequire.resolveFile("/maia/other.bin"), null);
-    const seen = await new Promise<{ status: number; headers: Record<string, string> }>(
-      (resolve) => {
-        const res = { status: 0, headers: {} as Record<string, string> };
-        serverRequire.requestHandler(
-          { method: "GET", url: "/maia/ort/ort-wasm-simd-threaded.wasm" },
-          {
-            writeHead(status: number, headers: Record<string, string>) {
-              res.status = status;
-              res.headers = headers;
-            },
-            end() {
-              resolve(res);
-            },
-          },
-        );
-      },
-    );
-    assert.equal(seen.status, 200);
-    assert.match(seen.headers["Content-Type"], /application\/wasm/);
-    assert.equal(seen.headers["Cross-Origin-Opener-Policy"], "same-origin");
-    assert.equal(seen.headers["Cross-Origin-Embedder-Policy"], "require-corp");
   });
 });
 

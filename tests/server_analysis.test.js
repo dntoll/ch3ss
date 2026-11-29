@@ -106,24 +106,10 @@ describe("server analysis payload", () => {
     assert.match(state.analysis.fen, / w /);
   });
 
-  it("rejects computerMove when it is not the computer's classic turn", async () => {
+  it("rejects computerMove when it is not the computer's turn", async () => {
     const created = await create();
     const url = `/api/sessions/${created.id}/actions`;
     // Human's turn in two-player mode.
-    assert.equal(
-      (await handle({ method: "POST", url }, store, { type: "computerMove" })).status,
-      422,
-    );
-    // Worker opponent: the browser engine answers, not the server.
-    await handle({ method: "POST", url }, store, {
-      type: "newGame",
-      mode: "vs-computer",
-      humanColor: "white",
-      aiLevel: 1,
-      opponent: "stockfish",
-      maiaRating: 1500,
-    });
-    await handle({ method: "POST", url }, store, { type: "move", from: "e2", to: "e4" });
     assert.equal(
       (await handle({ method: "POST", url }, store, { type: "computerMove" })).status,
       422,

@@ -39,6 +39,70 @@ export interface ServerSession {
   readonly analysis?: PositionPayload | null;
 }
 
+export interface ServerEngineScore {
+  readonly cp: number;
+  readonly mate: number | null;
+}
+
+export interface ServerEngineMove {
+  readonly from: string;
+  readonly to: string;
+  readonly promotion?: string;
+}
+
+// REQ: stockfish_engine, maia_engine - engine analysis for one position:
+// Stockfish score plus best line plus Maia move probabilities.
+export interface ServerEngineAnalysis {
+  readonly fen: string;
+  readonly stockfish: {
+    readonly score: ServerEngineScore | null;
+    readonly best: ServerEngineMove | null;
+    readonly lines: readonly {
+      readonly multipv: number;
+      readonly depth: number;
+      readonly score: ServerEngineScore | null;
+      readonly pv: readonly string[];
+    }[];
+  } | null;
+  readonly maia: {
+    readonly probs: readonly {
+      readonly move: string;
+      readonly from: string;
+      readonly to: string;
+      readonly promotion?: string;
+      readonly probability: number;
+    }[];
+  } | null;
+}
+
+// REQ: stockfish_engine, maia_engine - fetch engine analysis for the live
+// position. Null means unreachable, rejected, or superseded (a newer
+// position arrived first); the caller keeps the last known rows.
+export async function fetchEngineAnalysis(
+  fetchFn: FetchFn,
+  id: string,
+  options: { multipv?: number; depth?: number } = {},
+  base = "",
+): Promise<ServerEngineAnalysis | null> {
+  try {
+    const response = await fetchFn(`${base}/api/sessions/${id}/engine-analysis`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as {
+      fen?: unknown;
+      stockfish?: unknown;
+      maia?: unknown;
+    };
+    if (typeof body.fen !== "string") return null;
+    return body as ServerEngineAnalysis;
+  } catch {
+    return null;
+  }
+}
+
 export type FetchFn = (
   input: string,
   init?: { readonly method?: string; readonly headers?: Record<string, string>; readonly body?: string },

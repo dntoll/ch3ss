@@ -1,9 +1,14 @@
 // REQ: engine_hints - plain-word engine hints computed from facts. Pure
 // functions only: the UI renders the returned strings without any chess
 // logic of its own, and the same facts feed a future language model.
-import { mateToCp } from "../engines/stockfish_engine.ts";
 import type { PositionFacts } from "../analysis/facts.ts";
 import type { EngineScore } from "../engines/types.ts";
+
+/** Map a mate score to centipawns: mate in N beats any plain evaluation. */
+export function mateToCp(mate: number): number {
+  const sign = mate > 0 ? 1 : mate < 0 ? -1 : 0;
+  return sign * (100000 - 100 * Math.abs(mate));
+}
 
 function sideName(turn: "w" | "b"): string {
   return turn === "w" ? "White" : "Black";

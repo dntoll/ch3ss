@@ -4,37 +4,6 @@ var FILES = "abcdefgh";
 function isOnBoard(file, row) {
   return file >= 0 && file < BOARD_SIZE && row >= 0 && row < BOARD_SIZE;
 }
-function raySquares(board, file, row, directions) {
-  const squares = [];
-  for (const [dx, dy] of directions) {
-    let f = file + dx;
-    let r = row + dy;
-    while (isOnBoard(f, r)) {
-      squares.push({ file: f, row: r });
-      if (board[r][f] !== null) break;
-      f += dx;
-      r += dy;
-    }
-  }
-  return squares;
-}
-function slideMoves(board, file, row, directions) {
-  const piece = board[row][file];
-  if (piece === null) return [];
-  return raySquares(board, file, row, directions).filter((square) => {
-    const target = board[square.row][square.file];
-    return target === null || target.color !== piece.color;
-  });
-}
-function stepSquares(file, row, offsets) {
-  const squares = [];
-  for (const [dx, dy] of offsets) {
-    const f = file + dx;
-    const r = row + dy;
-    if (isOnBoard(f, r)) squares.push({ file: f, row: r });
-  }
-  return squares;
-}
 var ROOK_DIRECTIONS = [
   [1, 0],
   [-1, 0],
@@ -51,72 +20,6 @@ var QUEEN_DIRECTIONS = [
   ...ROOK_DIRECTIONS,
   ...BISHOP_DIRECTIONS
 ];
-var KNIGHT_OFFSETS = [
-  [1, 2],
-  [2, 1],
-  [2, -1],
-  [1, -2],
-  [-1, -2],
-  [-2, -1],
-  [-2, 1],
-  [-1, 2]
-];
-var KING_OFFSETS = [
-  [1, 0],
-  [1, 1],
-  [0, 1],
-  [-1, 1],
-  [-1, 0],
-  [-1, -1],
-  [0, -1],
-  [1, -1]
-];
-function stepMoves(board, file, row, offsets) {
-  const piece = board[row][file];
-  if (piece === null) return [];
-  return stepSquares(file, row, offsets).filter((square) => {
-    const target = board[square.row][square.file];
-    return target === null || target.color !== piece.color;
-  });
-}
-function opposite(color) {
-  return color === "white" ? "black" : "white";
-}
-function isSquareAttacked(board, file, row, byColor) {
-  const pawnRow = row + (byColor === "white" ? 1 : -1);
-  for (const dx of [-1, 1]) {
-    const attacker = isOnBoard(file + dx, pawnRow) ? board[pawnRow][file + dx] : null;
-    if (attacker?.type === "pawn" && attacker.color === byColor) return true;
-  }
-  for (const [dx, dy] of [...KNIGHT_OFFSETS]) {
-    const attacker = isOnBoard(file + dx, row + dy) ? board[row + dy][file + dx] : null;
-    if (attacker?.type === "knight" && attacker.color === byColor) return true;
-  }
-  for (const [dx, dy] of [...KING_OFFSETS]) {
-    const attacker = isOnBoard(file + dx, row + dy) ? board[row + dy][file + dx] : null;
-    if (attacker?.type === "king" && attacker.color === byColor) return true;
-  }
-  const rays = [
-    { directions: ROOK_DIRECTIONS, types: ["rook", "queen"] },
-    { directions: BISHOP_DIRECTIONS, types: ["bishop", "queen"] }
-  ];
-  for (const { directions, types } of rays) {
-    for (const [dx, dy] of directions) {
-      let f = file + dx;
-      let r = row + dy;
-      while (isOnBoard(f, r)) {
-        const blocker = board[r][f];
-        if (blocker !== null) {
-          if (blocker.color === byColor && types.includes(blocker.type)) return true;
-          break;
-        }
-        f += dx;
-        r += dy;
-      }
-    }
-  }
-  return false;
-}
 function findKing(board, color) {
   for (let row = 0; row < BOARD_SIZE; row++) {
     for (let file = 0; file < BOARD_SIZE; file++) {
@@ -125,120 +28,6 @@ function findKing(board, color) {
     }
   }
   return null;
-}
-function isInCheck(board, color) {
-  const king = findKing(board, color);
-  if (king === null) return false;
-  return isSquareAttacked(board, king.file, king.row, opposite(color));
-}
-function pawnMoves(board, file, row, enPassantTarget) {
-  const piece = board[row][file];
-  const moves = [];
-  if (piece === null) return moves;
-  const forward = piece.color === "white" ? -1 : 1;
-  const startRow = piece.color === "white" ? BOARD_SIZE - 2 : 1;
-  const oneAhead = row + forward;
-  if (isOnBoard(file, oneAhead) && board[oneAhead][file] === null) {
-    moves.push({ file, row: oneAhead });
-    const twoAhead = row + 2 * forward;
-    if (row === startRow && board[twoAhead][file] === null) {
-      moves.push({ file, row: twoAhead });
-    }
-  }
-  for (const dx of [-1, 1]) {
-    const f = file + dx;
-    const r = row + forward;
-    if (!isOnBoard(f, r)) continue;
-    const target = board[r][f];
-    if (target !== null && target.color !== piece.color) moves.push({ file: f, row: r });
-  }
-  if (enPassantTarget !== null && enPassantTarget !== void 0 && enPassantTarget.row === row + forward && Math.abs(enPassantTarget.file - file) === 1 && board[enPassantTarget.row][enPassantTarget.file] === null) {
-    moves.push({ file: enPassantTarget.file, row: enPassantTarget.row });
-  }
-  return moves;
-}
-function kingMoves(board, file, row, castlingRights) {
-  const moves = stepMoves(board, file, row, KING_OFFSETS);
-  const piece = board[row][file];
-  if (piece === null || castlingRights == null) return moves;
-  const homeRow = piece.color === "white" ? BOARD_SIZE - 1 : 0;
-  if (row !== homeRow || file !== 4) return moves;
-  const enemy = opposite(piece.color);
-  if (isSquareAttacked(board, 4, homeRow, enemy)) return moves;
-  const kingside = piece.color === "white" ? castlingRights.whiteKingside : castlingRights.blackKingside;
-  const queenside = piece.color === "white" ? castlingRights.whiteQueenside : castlingRights.blackQueenside;
-  const cornerRook = (cornerFile) => {
-    const corner = board[homeRow][cornerFile];
-    return corner?.type === "rook" && corner.color === piece.color;
-  };
-  if (kingside && cornerRook(7) && board[homeRow][5] === null && board[homeRow][6] === null && !isSquareAttacked(board, 5, homeRow, enemy) && !isSquareAttacked(board, 6, homeRow, enemy)) {
-    moves.push({ file: 6, row: homeRow });
-  }
-  if (queenside && cornerRook(0) && board[homeRow][1] === null && board[homeRow][2] === null && board[homeRow][3] === null && !isSquareAttacked(board, 3, homeRow, enemy) && !isSquareAttacked(board, 2, homeRow, enemy)) {
-    moves.push({ file: 2, row: homeRow });
-  }
-  return moves;
-}
-function pseudoMoves(board, file, row, enPassantTarget, castlingRights) {
-  const piece = board[row][file];
-  if (piece === null) return [];
-  switch (piece.type) {
-    case "pawn":
-      return pawnMoves(board, file, row, enPassantTarget);
-    case "knight":
-      return stepMoves(board, file, row, KNIGHT_OFFSETS);
-    case "bishop":
-      return slideMoves(board, file, row, BISHOP_DIRECTIONS);
-    case "rook":
-      return slideMoves(board, file, row, ROOK_DIRECTIONS);
-    case "queen":
-      return slideMoves(board, file, row, QUEEN_DIRECTIONS);
-    case "king":
-      return kingMoves(board, file, row, castlingRights);
-  }
-}
-function castlingRookMove(fromFile, fromRow, toFile, toRow) {
-  if (toRow !== fromRow || Math.abs(toFile - fromFile) !== 2) return null;
-  return toFile > fromFile ? { fromFile: 7, toFile: 5 } : { fromFile: 0, toFile: 3 };
-}
-function applyUnchecked(board, fromFile, fromRow, toFile, toRow, enPassantTarget) {
-  const piece = board[fromRow][fromFile];
-  const next = board.map((rank) => rank.slice());
-  const moved = piece?.type === "pawn" && (toRow === 0 || toRow === BOARD_SIZE - 1) ? { type: "queen", color: piece.color } : piece;
-  next[toRow][toFile] = moved;
-  next[fromRow][fromFile] = null;
-  if (piece?.type === "pawn" && enPassantTarget?.file === toFile && enPassantTarget?.row === toRow) {
-    next[fromRow][toFile] = null;
-  }
-  if (piece?.type === "king") {
-    const rook = castlingRookMove(fromFile, fromRow, toFile, toRow);
-    if (rook !== null) {
-      next[fromRow][rook.toFile] = next[fromRow][rook.fromFile];
-      next[fromRow][rook.fromFile] = null;
-    }
-  }
-  return next;
-}
-function legalMoves(board, file, row, enPassantTarget, castlingRights) {
-  if (!isOnBoard(file, row)) return [];
-  const piece = board[row][file];
-  if (piece === null) return [];
-  return pseudoMoves(board, file, row, enPassantTarget, castlingRights).filter((move) => {
-    const next = applyUnchecked(board, file, row, move.file, move.row, enPassantTarget);
-    return !isInCheck(next, piece.color);
-  });
-}
-function allLegalMoves(board, turn, enPassantTarget, castlingRights) {
-  const moves = [];
-  for (let row = 0; row < BOARD_SIZE; row++) {
-    for (let file = 0; file < BOARD_SIZE; file++) {
-      if (board[row][file]?.color !== turn) continue;
-      for (const target of legalMoves(board, file, row, enPassantTarget, castlingRights)) {
-        moves.push({ fromFile: file, fromRow: row, toFile: target.file, toRow: target.row });
-      }
-    }
-  }
-  return moves;
 }
 var FEN_PIECES = {
   king: "k",
@@ -298,407 +87,11 @@ function parseSquare(name) {
   return { file, row };
 }
 
-// src/option_parsers.ts
-function parseEngineLevel(value) {
-  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
-}
-function parseOpponentKind(value) {
-  return value === "stockfish" || value === "maia" ? value : "classic";
-}
-function parseMaiaRating(value) {
-  const rating = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(rating)) return 1500;
-  return Math.min(2600, Math.max(600, Math.round(rating)));
-}
-
-// src/analysis/fen.ts
-var FEN_PIECE = {
-  k: { type: "king", color: "black" },
-  q: { type: "queen", color: "black" },
-  r: { type: "rook", color: "black" },
-  b: { type: "bishop", color: "black" },
-  n: { type: "knight", color: "black" },
-  p: { type: "pawn", color: "black" },
-  K: { type: "king", color: "white" },
-  Q: { type: "queen", color: "white" },
-  R: { type: "rook", color: "white" },
-  B: { type: "bishop", color: "white" },
-  N: { type: "knight", color: "white" },
-  P: { type: "pawn", color: "white" }
-};
-function parseFen(fen) {
-  const parts = fen.trim().split(/\s+/);
-  if (parts.length < 4) throw new Error(`Invalid FEN: ${fen}`);
-  const [placement, active, castling, enPassant] = parts;
-  const ranks = placement.split("/");
-  if (ranks.length !== BOARD_SIZE) throw new Error(`Invalid FEN: ${fen}`);
-  const board = [];
-  for (const rank of ranks) {
-    const row = [];
-    for (const char of rank) {
-      if (char >= "1" && char <= "8") {
-        for (let i = 0; i < Number(char); i++) row.push(null);
-      } else {
-        const found = FEN_PIECE[char];
-        if (found === void 0) throw new Error(`Invalid FEN: ${fen}`);
-        row.push({ type: found.type, color: found.color });
-      }
-    }
-    if (row.length !== BOARD_SIZE) throw new Error(`Invalid FEN: ${fen}`);
-    board.push(row);
-  }
-  if (active !== "w" && active !== "b") throw new Error(`Invalid FEN: ${fen}`);
-  if (!/^(-|[KQkq]+)$/.test(castling)) throw new Error(`Invalid FEN: ${fen}`);
-  const castlingRights = {
-    whiteKingside: castling.includes("K"),
-    whiteQueenside: castling.includes("Q"),
-    blackKingside: castling.includes("k"),
-    blackQueenside: castling.includes("q")
-  };
-  return {
-    board,
-    turn: active === "w" ? "white" : "black",
-    castlingRights,
-    enPassantTarget: enPassant === "-" ? null : parseSquare(enPassant)
-  };
-}
-
-// src/engines/moves.ts
-var LAN_PATTERN = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
-function parseLan(text) {
-  if (!LAN_PATTERN.test(text)) throw new Error(`Invalid LAN move: ${text}`);
-  const from = text.slice(0, 2);
-  const to = text.slice(2, 4);
-  parseSquare(from);
-  parseSquare(to);
-  const promotion = text.length === 5 ? text[4] : void 0;
-  return promotion === void 0 ? { from, to } : { from, to, promotion };
-}
-
-// src/engines/types.ts
-var EngineCancelledError = class extends Error {
-  constructor(reason) {
-    super(`Engine request cancelled: ${reason}`);
-    this.name = "EngineCancelledError";
-  }
-};
-var EngineTimeoutError = class extends Error {
-  constructor(what, timeoutMs) {
-    super(`Engine ${what} timed out after ${timeoutMs}ms`);
-    this.name = "EngineTimeoutError";
-  }
-};
-
-// src/engines/stockfish_engine.ts
-function wrapUciWorker(worker) {
-  const port = {
-    onmessage: null,
-    onerror: null,
-    send: (line) => worker.postMessage(line),
-    terminate: () => worker.terminate()
-  };
-  worker.onmessage = (event) => {
-    port.onmessage?.(String(event.data));
-  };
-  worker.onerror = (event) => {
-    const reason = typeof event === "string" ? event : event instanceof ErrorEvent ? event.message : "worker error";
-    port.onerror?.(reason);
-  };
-  return port;
-}
-var DEFAULTS = {
-  movetimeMs: 100,
-  depth: 12,
-  multipv: 3,
-  skill: 20,
-  timeoutMs: 3e4
-};
-function levelToStockfish(level) {
-  switch (parseEngineLevel(level)) {
-    case 1:
-      return { skill: 0, movetimeMs: 50 };
-    case 2:
-      return { skill: 5, movetimeMs: 80 };
-    case 3:
-      return { skill: 10, movetimeMs: 100 };
-    case 4:
-      return { skill: 15, movetimeMs: 150 };
-    case 5:
-      return { skill: 20, movetimeMs: 250 };
-  }
-}
+// src/hints/engine_hints.ts
 function mateToCp(mate) {
   const sign = mate > 0 ? 1 : mate < 0 ? -1 : 0;
   return sign * (1e5 - 100 * Math.abs(mate));
 }
-var BESTMOVE_PATTERN = /^bestmove\s+([a-h][1-8][a-h][1-8][qrbn]?|\(none\))(?:\s+ponder\s+\S+)?$/;
-var MULTIPV_PATTERN = /\bmultipv (\d+)\b/;
-var SCORE_PATTERN = /\bscore (cp|mate) (-?\d+)\b/;
-var PV_PATTERN = /\bpv ((?:[a-h][1-8][a-h][1-8][qrbn]?\s*)+)$/;
-var LAN_TOKEN = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
-function parseInfo(line) {
-  const depth = /^\s*info\s+depth\s+(\d+)\s/.exec(line);
-  const score = SCORE_PATTERN.exec(line);
-  const pv = PV_PATTERN.exec(line);
-  if (depth === null || score === null || pv === null) return null;
-  const tokens = pv[1].trim().split(/\s+/);
-  if (!tokens.every((token) => LAN_TOKEN.test(token))) return null;
-  const kind = score[1];
-  const value = Number(score[2]);
-  return {
-    depth: Number(depth[1]),
-    multipv: MULTIPV_PATTERN.exec(line) === null ? 1 : Number(MULTIPV_PATTERN.exec(line)?.[1] ?? 1),
-    score: kind === "mate" ? { cp: mateToCp(value), mate: value } : { cp: value, mate: null },
-    pv: tokens
-  };
-}
-function clearTaskTimeout(task) {
-  if (task.timeout !== void 0) {
-    clearTimeout(task.timeout);
-    task.timeout = void 0;
-  }
-}
-var StockfishEngine = class {
-  constructor(port, options) {
-    this.kind = "stockfish";
-    this.sentOptions = /* @__PURE__ */ new Map();
-    this.queue = [];
-    this.lineWaiters = [];
-    this.current = null;
-    this.stopDrain = null;
-    this.readyPromise = null;
-    this.nextId = 0;
-    this.generation = 0;
-    this.disposed = false;
-    this.port = port;
-    this.defaults = { ...DEFAULTS, ...options };
-    port.onmessage = (line) => this.handleLine(line);
-    port.onerror = (reason) => this.failAll(
-      reason instanceof Error ? reason : new Error(`engine worker failed: ${String(reason)}`)
-    );
-  }
-  failAll(reason) {
-    for (const task of this.queue.splice(0)) {
-      clearTaskTimeout(task);
-      task.reject(reason);
-    }
-    if (this.current !== null) {
-      clearTaskTimeout(this.current);
-      this.current.reject(reason);
-      this.current = null;
-    }
-    for (const waiter of this.lineWaiters.splice(0)) {
-      clearTimeout(waiter.timer);
-      waiter.reject(reason);
-    }
-    this.stopDrain = null;
-  }
-  bestMove(fen, limits) {
-    return this.enqueue(fen, "play", limits).then((task) => ({
-      id: task.id,
-      fen: task.fen,
-      move: task.move
-    }));
-  }
-  analyse(fen, limits, onProgress) {
-    return this.enqueue(fen, "analyse", limits, onProgress).then((task) => ({
-      id: task.id,
-      fen: task.fen,
-      best: task.move,
-      score: task.score,
-      depth: task.depthSeen,
-      pv: task.pv,
-      moveProbs: []
-    }));
-  }
-  stop() {
-    if (this.disposed) return;
-    this.generation += 1;
-    for (const task of this.queue.splice(0)) {
-      task.reject(new EngineCancelledError("stopped"));
-    }
-    if (this.current !== null) {
-      clearTaskTimeout(this.current);
-      this.current.reject(new EngineCancelledError("stopped"));
-      this.current = null;
-      const drain = this.waitForLine((line) => BESTMOVE_PATTERN.test(line.trim()));
-      this.port.send("stop");
-      const clear = () => {
-        if (this.stopDrain === drained) this.stopDrain = null;
-        this.pump();
-      };
-      const drained = drain.then(clear, clear);
-      void drained;
-      this.stopDrain = drained;
-    }
-  }
-  dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.failAll(new EngineCancelledError("disposed"));
-    this.port.onmessage = null;
-    if (this.port.onerror !== void 0) this.port.onerror = null;
-    this.port.terminate();
-  }
-  enqueue(fen, mode, limits, onProgress) {
-    if (this.disposed) return Promise.reject(new EngineCancelledError("disposed"));
-    parseFen(fen);
-    const mapped = limits?.level === void 0 ? null : levelToStockfish(limits.level);
-    const skill = limits?.skill ?? mapped?.skill ?? this.defaults.skill;
-    let resolve;
-    let reject;
-    const promise = new Promise((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    const id = ++this.nextId;
-    this.queue.push({
-      id,
-      fen,
-      mode,
-      movetimeMs: limits?.movetimeMs ?? mapped?.movetimeMs ?? this.defaults.movetimeMs,
-      depth: limits?.depth ?? this.defaults.depth,
-      multipv: mode === "analyse" ? limits?.multipv ?? this.defaults.multipv : 1,
-      skill,
-      elo: limits?.elo ?? null,
-      resolve,
-      reject,
-      // REQ: engine_hints - live analysis progress only makes sense for
-      // depth-based searches; play uses a clock, so it stays quiet.
-      onProgress: mode === "analyse" ? onProgress ?? null : null,
-      reportedDepth: 0,
-      infos: []
-    });
-    this.pump();
-    return promise;
-  }
-  pump() {
-    if (this.disposed || this.current !== null || this.queue.length === 0) return;
-    if (this.stopDrain !== null) return;
-    const task = this.queue.shift();
-    if (task === void 0) return;
-    this.current = { ...task, generation: this.generation, infos: [] };
-    void this.run(this.current);
-  }
-  async run(task) {
-    try {
-      await this.ensureReady();
-    } catch (error) {
-      if (this.current === task) this.current = null;
-      task.reject(error);
-      this.pump();
-      return;
-    }
-    if (this.disposed || this.current !== task) return;
-    clearTaskTimeout(task);
-    task.timeout = setTimeout(() => {
-      if (this.current === task) {
-        this.current = null;
-        task.reject(
-          new EngineTimeoutError(task.mode === "play" ? "bestmove" : "analysis", this.defaults.timeoutMs)
-        );
-        this.pump();
-      }
-    }, this.defaults.timeoutMs);
-    this.setOption("Skill Level", String(task.skill));
-    if (task.elo !== null) {
-      this.setOption("UCI_LimitStrength", "true");
-      this.setOption("UCI_Elo", String(task.elo));
-    } else if (this.sentOptions.get("UCI_LimitStrength") === "true") {
-      this.setOption("UCI_LimitStrength", "false");
-    }
-    if (task.mode === "analyse") this.setOption("MultiPV", String(task.multipv));
-    this.port.send("ucinewgame");
-    this.port.send(`position fen ${task.fen}`);
-    this.port.send(task.mode === "play" ? `go movetime ${task.movetimeMs}` : `go depth ${task.depth}`);
-  }
-  setOption(name, value) {
-    if (this.sentOptions.get(name) === value) return;
-    this.sentOptions.set(name, value);
-    this.port.send(`setoption name ${name} value ${value}`);
-  }
-  ensureReady() {
-    if (this.readyPromise === null) {
-      this.readyPromise = (async () => {
-        const uciok = this.waitForLine((line) => line.trim() === "uciok");
-        this.port.send("uci");
-        await uciok;
-        const readyok = this.waitForLine((line) => line.trim() === "readyok");
-        this.port.send("isready");
-        await readyok;
-      })();
-      this.readyPromise.catch(() => {
-        this.readyPromise = null;
-      });
-    }
-    return this.readyPromise;
-  }
-  waitForLine(match, what = "answer") {
-    if (this.disposed) return Promise.reject(new EngineCancelledError("disposed"));
-    return new Promise((resolve, reject) => {
-      const waiter = {
-        match,
-        resolve: (line) => {
-          clearTimeout(waiter.timer);
-          resolve(line);
-        },
-        reject: (reason) => {
-          clearTimeout(waiter.timer);
-          reject(reason);
-        },
-        timer: setTimeout(() => {
-          const index = this.lineWaiters.indexOf(waiter);
-          if (index >= 0) this.lineWaiters.splice(index, 1);
-          reject(new EngineTimeoutError(what, this.defaults.timeoutMs));
-        }, this.defaults.timeoutMs)
-      };
-      this.lineWaiters.push(waiter);
-    });
-  }
-  handleLine(line) {
-    const trimmed = line.trim();
-    for (let i = 0; i < this.lineWaiters.length; i++) {
-      if (this.lineWaiters[i].match(trimmed)) {
-        const [waiter] = this.lineWaiters.splice(i, 1);
-        clearTimeout(waiter.timer);
-        waiter.resolve(trimmed);
-        return;
-      }
-    }
-    const current = this.current;
-    if (current === null) return;
-    if (trimmed.startsWith("info ")) {
-      const entry = parseInfo(trimmed);
-      if (entry !== null) {
-        current.infos.push(entry);
-        if (current.onProgress !== null) {
-          const deepest = Math.max(...current.infos.map((e) => e.depth));
-          if (deepest > current.reportedDepth) {
-            current.reportedDepth = deepest;
-            current.onProgress(deepest, current.depth);
-          }
-        }
-      }
-      return;
-    }
-    const best = BESTMOVE_PATTERN.exec(trimmed);
-    if (best === null) return;
-    this.current = null;
-    clearTaskTimeout(current);
-    const move = best[1] === "(none)" ? null : parseLan(best[1]);
-    const score = current.infos.filter((entry) => entry.multipv === 1).sort((a, b) => b.depth - a.depth)[0]?.score ?? null;
-    const depthSeen = current.infos.length === 0 ? null : Math.max(...current.infos.map((e) => e.depth));
-    const pv = [];
-    for (let n = 1; n <= current.multipv; n++) {
-      const line2 = current.infos.filter((entry) => entry.multipv === n).sort((a, b) => b.depth - a.depth)[0];
-      if (line2 !== void 0) pv.push(line2.pv.join(" "));
-    }
-    current.resolve({ id: current.id, fen: current.fen, move, score, depthSeen, pv });
-    this.pump();
-  }
-};
-
-// src/hints/engine_hints.ts
 function sideName(turn) {
   return turn === "w" ? "White" : "Black";
 }
@@ -744,15 +137,6 @@ function maiaFrequencyWord(prob) {
 }
 
 // src/engine_client.ts
-function engineLimitsFor(kind, state) {
-  if (kind === "stockfish") return { level: state.aiLevel };
-  if (kind === "maia") return { elo: state.maiaRating, temperature: 1 };
-  return {};
-}
-function chooseRandomMove(moves, random = Math.random) {
-  if (moves.length === 0) return null;
-  return moves[Math.floor(random() * moves.length) % moves.length];
-}
 function snapshotOf(state) {
   return {
     board: state.board,
@@ -774,27 +158,6 @@ function snapshotOf(state) {
     blackVerdict: state.blackVerdict
   };
 }
-async function engineComputerMove(state, engine, random = Math.random) {
-  if (state.mode !== "vs-computer" || state.turn === state.humanColor || state.status !== "playing") {
-    return null;
-  }
-  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-  let result = null;
-  try {
-    result = await engine.bestMove(fen, engineLimitsFor(state.opponent, state));
-  } catch {
-    result = null;
-  }
-  if (result === null || result.fen !== fen || result.move === null) return null;
-  const all = allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights);
-  const from = parseSquare(result.move.from);
-  const to = parseSquare(result.move.to);
-  const match = all.find(
-    (move) => move.fromFile === from.file && move.fromRow === from.row && move.toFile === to.file && move.toRow === to.row
-  ) ?? null;
-  if (match !== null) return match;
-  return chooseRandomMove(all, random);
-}
 function sanForMove(moves, from, to) {
   return moves.find((move) => move.from === from && move.to === to)?.san ?? null;
 }
@@ -812,81 +175,43 @@ function placeholderHints(state) {
     maiaHint: state.showMaiaHints && state.maiaHint === null ? "Analyzing\u2026" : state.maiaHint
   };
 }
-function analyzingProgress(depthSeen, depthTarget) {
-  return `Analyzing\u2026 depth ${depthSeen}/${depthTarget}`;
-}
-async function refreshEngineHints(state, moves, deps, onProgress) {
-  if (!state.showStockfishHints && !state.showMaiaHints || state.status !== "playing") {
-    return state;
-  }
+function mergeHintAnalysis(state, moves, inputs, maiaRating) {
   const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-  if (state.hintFen === fen) return state;
   let { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict } = state;
   let fetched = false;
-  if (state.showStockfishHints && deps.stockfish) {
-    try {
-      const analysis = await deps.stockfish.analyse(
-        fen,
-        {
-          skill: 20,
-          multipv: 1,
-          depth: 12
-        },
-        onProgress
-      );
-      if (analysis.fen === fen && analysis.score !== null) {
-        const words = describeEval(analysis.score, state.turn === "white" ? "w" : "b");
-        const previous = state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
-        const verdict = moveVerdict(moveEvalLoss(previous, analysis.score));
-        if (verdict !== null && state.lastMoveSan !== null) {
-          const mover = state.turn === "white" ? "black" : "white";
-          const sentence = `${capitalize(mover)} ${state.lastMoveSan}: ${verdict}`;
-          if (mover === "white") whiteVerdict = sentence;
-          else blackVerdict = sentence;
-        }
-        const bestSan = analysis.best === null ? null : sanForMove(moves, analysis.best.from, analysis.best.to) ?? `${analysis.best.from}${analysis.best.to}${analysis.best.promotion ?? ""}`;
-        const parts = [];
-        if (whiteVerdict !== null) parts.push(whiteVerdict);
-        if (blackVerdict !== null) parts.push(blackVerdict);
-        parts.push(words);
-        if (bestSan !== null) {
-          parts.push(`Best for ${state.turn === "white" ? "White" : "Black"}: ${bestSan}`);
-        }
-        stockfishHint = parts.join(". ") + ".";
-        hintEval = { fen, score: analysis.score };
-        fetched = true;
-      }
-    } catch {
-      if (stockfishHint === null) stockfishHint = "Stockfish is unavailable right now";
-      console.warn("stockfish hint refresh failed");
+  if (state.showStockfishHints && inputs.stockfish !== null && inputs.stockfish.score !== null) {
+    const words = describeEval(inputs.stockfish.score, state.turn === "white" ? "w" : "b");
+    const previous = state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
+    const verdict = moveVerdict(moveEvalLoss(previous, inputs.stockfish.score));
+    if (verdict !== null && state.lastMoveSan !== null) {
+      const mover = state.turn === "white" ? "black" : "white";
+      const sentence = `${capitalize(mover)} ${state.lastMoveSan}: ${verdict}`;
+      if (mover === "white") whiteVerdict = sentence;
+      else blackVerdict = sentence;
+    }
+    const best = inputs.stockfish.best;
+    const bestSan = best === null ? null : sanForMove(moves, best.from, best.to) ?? `${best.from}${best.to}${best.promotion ?? ""}`;
+    const parts = [];
+    if (whiteVerdict !== null) parts.push(whiteVerdict);
+    if (blackVerdict !== null) parts.push(blackVerdict);
+    parts.push(words);
+    if (bestSan !== null) {
+      parts.push(`Best for ${state.turn === "white" ? "White" : "Black"}: ${bestSan}`);
+    }
+    stockfishHint = parts.join(". ") + ".";
+    hintEval = { fen, score: inputs.stockfish.score };
+    fetched = true;
+  }
+  if (state.showMaiaHints && inputs.maia !== null) {
+    const top = inputs.maia.probs[0];
+    if (top !== void 0) {
+      const san = sanForMove(moves, top.from, top.to) ?? top.move;
+      const percent = Math.round(top.probability * 100);
+      maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${maiaRating} play ${san} (${percent}%)`;
+      fetched = true;
     }
   }
-  if (state.showMaiaHints && deps.maia) {
-    try {
-      const rating = deps.maiaRating ?? state.maiaRating;
-      const analysis = await deps.maia.analyse(fen, { elo: rating, multipv: 3 });
-      const top = analysis.moveProbs[0];
-      if (analysis.fen === fen && top !== void 0) {
-        const san = sanForMove(moves, top.move.from, top.move.to) ?? `${top.move.from}${top.move.to}${top.move.promotion ?? ""}`;
-        const percent = Math.round(top.probability * 100);
-        maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${rating} play ${san} (${percent}%)`;
-        fetched = true;
-      }
-    } catch {
-      if (maiaHint === null) maiaHint = "Maia is unavailable right now";
-      console.warn("maia hint refresh failed");
-    }
-  }
-  return {
-    ...state,
-    stockfishHint,
-    maiaHint,
-    hintFen: fetched ? fen : state.hintFen,
-    hintEval,
-    whiteVerdict,
-    blackVerdict,
-    animation: null
-  };
+  return { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict, fetched };
 }
 var EVAL_GRAPH_CLAMP = 1e3;
 var EVAL_GRAPH_MATE = 1200;
@@ -937,9 +262,37 @@ async function fetchCoachAdvice(request, fetchFn = globalThis.fetch, timeoutMs =
   }
 }
 
+// src/option_parsers.ts
+function parseEngineLevel(value) {
+  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
+}
+function parseOpponentKind(value) {
+  return value === "stockfish" || value === "maia" ? value : "classic";
+}
+function parseMaiaRating(value) {
+  const rating = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(rating)) return 1500;
+  return Math.min(2600, Math.max(600, Math.round(rating)));
+}
+
 // src/session_client.ts
 var SESSION_ID_KEY = "chess-session-id";
 var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function fetchEngineAnalysis(fetchFn, id, options = {}, base = "") {
+  try {
+    const response = await fetchFn(`${base}/api/sessions/${id}/engine-analysis`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options)
+    });
+    if (!response.ok) return null;
+    const body = await response.json();
+    if (typeof body.fen !== "string") return null;
+    return body;
+  } catch {
+    return null;
+  }
+}
 async function readSession(response) {
   if (!response.ok) return null;
   try {
@@ -1413,7 +766,6 @@ function startClientGame(container2, doc, options) {
     return true;
   };
   const sender = options.sender;
-  const engineFor = (kind) => kind === "classic" ? null : options?.createEngine?.(kind) ?? null;
   const selectedSquare = () => selected === null ? null : algebraic(selected.file, selected.row);
   const legalTargets = () => {
     const from = selectedSquare();
@@ -1422,72 +774,24 @@ function startClientGame(container2, doc, options) {
   };
   const isLegalTarget2 = (file, row) => legalTargets().some((move) => move.file === file && move.row === row);
   let computerTimer;
-  const singleRetries = /* @__PURE__ */ new Set();
-  const commitComputerReply = (move) => {
-    if (move === null) {
-      if (!singleRetries.has(analysis.fen)) {
-        singleRetries.add(analysis.fen);
-        game = markEnginesUnavailable(game);
-        render();
-        computerTimer = setTimeout(() => {
-          computerTimer = void 0;
-          scheduleComputerMove();
-        }, 3e3);
-        return;
-      }
-      game = markEnginesUnavailable(game);
-      render();
-      return;
-    }
-    void sender({
-      type: "move",
-      from: algebraic(move.fromFile, move.fromRow),
-      to: algebraic(move.toFile, move.toRow)
-    }).then((answer) => {
-      if (!adoptAnswer(answer)) return;
-      render();
-      game = { ...game, animation: null };
-      refreshHints();
-    });
-  };
-  const scheduleEngineMove = (engine) => {
-    if (computerTimer !== void 0) {
-      clearTimeout(computerTimer);
-      computerTimer = void 0;
-    }
-    engine.stop();
-    const fen = analysis.fen;
-    const pending = game;
-    computerTimer = setTimeout(
-      () => {
-        computerTimer = void 0;
-        void engineComputerMove(pending, engine).then((move) => {
-          if (analysis.fen !== fen) return;
-          commitComputerReply(move);
-        });
-      },
-      options?.computerDelayMs ?? 400
-    );
-  };
   const scheduleComputerMove = () => {
     if (computerTimer !== void 0) {
       clearTimeout(computerTimer);
       computerTimer = void 0;
     }
     if (game.mode === "vs-computer" && game.turn !== game.humanColor && game.status === "playing") {
-      if (game.opponent === "classic") {
-        void sender({ type: "computerMove" }).then((answer) => {
-          if (!adoptAnswer(answer)) return;
-          render();
-          game = { ...game, animation: null };
-          refreshHints();
-        });
-        return;
-      }
-      const engine = engineFor(game.opponent);
-      if (engine !== null) {
-        scheduleEngineMove(engine);
-      }
+      computerTimer = setTimeout(
+        () => {
+          computerTimer = void 0;
+          void sender({ type: "computerMove" }).then((answer) => {
+            if (!adoptAnswer(answer)) return;
+            render();
+            game = { ...game, animation: null };
+            refreshHints();
+          });
+        },
+        options?.computerDelayMs ?? 400
+      );
     }
   };
   let coachFlight = null;
@@ -1541,33 +845,36 @@ function startClientGame(container2, doc, options) {
       refreshCoach();
       return;
     }
-    let deps;
-    try {
-      deps = {
-        stockfish: game.showStockfishHints ? engineFor("stockfish") : null,
-        maia: game.showMaiaHints ? engineFor("maia") : null
-      };
-    } catch (error) {
-      console.error("engine hint setup failed", error);
-      game = markEnginesUnavailable(game);
-      render();
-      refreshCoach();
-      return;
-    }
-    if (deps.stockfish === null && deps.maia === null) return;
     game = placeholderHints(game);
     render();
     const pending = game;
     const moves = analysis.moves;
+    const rating = game.maiaRating;
     const flightKey = hintFlightKey(fen);
     let request = inflightHints.get(flightKey);
     if (request === void 0) {
-      const onProgress = (depthSeen, depthTarget) => {
-        if (analysis.fen !== fen || game.hintFen === fen) return;
-        game = { ...game, stockfishHint: analyzingProgress(depthSeen, depthTarget), animation: null };
-        render();
-      };
-      request = refreshEngineHints(pending, moves, deps, onProgress);
+      request = options.fetchAnalysis(fen).then((answer) => {
+        if (answer === null || answer.fen !== fen) return pending;
+        const merged = mergeHintAnalysis(
+          pending,
+          moves,
+          {
+            stockfish: answer.stockfish === null ? null : { score: answer.stockfish.score, best: answer.stockfish.best },
+            maia: answer.maia
+          },
+          rating
+        );
+        return {
+          ...pending,
+          stockfishHint: merged.stockfishHint,
+          maiaHint: merged.maiaHint,
+          hintEval: merged.hintEval,
+          whiteVerdict: merged.whiteVerdict,
+          blackVerdict: merged.blackVerdict,
+          hintFen: merged.fetched ? fen : pending.hintFen,
+          animation: null
+        };
+      });
       inflightHints.set(flightKey, request);
       const settle = () => {
         if (inflightHints.get(flightKey) === request) inflightHints.delete(flightKey);
@@ -1889,7 +1196,6 @@ function startClientGame(container2, doc, options) {
           answer = await sender({ type: "undo" });
         }
         if (!adoptAnswer(answer)) return;
-        options?.stopEngines?.();
         render();
         refreshHints();
       })();
@@ -1900,7 +1206,6 @@ function startClientGame(container2, doc, options) {
     button.addEventListener("click", () => {
       void sender({ type: "redo" }).then((answer) => {
         if (!adoptAnswer(answer)) return;
-        options?.stopEngines?.();
         render();
         scheduleComputerMove();
         refreshHints();
@@ -1937,7 +1242,6 @@ function startClientGame(container2, doc, options) {
         maiaRating: options?.ratingElement ? parseMaiaRating(options.ratingElement.value) : game.maiaRating
       }).then((answer) => {
         if (!adoptAnswer(answer)) return;
-        options?.stopEngines?.();
         render();
         syncModeElement();
         syncLevelElement();
@@ -1952,7 +1256,6 @@ function startClientGame(container2, doc, options) {
   if (options?.engineElement) {
     const select = options.engineElement;
     select.addEventListener("change", () => {
-      options?.stopEngines?.();
       game = {
         ...game,
         opponent: parseOpponentKind(select.value),
@@ -2035,108 +1338,12 @@ function startClientGame(container2, doc, options) {
   return stop;
 }
 
-// src/engines/protocol.ts
-function isEngineWorkerResponse(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value;
-  if (typeof candidate.id !== "number") return false;
-  if (candidate.ok === true) return "result" in candidate;
-  if (candidate.ok === false) return typeof candidate.error === "string";
-  return false;
-}
-
-// src/engines/runner.ts
-function wrapBrowserWorker(worker) {
-  const port = {
-    onmessage: null,
-    postMessage: (message) => worker.postMessage(message),
-    terminate: () => worker.terminate()
-  };
-  worker.onmessage = (event) => {
-    port.onmessage?.(event.data);
-  };
-  return port;
-}
-var PortEngine = class {
-  constructor(port, kind, options) {
-    this.nextId = 0;
-    this.pending = /* @__PURE__ */ new Map();
-    this.disposed = false;
-    this.port = port;
-    this.kind = kind;
-    this.timeoutMs = options?.timeoutMs ?? 12e4;
-    port.onmessage = (message) => this.handleMessage(message);
-  }
-  bestMove(fen, limits) {
-    return this.request("bestMove", fen, limits);
-  }
-  analyse(fen, limits) {
-    return this.request("analyse", fen, limits);
-  }
-  stop() {
-    if (this.disposed) return;
-    this.port.postMessage({ id: 0, kind: "stop", fen: "" });
-    this.rejectAll(new EngineCancelledError("stopped"));
-  }
-  dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.rejectAll(new EngineCancelledError("disposed"));
-    this.port.onmessage = null;
-    this.port.terminate();
-  }
-  request(kind, fen, limits) {
-    if (this.disposed) return Promise.reject(new EngineCancelledError("disposed"));
-    const id = ++this.nextId;
-    let resolve;
-    let reject;
-    const promise = new Promise((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    const timer = setTimeout(() => {
-      if (this.pending.delete(id)) {
-        reject(new EngineTimeoutError(kind, this.timeoutMs));
-      }
-    }, this.timeoutMs);
-    const settle = (fn) => {
-      clearTimeout(timer);
-      fn();
-    };
-    this.pending.set(id, {
-      resolve: (value) => settle(() => resolve(value)),
-      reject: (reason) => settle(() => reject(reason)),
-      timer
-    });
-    this.port.postMessage({ id, kind, fen, limits });
-    return promise;
-  }
-  handleMessage(message) {
-    if (!isEngineWorkerResponse(message)) return;
-    const pending = this.pending.get(message.id);
-    if (pending === void 0) return;
-    this.pending.delete(message.id);
-    if (message.ok) {
-      pending.resolve(message.result);
-    } else {
-      pending.reject(new Error(message.error));
-    }
-  }
-  rejectAll(reason) {
-    for (const [, pending] of this.pending) {
-      clearTimeout(pending.timer);
-      pending.reject(reason);
-    }
-    this.pending.clear();
-  }
-};
-
 // src/main.ts
-var boardElement = document.getElementById("board");
-if (boardElement === null) {
+var container = document.getElementById("board");
+if (container === null) {
   throw new Error("Missing #board element");
 }
-var container = boardElement;
+var root = container;
 function getStorage() {
   try {
     return localStorage;
@@ -2144,36 +1351,12 @@ function getStorage() {
     return void 0;
   }
 }
-var engines = /* @__PURE__ */ new Map();
-function createEngine(kind) {
-  if (kind === "classic") return null;
-  const cached = engines.get(kind);
-  if (cached !== void 0) return cached;
-  const engine = kind === "stockfish" ? new StockfishEngine(
-    wrapUciWorker(new Worker("/stockfish/stockfish-19-lite-single.js"))
-  ) : new PortEngine(
-    // Module worker: onnxruntime-web loads its WASM glue with a
-    // dynamic import(), which classic workers cannot run.
-    wrapBrowserWorker(new Worker("/js/workers/maia-engine.js", { type: "module" })),
-    "maia"
-  );
-  engines.set(kind, engine);
-  return engine;
-}
-function stopEngines() {
-  for (const engine of engines.values()) {
-    try {
-      engine.stop();
-    } catch {
-    }
-  }
-}
 function showOffline() {
-  container.textContent = "";
+  root.textContent = "";
   const notice = document.createElement("p");
   notice.id = "server-offline";
   notice.textContent = "Servern svarar inte. Partiet ligger kvar p\xE5 servern \u2014 f\xF6rs\xF6ker ansluta igen\u2026";
-  container.appendChild(notice);
+  root.appendChild(notice);
 }
 async function boot() {
   const storage = getStorage();
@@ -2189,9 +1372,14 @@ async function boot() {
     return;
   }
   const sessionId = session.id;
-  startClientGame(container, document, {
+  startClientGame(root, document, {
     sender: async (action) => postSessionAction(fetch, sessionId, action),
     initial: session,
+    fetchAnalysis: async (fen) => {
+      const answer = await fetchEngineAnalysis(fetch, sessionId, { multipv: 1, depth: 12 });
+      if (answer === null || answer.fen !== fen) return null;
+      return answer;
+    },
     viewStorage: storage,
     statusElement: document.getElementById("status"),
     capturedElement: document.getElementById("captured"),
@@ -2230,8 +1418,6 @@ async function boot() {
       document.getElementById("settings-menu"),
       document.getElementById("about-menu")
     ].filter((el) => el !== null),
-    createEngine,
-    stopEngines,
     versionElement: document.getElementById("client-version"),
     pollIntervalMs: 5e3,
     getVersion: async () => {

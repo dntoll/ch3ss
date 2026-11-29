@@ -270,19 +270,11 @@ describe("stockfish MultiPV analysis", () => {
 
 // REQ: stockfish_engine
 describe("stockfish static routes", () => {
-  it("serves the bundled engine files as wasm", async () => {
-    assert.equal(
-      resolveFile("/stockfish/stockfish-19-lite-single.js"),
-      ["public", "stockfish", "stockfish-19-lite-single.js"].join("/"),
-    );
-    assert.equal(
-      resolveFile("/stockfish/stockfish-19-lite-single.wasm"),
-      ["public", "stockfish", "stockfish-19-lite-single.wasm"].join("/"),
-    );
+  it("no longer serves the browser engine files", async () => {
+    // The native binary runs on the server; the browser loads nothing.
+    assert.equal(resolveFile("/stockfish/stockfish-19-lite-single.js"), null);
+    assert.equal(resolveFile("/stockfish/stockfish-19-lite-single.wasm"), null);
     assert.equal(resolveFile("/stockfish/other.bin"), null);
-    const seen = await get("/stockfish/stockfish-19-lite-single.wasm");
-    assert.equal(seen.status, 200);
-    assert.match(seen.headers["Content-Type"], /application\/wasm/);
   });
 });
 

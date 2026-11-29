@@ -7,22 +7,18 @@
 import { algebraic, parseSquare } from "./analysis/squares.ts";
 import type { Color, Position } from "./model.ts";
 import { findKing } from "./model.ts";
-import type { GameState, OpponentKind, StartGameOptions } from "./controller.ts";
+import type { GameState, StartGameOptions } from "./controller.ts";
 import {
-  analyzingProgress,
-  engineComputerMove,
   evalGraphPoints,
   markEnginesUnavailable,
+  mergeHintAnalysis,
   placeholderHints,
-  refreshEngineHints,
 } from "./engine_client.ts";
-import type { EngineHintDeps } from "./engine_client.ts";
-import type { Engine } from "./engines/types.ts";
 import { coachRequestFor, fetchCoachAdvice } from "./coach.ts";
 import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
 import type { PositionPayload } from "./position_payload.ts";
 import { watchForUpdates } from "./session_client.ts";
-import type { ServerAction, ServerSession } from "./session_client.ts";
+import type { ServerAction, ServerEngineAnalysis, ServerSession } from "./session_client.ts";
 import { loadViewPrefs, saveViewPrefs, viewPrefsOf } from "./view_prefs.ts";
 import type { ViewPrefs } from "./view_prefs.ts";
 import {
@@ -40,11 +36,14 @@ export type ThinSender = (action: ServerAction) => Promise<ServerSession | null>
 
 export type ThinClientOptions = Omit<
   StartGameOptions,
-  "storage" | "serverSend" | "initialState"
+  "storage" | "serverSend" | "initialState" | "createEngine" | "stopEngines"
 > & {
   readonly sender: ThinSender;
   readonly initial: ServerSession;
   readonly viewStorage?: StartGameOptions["storage"];
+  // REQ: stockfish_engine, maia_engine - engine analysis comes from the
+  // server; the client only renders the merged rows.
+  readonly fetchAnalysis: (fen: string) => Promise<ServerEngineAnalysis | null>;
 };
 
 // REQ: menu_screens - one visible screen at a time; every screen except
@@ -87,8 +86,6 @@ export function startClientGame(
   };
 
   const sender = options.sender;
-  const engineFor = (kind: OpponentKind): Engine | null =>
-    kind === "classic" ? null : (options?.createEngine?.(kind) ?? null);
 
   const selectedSquare = (): string | null =>
     selected === null ? null : algebraic(selected.file, selected.row);
@@ -105,76 +102,27 @@ export function startClientGame(
     legalTargets().some((move) => move.file === file && move.row === row);
 
   let computerTimer: ReturnType<typeof setTimeout> | undefined;
-  const singleRetries = new Set<string>();
-  const commitComputerReply = (move: { fromFile: number; fromRow: number; toFile: number; toRow: number } | null): void => {
-    if (move === null) {
-      // A dead worker must not stall the game silently: name it and retry
-      // once per position, then wait for the next user action.
-      if (!singleRetries.has(analysis.fen)) {
-        singleRetries.add(analysis.fen);
-        game = markEnginesUnavailable(game);
-        render();
-        computerTimer = setTimeout(() => {
-          computerTimer = undefined;
-          scheduleComputerMove();
-        }, 3000);
-        return;
-      }
-      game = markEnginesUnavailable(game);
-      render();
-      return;
-    }
-    void sender({
-      type: "move",
-      from: algebraic(move.fromFile, move.fromRow),
-      to: algebraic(move.toFile, move.toRow),
-    }).then((answer) => {
-      if (!adoptAnswer(answer)) return;
-      render();
-      game = { ...game, animation: null };
-      refreshHints();
-    });
-  };
 
-  const scheduleEngineMove = (engine: Engine): void => {
-    if (computerTimer !== undefined) {
-      clearTimeout(computerTimer);
-      computerTimer = undefined;
-    }
-    engine.stop();
-    const fen = analysis.fen;
-    const pending = game;
-    computerTimer = setTimeout(
-      () => {
-        computerTimer = undefined;
-        void engineComputerMove(pending, engine).then((move) => {
-          if (analysis.fen !== fen) return;
-          commitComputerReply(move);
-        });
-      },
-      options?.computerDelayMs ?? 400,
-    );
-  };
-
+  // REQ: stockfish_engine, maia_engine - every computer reply is computed
+  // on the server, whatever the opponent.
   const scheduleComputerMove = (): void => {
     if (computerTimer !== undefined) {
       clearTimeout(computerTimer);
       computerTimer = undefined;
     }
     if (game.mode === "vs-computer" && game.turn !== game.humanColor && game.status === "playing") {
-      if (game.opponent === "classic") {
-        void sender({ type: "computerMove" }).then((answer) => {
-          if (!adoptAnswer(answer)) return;
-          render();
-          game = { ...game, animation: null };
-          refreshHints();
-        });
-        return;
-      }
-      const engine = engineFor(game.opponent);
-      if (engine !== null) {
-        scheduleEngineMove(engine);
-      }
+      computerTimer = setTimeout(
+        () => {
+          computerTimer = undefined;
+          void sender({ type: "computerMove" }).then((answer) => {
+            if (!adoptAnswer(answer)) return;
+            render();
+            game = { ...game, animation: null };
+            refreshHints();
+          });
+        },
+        options?.computerDelayMs ?? 400,
+      );
     }
   };
 
@@ -244,33 +192,41 @@ export function startClientGame(
       refreshCoach();
       return;
     }
-    let deps: EngineHintDeps;
-    try {
-      deps = {
-        stockfish: game.showStockfishHints ? engineFor("stockfish") : null,
-        maia: game.showMaiaHints ? engineFor("maia") : null,
-      };
-    } catch (error) {
-      console.error("engine hint setup failed", error);
-      game = markEnginesUnavailable(game);
-      render();
-      refreshCoach();
-      return;
-    }
-    if (deps.stockfish === null && deps.maia === null) return;
+    // REQ: stockfish_engine, maia_engine - hint analysis comes from the
+    // server; the client merges the returned rows and caches by position.
     game = placeholderHints(game);
     render();
     const pending = game;
     const moves = analysis.moves;
+    const rating = game.maiaRating;
     const flightKey = hintFlightKey(fen);
     let request = inflightHints.get(flightKey);
     if (request === undefined) {
-      const onProgress = (depthSeen: number, depthTarget: number): void => {
-        if (analysis.fen !== fen || game.hintFen === fen) return;
-        game = { ...game, stockfishHint: analyzingProgress(depthSeen, depthTarget), animation: null };
-        render();
-      };
-      request = refreshEngineHints(pending, moves, deps, onProgress);
+      request = options.fetchAnalysis(fen).then((answer): GameState => {
+        if (answer === null || answer.fen !== fen) return pending;
+        const merged = mergeHintAnalysis(
+          pending,
+          moves,
+          {
+            stockfish:
+              answer.stockfish === null
+                ? null
+                : { score: answer.stockfish.score, best: answer.stockfish.best },
+            maia: answer.maia,
+          },
+          rating,
+        );
+        return {
+          ...pending,
+          stockfishHint: merged.stockfishHint,
+          maiaHint: merged.maiaHint,
+          hintEval: merged.hintEval,
+          whiteVerdict: merged.whiteVerdict,
+          blackVerdict: merged.blackVerdict,
+          hintFen: merged.fetched ? fen : pending.hintFen,
+          animation: null,
+        };
+      });
       inflightHints.set(flightKey, request);
       const settle = (): void => {
         if (inflightHints.get(flightKey) === request) inflightHints.delete(flightKey);
@@ -635,7 +591,6 @@ export function startClientGame(
           answer = await sender({ type: "undo" });
         }
         if (!adoptAnswer(answer)) return;
-        options?.stopEngines?.();
         render();
         refreshHints();
       })();
@@ -647,7 +602,6 @@ export function startClientGame(
       // REQ: server_sessions - redo is a server action.
       void sender({ type: "redo" }).then((answer) => {
         if (!adoptAnswer(answer)) return;
-        options?.stopEngines?.();
         render();
         scheduleComputerMove();
         refreshHints();
@@ -692,7 +646,6 @@ export function startClientGame(
           : game.maiaRating,
       }).then((answer) => {
         if (!adoptAnswer(answer)) return;
-        options?.stopEngines?.();
         render();
         syncModeElement();
         syncLevelElement();
@@ -708,7 +661,6 @@ export function startClientGame(
   if (options?.engineElement) {
     const select = options.engineElement;
     select.addEventListener("change", () => {
-      options?.stopEngines?.();
       // A new engine answers differently: drop cached strings and refetch.
       game = {
         ...game,

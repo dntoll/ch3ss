@@ -38,29 +38,8 @@ function resolveFile(url) {
     if (!normalized.startsWith(root)) return null;
     return normalized;
   }
-  // REQ: stockfish_engine - the bundled single-threaded Stockfish build.
-  // Filenames carry the release version, so updating the engine changes
-  // the worker URL (and with it the client version hash). The wasm itself
-  // is intentionally not hashed into /version: it is ~2 MB and would make
-  // every version poll reread it from disk.
-  // REQ: maia_engine - the Maia3 5M model plus the onnxruntime-web WASM
-  // runtime it needs. Filenames carry versions; the model itself is not
-  // hashed into /version (it is ~21 MB and would make every version poll
-  // reread it from disk).
-  const maia = /^\/maia\/([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:onnx|wasm|mjs|js|txt))$/.exec(url);
-  if (maia) {
-    const normalized = path.normalize(path.join("public", "maia", maia[1]));
-    const root = path.join("public", "maia") + path.sep;
-    if (!normalized.startsWith(root)) return null;
-    return normalized;
-  }
-  const engine = /^\/stockfish\/([A-Za-z0-9_.-]+\.(?:js|wasm|txt))$/.exec(url);
-  if (engine) {
-    const normalized = path.normalize(path.join("public", "stockfish", engine[1]));
-    const root = path.join("public", "stockfish") + path.sep;
-    if (!normalized.startsWith(root)) return null;
-    return normalized;
-  }
+  // Engines run on the server since phase 3: the browser loads no engine
+  // assets, so /maia and /stockfish are no longer served.
   return null;
 }
 
@@ -142,6 +121,10 @@ function sessionRoute(url, method) {
   if (get !== null) {
     return method === "GET" ? { kind: "get", id: get[1] } : null;
   }
+  const analysis = /^\/api\/sessions\/([^/]+)\/engine-analysis$/.exec(url);
+  if (analysis !== null) {
+    return method === "POST" ? { kind: "engineAnalysis", id: analysis[1] } : null;
+  }
   const action = /^\/api\/sessions\/([^/]+)\/actions$/.exec(url);
   if (action !== null) {
     return method === "POST" ? { kind: "action", id: action[1] } : null;
@@ -173,6 +156,24 @@ function handleSessionRoute(route, req, res, store) {
           ? sessionJson(res, 404, { error: "unknown session" })
           : sessionJson(res, 200, session),
       () => sessionJson(res, 500, { error: "could not load session" }),
+    );
+    return;
+  }
+  if (route.kind === "engineAnalysis") {
+    // REQ: stockfish_engine, maia_engine - engine analysis for the live
+    // position: Stockfish score plus best line plus Maia probabilities.
+    readJsonBody(req, 64 * 1024).then(
+      (body) =>
+        store.engineAnalysis(route.id, body ?? {}).then(
+          (answer) => sessionJson(res, 200, answer),
+          (error) => {
+            if (error?.code === "NOT_FOUND") sessionJson(res, 404, { error: "unknown session" });
+            else if (error?.code === "INVALID") sessionJson(res, 400, { error: "invalid analysis request" });
+            else if (error?.code === "SUPERSEDED") sessionJson(res, 409, { error: "position changed during analysis" });
+            else sessionJson(res, 500, { error: "could not analyse position" });
+          },
+        ),
+      () => sessionJson(res, 400, { error: "invalid JSON body" }),
     );
     return;
   }

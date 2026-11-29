@@ -46,14 +46,10 @@ describe("client version", () => {
     assert.equal(computeVersion(), computeVersion());
   });
 
-  it("hashes the client bundle and the engine worker into the version", () => {
+  it("hashes the client bundle into the version", () => {
     assert.ok(
       clientFiles().includes(path.join("public", "js", "main.js")),
       "client bundle is versioned",
-    );
-    assert.ok(
-      clientFiles().includes(path.join("public", "js", "workers", "maia-engine.js")),
-      "engine worker bundle is versioned",
     );
   });
 

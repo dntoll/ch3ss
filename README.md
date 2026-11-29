@@ -38,7 +38,7 @@ Planned additions (licenses recorded in `THIRD_PARTY_LICENSES.md`):
   human-like opponent and move probabilities at your rating level.
 - Browser reference:
   [maia-platform-frontend](https://github.com/CSSLab/maia-platform-frontend)
-  (GPL-3.0), run via `onnxruntime-web` (MIT).
+  (GPL-3.0), run via `onnxruntime-node` (MIT).
 
 ## License
 

@@ -14,7 +14,8 @@ export type { EnginePort, EngineWorkerRequest, EngineWorkerResponse } from "./pr
 export { isEngineWorkerResponse } from "./protocol.ts";
 export { PortEngine, wrapBrowserWorker } from "./runner.ts";
 export { JsChessEngine } from "./js_engine.ts";
-export { StockfishEngine, engineEvaluationFromAnalysis, levelToStockfish, mateToCp, wrapUciWorker } from "./stockfish_engine.ts";
+export { StockfishEngine, engineEvaluationFromAnalysis, levelToStockfish, wrapUciWorker } from "./stockfish_engine.ts";
+export { mateToCp } from "../hints/engine_hints.ts";
 export { EngineTimeoutError } from "./types.ts";
 export type { StockfishOptions, UciPort } from "./stockfish_engine.ts";
 export { clampUiElo, MAIA_DEFAULT_ELO, MAIA_DEFAULT_TEMPERATURE, MAIA_DEFAULT_TOP_K, MAIA_ELO_MAX, MAIA_ELO_MIN, MAIA_MODEL_URL, MAIA_MODEL_VERSION } from "./maia.ts";

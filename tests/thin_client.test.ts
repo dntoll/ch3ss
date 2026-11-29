@@ -11,6 +11,7 @@ import { startClientGame } from "../src/client_game.ts";
 import type { ThinSender } from "../src/client_game.ts";
 import type { ServerAction, ServerSession } from "../src/session_client.ts";
 import type { GameState } from "../src/controller.ts";
+import type { ServerEngineAnalysis } from "../src/session_client.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 import { createStore } from "../server/sessions.js";
 import type { SessionStore } from "../server/sessions.js";
@@ -146,7 +147,10 @@ describe("thin client", () => {
     };
   }
 
-  async function boot(extra: Record<string, ElementLike> = {}): Promise<{
+  async function boot(
+    extra: Record<string, ElementLike> = {},
+    fetchAnalysis: (fen: string) => Promise<ServerEngineAnalysis | null> = async () => null,
+  ): Promise<{
     container: FakeContainer;
     status: FakeSquare;
     stop: () => void;
@@ -159,6 +163,7 @@ describe("thin client", () => {
     const stop = startClientGame(container, makeDoc(), {
       sender: sender(),
       initial,
+      fetchAnalysis,
       statusElement: status,
       ...(extra as object),
     } as Parameters<typeof startClientGame>[2]);
@@ -243,6 +248,7 @@ describe("thin client", () => {
     const container = makeContainer();
     const stop = startClientGame(container, makeDoc(), {
       sender: async () => null,
+      fetchAnalysis: async () => null,
       initial: { id, state: record.state, analysis: record.analysis },
     });
     try {
@@ -289,11 +295,44 @@ describe("thin client", () => {
     }
   });
 
+  it("renders server engine hints without worker engines", async () => {
+    const engineHints = makeSquare();
+    const sfHints = makeCheckbox();
+    const { stop } = await boot(
+      {
+        engineHintsElement: engineHints,
+        sfHintsElement: sfHints,
+      },
+      async (fen: string) => ({
+        fen,
+        stockfish: {
+          score: { cp: 30, mate: null },
+          best: { from: "e2", to: "e4" },
+          lines: [],
+        },
+        maia: null,
+      }),
+    );
+    try {
+      sfHints.setChecked(true);
+      await tick();
+      await tick();
+      const rows = engineHints.children.map((row) => row.textContent ?? "");
+      assert.ok(
+        rows.some((text) => text.includes("Best for White: e4")),
+        `hint rows: ${JSON.stringify(rows)}`,
+      );
+    } finally {
+      stop();
+    }
+  });
+
   it("refuses to boot without an analysis payload", () => {
     const record = { id, state: null as unknown as GameState };
     assert.throws(() =>
       startClientGame(makeContainer(), makeDoc(), {
         sender: sender(),
+        fetchAnalysis: async () => null,
         initial: record as ServerSession,
       }),
     );

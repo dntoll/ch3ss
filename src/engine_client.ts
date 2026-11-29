@@ -157,10 +157,88 @@ export function analyzingProgress(depthSeen: number, depthTarget: number): strin
   return `Analyzing… depth ${depthSeen}/${depthTarget}`;
 }
 
-// REQ: engine_hints - refresh the toggleable engine hint rows. Pure facts
-// in, rendered strings out; stale answers (wrong fen) are ignored and
-// engine failures keep the previous strings. SAN names come from the
-// payload move list so no analysis code is needed.
+// REQ: engine_hints - engine answers in server shape: the Stockfish score
+// with best move plus the Maia top moves. Shared by the browser worker
+// path and the server analysis path.
+export interface ServerHintInputs {
+  readonly stockfish: {
+    readonly score: EngineScore | null;
+    readonly best: { readonly from: string; readonly to: string; readonly promotion?: string } | null;
+  } | null;
+  readonly maia: {
+    readonly probs: readonly {
+      readonly move: string;
+      readonly from: string;
+      readonly to: string;
+      readonly promotion?: string;
+      readonly probability: number;
+    }[];
+  } | null;
+}
+
+// REQ: engine_hints - merge engine answers into hint rows. Pure facts in,
+// rendered strings out. SAN names come from the payload move list so no
+// analysis code is needed.
+export function mergeHintAnalysis(
+  state: GameState,
+  moves: readonly LegalMoveInfo[],
+  inputs: ServerHintInputs,
+  maiaRating: number,
+): {
+  stockfishHint: string | null;
+  maiaHint: string | null;
+  hintEval: GameState["hintEval"];
+  whiteVerdict: string | null;
+  blackVerdict: string | null;
+  fetched: boolean;
+} {
+  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+  let { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict } = state;
+  let fetched = false;
+  if (state.showStockfishHints && inputs.stockfish !== null && inputs.stockfish.score !== null) {
+    const words = describeEval(inputs.stockfish.score, state.turn === "white" ? "w" : "b");
+    const previous =
+      state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
+    const verdict = moveVerdict(moveEvalLoss(previous, inputs.stockfish.score));
+    if (verdict !== null && state.lastMoveSan !== null) {
+      const mover = state.turn === "white" ? "black" : "white";
+      const sentence = `${capitalize(mover)} ${state.lastMoveSan}: ${verdict}`;
+      if (mover === "white") whiteVerdict = sentence;
+      else blackVerdict = sentence;
+    }
+    const best = inputs.stockfish.best;
+    const bestSan =
+      best === null
+        ? null
+        : (sanForMove(moves, best.from, best.to) ??
+          `${best.from}${best.to}${best.promotion ?? ""}`);
+    const parts: string[] = [];
+    if (whiteVerdict !== null) parts.push(whiteVerdict);
+    if (blackVerdict !== null) parts.push(blackVerdict);
+    parts.push(words);
+    if (bestSan !== null) {
+      parts.push(`Best for ${state.turn === "white" ? "White" : "Black"}: ${bestSan}`);
+    }
+    stockfishHint = parts.join(". ") + ".";
+    hintEval = { fen, score: inputs.stockfish.score };
+    fetched = true;
+  }
+  if (state.showMaiaHints && inputs.maia !== null) {
+    const top = inputs.maia.probs[0];
+    if (top !== undefined) {
+      // top.move is the full UCI (promotion included when present).
+      const san = sanForMove(moves, top.from, top.to) ?? top.move;
+      const percent = Math.round(top.probability * 100);
+      maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${maiaRating} play ${san} (${percent}%)`;
+      fetched = true;
+    }
+  }
+  return { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict, fetched };
+}
+
+// REQ: engine_hints - refresh the toggleable engine hint rows through the
+// browser worker engines. Stale answers (wrong fen) are ignored and engine
+// failures keep the previous strings.
 export async function refreshEngineHints(
   state: GameState,
   moves: readonly LegalMoveInfo[],
@@ -172,8 +250,8 @@ export async function refreshEngineHints(
   }
   const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
   if (state.hintFen === fen) return state;
-  let { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict } = state;
-  let fetched = false;
+  let stockfish: ServerHintInputs["stockfish"] = null;
+  let stockfishDown = false;
   if (state.showStockfishHints && deps.stockfish) {
     try {
       // Analysis always runs at full strength: Skill Level and Elo limits
@@ -189,68 +267,54 @@ export async function refreshEngineHints(
         onProgress,
       );
       if (analysis.fen === fen && analysis.score !== null) {
-        const words = describeEval(analysis.score, state.turn === "white" ? "w" : "b");
-        const previous =
-          state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
-        const verdict = moveVerdict(moveEvalLoss(previous, analysis.score));
-        if (verdict !== null && state.lastMoveSan !== null) {
-          const mover = state.turn === "white" ? "black" : "white";
-          const sentence = `${capitalize(mover)} ${state.lastMoveSan}: ${verdict}`;
-          if (mover === "white") whiteVerdict = sentence;
-          else blackVerdict = sentence;
-        }
-        const bestSan =
-          analysis.best === null
-            ? null
-            : (sanForMove(moves, analysis.best.from, analysis.best.to) ??
-              `${analysis.best.from}${analysis.best.to}${analysis.best.promotion ?? ""}`);
-        const parts: string[] = [];
-        if (whiteVerdict !== null) parts.push(whiteVerdict);
-        if (blackVerdict !== null) parts.push(blackVerdict);
-        parts.push(words);
-        if (bestSan !== null) {
-          parts.push(`Best for ${state.turn === "white" ? "White" : "Black"}: ${bestSan}`);
-        }
-        stockfishHint = parts.join(". ") + ".";
-        hintEval = { fen, score: analysis.score };
-        fetched = true;
+        stockfish = { score: analysis.score, best: analysis.best };
       }
     } catch {
       // Keep the previous hint strings when the engine fails, but say so
       // when there is nothing to keep.
-      if (stockfishHint === null) stockfishHint = "Stockfish is unavailable right now";
+      if (state.stockfishHint === null) stockfishDown = true;
       console.warn("stockfish hint refresh failed");
     }
   }
+  let maia: ServerHintInputs["maia"] = null;
+  let maiaDown = false;
   if (state.showMaiaHints && deps.maia) {
     try {
       const rating = deps.maiaRating ?? state.maiaRating;
       const analysis = await deps.maia.analyse(fen, { elo: rating, multipv: 3 });
-      const top = analysis.moveProbs[0];
-      if (analysis.fen === fen && top !== undefined) {
-        const san =
-          sanForMove(moves, top.move.from, top.move.to) ??
-          `${top.move.from}${top.move.to}${top.move.promotion ?? ""}`;
-        const percent = Math.round(top.probability * 100);
-        maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${rating} play ${san} (${percent}%)`;
-        fetched = true;
+      if (analysis.fen === fen) {
+        maia = {
+          probs: analysis.moveProbs.map((scored) => ({
+            move: `${scored.move.from}${scored.move.to}${scored.move.promotion ?? ""}`,
+            from: scored.move.from,
+            to: scored.move.to,
+            promotion: scored.move.promotion,
+            probability: scored.probability,
+          })),
+        };
       }
     } catch {
-      if (maiaHint === null) maiaHint = "Maia is unavailable right now";
+      if (state.maiaHint === null) maiaDown = true;
       console.warn("maia hint refresh failed");
     }
   }
+  const merged = mergeHintAnalysis(
+    state,
+    moves,
+    { stockfish, maia },
+    deps.maiaRating ?? state.maiaRating,
+  );
   // A hint answer always arrives after the move animation played: never
   // replay it when the rows render. Only advance hintFen on an answer so a
   // failure retries instead of going quiet.
   return {
     ...state,
-    stockfishHint,
-    maiaHint,
-    hintFen: fetched ? fen : state.hintFen,
-    hintEval,
-    whiteVerdict,
-    blackVerdict,
+    stockfishHint: stockfishDown ? "Stockfish is unavailable right now" : merged.stockfishHint,
+    maiaHint: maiaDown ? "Maia is unavailable right now" : merged.maiaHint,
+    hintFen: merged.fetched ? fen : state.hintFen,
+    hintEval: merged.hintEval,
+    whiteVerdict: merged.whiteVerdict,
+    blackVerdict: merged.blackVerdict,
     animation: null,
   };
 }

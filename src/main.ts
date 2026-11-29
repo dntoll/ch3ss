@@ -1,26 +1,27 @@
 // REQ: server_sessions - boot the thin client: open the server session,
 // then hand the authoritative position plus its render payload to the
-// renderer. The client holds no game logic; it only renders.
+// renderer. The client holds no game logic and no engine workers: every
+// evaluation comes from the server.
 // REQ: server_analysis - analysis arrives with the session, so the first
 // paint already has every hint layer and hover preview.
+// REQ: stockfish_engine, maia_engine - hint rows and computer replies are
+// computed on the server through the native pool and onnxruntime-node.
 import { startClientGame } from "./client_game.ts";
-import type { ElementLike } from "./view.ts";
-import type { OpponentKind, StorageLike } from "./controller.ts";
-import { PortEngine, wrapBrowserWorker } from "./engines/runner.ts";
-import { StockfishEngine, wrapUciWorker } from "./engines/stockfish_engine.ts";
-import type { Engine } from "./engines/types.ts";
 import {
   ensureServerSession,
+  fetchEngineAnalysis,
   fetchVersion,
   postSessionAction,
 } from "./session_client.ts";
 import type { ServerAction, ServerSession } from "./session_client.ts";
+import type { StorageLike } from "./controller.ts";
+import type { ElementLike } from "./view.ts";
 
-const boardElement = document.getElementById("board");
-if (boardElement === null) {
+const container = document.getElementById("board");
+if (container === null) {
   throw new Error("Missing #board element");
 }
-const container: ElementLike = boardElement;
+const root: ElementLike = container;
 
 function getStorage(): StorageLike | undefined {
   try {
@@ -30,46 +31,13 @@ function getStorage(): StorageLike | undefined {
   }
 }
 
-const engines = new Map<OpponentKind, Engine>();
-
-// REQ: engine_opponent - worker engines are created once and reused; the
-// classic engine needs no worker: it answers on the server.
-function createEngine(kind: OpponentKind): Engine | null {
-  if (kind === "classic") return null;
-  const cached = engines.get(kind);
-  if (cached !== undefined) return cached;
-  const engine: Engine =
-    kind === "stockfish"
-      ? new StockfishEngine(
-          wrapUciWorker(new Worker("/stockfish/stockfish-19-lite-single.js")),
-        )
-      : new PortEngine(
-          // Module worker: onnxruntime-web loads its WASM glue with a
-          // dynamic import(), which classic workers cannot run.
-          wrapBrowserWorker(new Worker("/js/workers/maia-engine.js", { type: "module" })),
-          "maia",
-        );
-  engines.set(kind, engine);
-  return engine;
-}
-
-function stopEngines(): void {
-  for (const engine of engines.values()) {
-    try {
-      engine.stop();
-    } catch {
-      // A stopped engine stays usable; ignore teardown noise.
-    }
-  }
-}
-
 function showOffline(): void {
-  container.textContent = "";
+  root.textContent = "";
   const notice = document.createElement("p");
   notice.id = "server-offline";
   notice.textContent =
     "Servern svarar inte. Partiet ligger kvar på servern — försöker ansluta igen…";
-  container.appendChild(notice);
+  root.appendChild(notice);
 }
 
 async function boot(): Promise<void> {
@@ -92,10 +60,15 @@ async function boot(): Promise<void> {
   // REQ: session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, computer_opponent, engine_opponent, engine_hints
   // REQ: server_sessions, server_analysis - every game-changing action
   // goes to the server; the client renders the returned position.
-  startClientGame(container, document, {
+  startClientGame(root, document, {
     sender: async (action: ServerAction) =>
       postSessionAction(fetch, sessionId, action),
     initial: session,
+    fetchAnalysis: async (fen: string) => {
+      const answer = await fetchEngineAnalysis(fetch, sessionId, { multipv: 1, depth: 12 });
+      if (answer === null || answer.fen !== fen) return null;
+      return answer;
+    },
     viewStorage: storage,
     statusElement: document.getElementById("status"),
     capturedElement: document.getElementById("captured"),
@@ -134,8 +107,6 @@ async function boot(): Promise<void> {
       document.getElementById("settings-menu"),
       document.getElementById("about-menu"),
     ].filter((el): el is HTMLElement => el !== null),
-    createEngine,
-    stopEngines,
     versionElement: document.getElementById("client-version"),
     pollIntervalMs: 5000,
     getVersion: async () => {

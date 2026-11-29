@@ -33,12 +33,26 @@ const HEAVY_ANALYSIS = new Set([
   "analysis/xray.ts",
 ]);
 
-// Server-only or classic-motor modules: never in the client bundle.
+// Server-only, classic-motor, or worker-engine modules: never in the
+// client bundle. The FEN/square codecs stay shared.
 const FORBIDDEN = new Set([
   "controller.ts",
   "engine.ts",
   "position_payload.ts",
   "vendor/js-chess-engine-entry.js",
+  "engines/index.ts",
+  "engines/js_engine.ts",
+  "engines/js_worker.ts",
+  "engines/maia.ts",
+  "engines/maia_encode.ts",
+  "engines/maia_handler.ts",
+  "engines/maia_policy.ts",
+  "engines/maia_worker.ts",
+  "engines/moves.ts",
+  "engines/protocol.ts",
+  "engines/runner.ts",
+  "engines/stockfish_engine.ts",
+  "engines/types.ts",
   ...HEAVY_ANALYSIS,
 ]);
 

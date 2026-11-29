@@ -223,12 +223,13 @@ Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test
 
 ## static_server_only
 
-The server serves the client bundle (one `main.js` plus the Maia engine
-worker, see server_analysis), the page, and styles, plus a `/version`
-endpoint reporting the current client version, the `POST /api/coach`
-teacher endpoint (see coach_teacher), and the game session API (see
-server_sessions), whose answers carry the render payload. Apart from
-the session game logic and analysis it holds no game logic. All
+The server serves the client bundle (one `main.js`, see server_analysis),
+the page, and styles, plus a `/version` endpoint reporting the current
+client version, the `POST /api/coach` teacher endpoint (see
+coach_teacher), the game session API (see server_sessions), and the
+engine analysis endpoint (see stockfish_engine). Apart from the session
+game logic, analysis, and engines it holds no game logic. Browser engine
+assets (`/stockfish`, `/maia`) are no longer served since phase 3. All
 responses are served uncached so a reloaded client always shows the
 newest page, styles, and scripts.
 
@@ -302,14 +303,17 @@ offline play and its integration tests. Without a server answer the page
 shows a reconnect notice and retries; visible reconnect handling arrives
 with robustness in phase 5.
 
-Bundle sizes (unminified `public/js`, measured with `du -b`):
-before 652 816 B (initial page load ~349 453 B: controller, model,
-analysis, classic engine 147 115 B vendor bundle, plus workers
-303 363 B on demand) → after 219 387 B (`main.js` 78 890 B initial
-load, −77%, plus the unchanged Maia worker 140 497 B on demand),
-−66% total. Removed: all 18 analysis files, the classic engine
-(vendor bundle, js worker, play path), and every per-file compiled
-module now inside the bundle; the build is one esbuild bundle step.
+Bundle sizes (unminified `public/js`, measured with `du -b`): before
+652 816 B (initial page load ~349 453 B: controller, model, analysis,
+classic engine 147 115 B vendor bundle, plus workers 303 363 B on
+demand) → after phase 2: 219 387 B (`main.js` 78 890 B initial load,
+−77%, plus the Maia worker 140 497 B on demand), −66% total → after
+phase 3: 51 332 B (`main.js` alone, −92% total), since the worker
+engines and every engine adapter left the client graph; the build is
+one esbuild bundle step. Removed across both phases: all 18 analysis
+files, the classic engine (vendor bundle, js worker, play path), the
+Maia worker bundle and its onnxruntime-web WASM copy, and every
+per-file compiled module now inside the bundle.
 
 Covered by: tests/server_analysis.test.js (payload completeness,
 module agreement, refresh, classic reply, rejections), tests/client_bundle.test.js
@@ -376,13 +380,14 @@ Covered by: tests/perft.test.ts, tests/analysis.test.ts.
 The app discloses every chess engine it uses or plans to use: a bundled
 MIT LICENSE for our own code, a THIRD_PARTY_LICENSES file recording each
 engine's license (Stockfish GPL-3.0, Maia-3 code and weights AGPL-3.0,
-maia-platform-frontend GPL-3.0, onnxruntime-web MIT, js-chess-engine MIT)
+maia-platform-frontend GPL-3.0, onnxruntime-node MIT, js-chess-engine MIT)
 with links to the official sources, the same source links in the README,
 and an in-app About section listing the engines with license and link.
-License texts for bundled engine binaries ship with the binaries in
-Fas 2/3. The AGPL copyleft on Maia-3 (including network use) and the GPL
-copyleft on Stockfish trigger source-offer obligations on distribution;
-neither forbids our use, so integration continues.
+The native Stockfish binary is resolved at runtime (`STOCKFISH_PATH` or
+`vendor-native/`, gitignored) and the Maia weights are read from disk;
+neither ships in git. The AGPL copyleft on Maia-3 (including network use)
+and the GPL copyleft on Stockfish trigger source-offer obligations on
+distribution; neither forbids our use, so integration continues.
 
 Covered by: tests/licenses.test.ts (file-existence/content checks, not
 unit tests of behavior).
@@ -393,8 +398,10 @@ Every playing and analysis engine sits behind one `Engine` interface
 (`src/engines/`): `bestMove(fen, opts)` for play returning a verified
 legal move or null, `analyse(fen, opts)` for evaluation (Stockfish fills
 score in centipawns plus MultiPV lines; Maia fills per-move
-probabilities), plus `stop()` and `dispose()`. Stockfish and Maia run in
-Web Workers behind a message port until phase 3 moves them server-side:
+probabilities), plus `stop()` and `dispose()`. The production server
+drives the native engines directly (see stockfish_engine, maia_engine);
+the Web Worker implementations behind a message port remain for the
+offline-capable reference client (`startGame` in `src/controller.ts`):
 each request is stamped with id and FEN, answers for unknown ids are
 discarded, `stop()` aborts ongoing calculations when the position
 changes. The classic js-chess-engine opponent answers on the server
@@ -406,78 +413,86 @@ the js-chess-engine adapter returning legal moves).
 
 ## stockfish_engine
 
-Stockfish plays and analyses behind the Engine interface over UCI, running
-in a Web Worker off the UI thread. The bundled build is the single-threaded
-lite release (nmrugg/stockfish.js v19.0.1: 28 kB glue + 1 845 971 B wasm,
-embedded net nn-61e7af4bb97d), so no COOP/COEP headers are needed. Levels
-map game levels to Skill Level with short thinking time and support
-UCI_LimitStrength/UCI_Elo; unchanged options are not resent. Analysis
-reports centipawn score (mate as mate + mapped cp) with MultiPV lines and
-fills the stockfish fields via withEngineEval. The server exposes the
-bundle plus COPYING.txt under /stockfish/ as application/wasm. Searches
-are serialized per engine, stop() aborts the run, and stale bestmove lines
-are discarded. Verified by: tests/stockfish.test.ts — scripted-UCI unit
-tests (handshake, levels, elo, stale discard, stop/dispose, MultiPV and
-mate parsing, withEngineEval mapping, static routes) plus live tests
-against the bundled binary (mate in 1, winning queen capture).
+Stockfish runs natively on the server (Stockfish 17, resolved from
+`STOCKFISH_PATH` or `vendor-native/stockfish`, never shipped in git)
+through UCI over persistent pipes — no WASM in the client. A small
+process pool (`server/stockfish.js`, max 2 processes on this host) bounds
+concurrent searches; every search carries thinking-time caps (play uses
+the level table below, analysis caps at depth 18 and 30 s) and an abort
+path that sends `stop`, consumes the trailing bestmove, and frees the
+process for the next search. Levels map game levels to Skill Level with
+short thinking time exactly like the retired worker (1: skill 0/50 ms …
+5: skill 20/250 ms; parity-tested). Analysis reports mate scores mapped
+to centipawns (mate in N beats any plain evaluation) with MultiPV lines
+(capped at 5). A search superseded by a newer session position resolves
+to 409 instead of stale data. Verified by: tests/server_stockfish.test.js
+(scripted-process unit tests for play, MultiPV and mate parsing,
+one-process serialisation, abort-and-reuse, level parity, plus live
+mate-in-1 and hanging-queen tests against the native binary) and
+tests/server_engines.test.js (computerMove and the analysis endpoint
+over HTTP, unknown-session 404, superseded-analysis 409).
 
 ## maia_engine
 
-Maia3 predicts human moves behind the Engine interface, running the 5M
-checkpoint in a Web Worker via onnxruntime-web off the UI thread. The
-model file (`public/maia/maia3-5m.onnx`, 21 348 949 B, exported from the
-official UofTCSSLab/Maia3-5M PyTorch checkpoint with the official
-CSSLab/maia3 code; RMSNorm expressed with primitive ops for opset 17,
-fidelity max abs diff 1.7e-5 vs torch) is cached in IndexedDB after the
-first download with progress reports. Inputs follow the official
-tokenization exactly (white-perspective (64, 12) frames, eight history
-frames, legal mask over the official 4352 vocabulary incl. all four
-promotions); ratings 600-2600 map to the official elo input (clamped
-0-5000), temperature sampling (0 = argmax) gives human-like variety in
-play while analysis reports raw softmax top-k. onnxruntime-web ships only
-threaded WASM, so the server sends COOP/COEP headers and the worker runs
-single-threaded to limit memory. Verified by: tests/maia_encode.test.ts
-(exact official tensors and masks on reference positions, full vocabulary
-order vs the official data file), tests/maia_policy.test.ts (softmax,
-sampling, top-k, elo clamping) and tests/maia.test.ts (worker handling
-with canned and live engines: probs sum to ~1, argmax matches the
-official implementation, download cache and progress).
+Maia3 predicts human moves on the server through onnxruntime-node, using
+the exact encoding the verified client version uses: the same
+`maia_encode` tokenization (white-perspective (64, 12) frames, eight
+history frames, legal mask over the official 4352 vocabulary incl. all
+four promotions), the same handler semantics (argmax at temperature 0,
+raw softmax top-k for analysis), and the same model file
+(`public/maia/maia3-5m.onnx`, 21 348 949 B, read from disk — never
+shipped to the browser). Ratings 600-2600 map to the official elo input;
+one session is shared and inference calls are serialised. The browser
+worker build is retired; the worker sources and their unit tests remain
+for the offline-capable reference client. Verified by:
+tests/maia_encode.test.ts (exact official tensors and masks on reference
+positions, full vocabulary order vs the official data file),
+tests/maia_policy.test.ts (softmax, sampling, top-k, elo clamping),
+tests/maia.test.ts (handler with canned and live engines) and
+tests/server_maia.test.js (node inference on every reference vector:
+probs sum to ~1, argmax and top probability match the official
+implementation, temperature sampling stays legal, terminal positions
+report null).
 
 ## engine_opponent
 
-The computer side can be the classic server-side engine, Stockfish
-(levels) or Maia (rating 600-2600) playing as White or Black. The
-classic choice is answered by the server; worker engines answer through
-the Engine interface with per-engine limits. Stale or failed worker
-answers resolve to null and name the outage instead of silently playing
-a classic move; the game waits for the next user action (visible
-reconnect handling arrives with robustness in phase 5). The choice,
-rating and hint toggles persist across reloads.
+The computer side is answered entirely on the server — classic
+synchronously, Stockfish through the native pool (levels map to Skill
+Level with capped thinking time), Maia through onnxruntime-node (rating
+600-2600, temperature 1) — playing as White or Black. Every reply is
+verified legal before it is applied; a failed or illegal suggestion falls
+back to a random legal move so the game never stalls. A superseded
+search never lands on a newer position. The Web Worker opponents remain
+only in the offline-capable reference client. The choice, rating and
+hint toggles persist across reloads.
 
 Covered by: tests/opponent.test.ts (limits, parsing, engine replies,
-outage handling, persistence).
+outage handling, persistence), tests/server_engines.test.js (all three
+opponents over HTTP), tests/server_stockfish.test.js, tests/server_maia.test.js.
 
 ## engine_hints
 
-Two toggleable hint rows computed from engine answers plus the server
-payload's SAN list, never from UI logic: Stockfish keeps one verdict
+Two toggleable hint rows computed from the server analysis endpoint plus
+the payload's SAN list, never from UI logic: Stockfish keeps one verdict
 per side (White's e4, Black's e5, ...) with the evaluation in plain
 words, and always recommends the best next move; Maia names the most
 common move at the player's rating with its share. Stockfish analysis
 always runs at full strength — Skill Level and Elo limits only weaken
 play, never hints. Strings are computed by pure helpers and rendered
 as-is.
-Enabled rows show an Analyzing placeholder while engines boot, then live
-depth progress (Analyzing… depth 4/12) while Stockfish searches, name an
-unavailable engine instead of going quiet, and never replay the move
-animation; worker errors fail pending work and unanswered searches time
-out instead of hanging. Finished answers are cached by position (late
-answers land in the cache too, concurrent refreshes share one call), so
-undo, redo and reload reuse them instead of refetching, and applying a
-late answer never clobbers the live undo history.
+Enabled rows show an Analyzing placeholder while the answer loads and
+name an unavailable engine instead of going quiet, and never replay the
+move animation; fetch failures keep previous rows and unanswered searches
+time out instead of hanging. Finished answers are cached by FEN on both
+sides (late answers land in the cache too, concurrent refreshes share one
+call), so undo, redo and reload reuse them instead of refetching, and
+applying a late answer never clobbers the live undo history. The worker
+fetch path behind the same merge helper remains for the offline-capable
+reference client.
 
 Covered by: tests/hints.test.ts (verdicts, plain-word evals, frequency
-words, row rendering) and tests/opponent.test.ts (hint refresh).
+words, row rendering), tests/opponent.test.ts (hint refresh) and
+tests/thin_client.test.ts (server hint rows without worker engines).
 
 ## coach_teacher
 
