@@ -40,32 +40,44 @@
 </section>
 <section id="screen-settings" class="screen" aria-label="Settings">
 <h2>Settings</h2>
+<fieldset class="menu-group">
+<legend>Board</legend>
 <div class="form-row">
 <label><input id="auto-flip" type="checkbox"> Auto turn</label>
 </div>
+</fieldset>
+<fieldset class="menu-group">
+<legend>Hints</legend>
 <div class="form-row">
 <label><input id="hints" type="checkbox"> Hints</label>
 <label><input id="smart-hints" type="checkbox" checked> Smart</label>
 </div>
+</fieldset>
+<fieldset class="menu-group">
+<legend>Layers</legend>
 <div class="form-row">
 <label><input id="pins" type="checkbox" checked> Pins</label>
 <label><input id="hanging" type="checkbox" checked> Hanging</label>
 <label><input id="threats" type="checkbox"> Threats</label>
 <label><input id="overload" type="checkbox"> Overload</label>
 </div>
+</fieldset>
+<fieldset class="menu-group">
+<legend>Engine advice</legend>
 <div class="form-row">
 <label><input id="sf-hints" type="checkbox"> Stockfish hints</label>
 <label><input id="maia-hints" type="checkbox"> Maia hints</label>
 <label><input id="coach-hints" type="checkbox"> Coach</label>
 <label><input id="coach-debug" type="checkbox"> Coach debug</label>
 </div>
+</fieldset>
 <div class="menu-row">
 <button id="settings-menu" type="button">Menu</button>
 </div>
 </section>
 <section id="screen-setup" class="screen" aria-label="Start new game">
 <h2>Start new game</h2>
-<fieldset class="setup-group">
+<fieldset class="menu-group">
 <legend>Who plays</legend>
 <div class="form-row">
 <label>Side
@@ -77,7 +89,7 @@
 </label>
 </div>
 </fieldset>
-<fieldset class="setup-group">
+<fieldset class="menu-group">
 <legend>Computer strength</legend>
 <div class="form-row">
 <label>Engine

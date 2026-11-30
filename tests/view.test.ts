@@ -546,8 +546,40 @@ describe("setup grouping", () => {
 
   it("styles the setup groups", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
-    assert.match(css, /\.setup-group\s*\{[^}]*\}/);
-    assert.match(css, /\.setup-group\s+legend\s*\{[^}]*\}/);
+    assert.match(css, /\.menu-group\s*\{[^}]*\}/);
+    assert.match(css, /\.menu-group\s+legend\s*\{[^}]*\}/);
+  });
+
+  it("groups the settings controls under labeled sections", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const settingsAt = html.indexOf('id="screen-settings"');
+    assert.ok(settingsAt !== -1);
+    const settings = html.slice(settingsAt, html.indexOf("</section>", settingsAt));
+    const chunks = settings.split(/<fieldset[^>]*>/).slice(1);
+    assert.ok(chunks.length >= 3, "settings has at least three labeled groups");
+    for (const chunk of chunks) {
+      assert.match(chunk, /<legend>[^<]+<\/legend>/);
+    }
+    const groupFor = (id: string): number => chunks.findIndex((chunk) => chunk.includes(`id="${id}"`));
+    assert.ok(groupFor("hints") !== -1 && groupFor("hints") === groupFor("smart-hints"));
+    const layers = groupFor("pins");
+    assert.ok(
+      layers !== -1 &&
+        layers === groupFor("hanging") &&
+        layers === groupFor("threats") &&
+        layers === groupFor("overload"),
+    );
+    const advice = groupFor("sf-hints");
+    assert.ok(
+      advice !== -1 &&
+        advice === groupFor("maia-hints") &&
+        advice === groupFor("coach-hints") &&
+        advice === groupFor("coach-debug"),
+    );
+    assert.ok(new Set([groupFor("hints"), layers, advice]).size === 3, "distinct groups");
+    assert.ok(groupFor("auto-flip") !== -1, "auto turn sits inside a group");
+    const backAt = settings.indexOf('id="settings-menu"');
+    assert.ok(backAt > settings.lastIndexOf("</fieldset>"), "back button follows the groups");
   });
 });
 

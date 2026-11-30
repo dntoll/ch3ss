@@ -624,14 +624,17 @@ sections ("Who plays" for side; "Computer strength" for opponent, level,
 and rating) above the new-game button; menu buttons, titles, and the
 version footer use explicit colors with WCAG AA contrast on the dark
 page, and a dark color scheme keeps native controls consistent;
-settings hold the hint toggles and the auto-turn switch; about
+settings group their toggles the same way ("Board" for the auto-turn
+switch; "Hints" for the hint toggles; "Layers" for pins, hanging,
+threats, and overload; "Engine advice" for the Stockfish, Maia, coach,
+and coach-debug rows); about
 holds the licenses and credits; the game view keeps the Turn board
 button. Every screen except the menu goes back to it. Starting a new game
 resets the position but keeps every UI preference.
 
 Covered by: tests/screens.test.ts, tests/thin_client.test.ts (initial menu, navigation, continue
 visibility, setup starts the game, settings survive new games),
-tests/view.test.ts (setup grouping and group styling, menu contrast).
+tests/view.test.ts (setup and settings grouping, group styling, menu contrast).
 
 ## takeback
 
