@@ -525,6 +525,32 @@ describe("page layout", () => {
   });
 });
 
+// REQ: menu_screens - the start-new-game controls are grouped under
+// labeled sections instead of one flat row of controls.
+describe("setup grouping", () => {
+  it("groups the start-new-game controls under labeled sections", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const setupAt = html.indexOf('id="screen-setup"');
+    assert.ok(setupAt !== -1);
+    const setup = html.slice(setupAt);
+    const groups = [...setup.matchAll(/<fieldset[^>]*>\s*<legend>([^<]+)<\/legend>/g)];
+    assert.ok(groups.length >= 2, "setup has at least two labeled groups");
+    const modeAt = setup.indexOf('id="game-mode"');
+    const levelAt = setup.indexOf('id="ai-level"');
+    const newGameAt = setup.indexOf('id="new-game"');
+    const firstLegendAt = setup.indexOf("<legend>");
+    const lastGroupEnd = setup.lastIndexOf("</fieldset>");
+    assert.ok(firstLegendAt !== -1 && firstLegendAt < modeAt, "controls sit inside labeled groups");
+    assert.ok(modeAt < levelAt && levelAt < lastGroupEnd && lastGroupEnd < newGameAt);
+  });
+
+  it("styles the setup groups", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /\.setup-group\s*\{[^}]*\}/);
+    assert.match(css, /\.setup-group\s+legend\s*\{[^}]*\}/);
+  });
+});
+
 // REQ: board_coordinates
 describe("board coordinates", () => {
   function labelOf(sq: FakeEl, kind: string): string | undefined {

@@ -391,6 +391,27 @@ section#screen-menu {
   gap: 6px;
 }
 
+/* REQ: menu_screens - the start-new-game groups: bordered sections with
+   a labeled legend and breathing room between them. */
+.setup-group {
+  margin-top: 16px;
+  padding: 12px 16px 14px;
+  border: 1px solid #555;
+  border-radius: 8px;
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+}
+
+.setup-group legend {
+  padding: 0 8px;
+  font-weight: 600;
+}
+
+.setup-group .form-row:first-of-type {
+  margin-top: 4px;
+}
+
 /* REQ: eval_graph - sparkline above the board. Ten pixels per move from
    the left; scrolls sideways once the game outgrows the panel. */
 #eval-graph {
