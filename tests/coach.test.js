@@ -263,6 +263,24 @@ describe("coach prompt underlag", () => {
     assert.match(prompt, /\+0\.35/);
   });
 
+  it("håller gränsen mellan jämnt och liten fördel", () => {
+    const overrides = {
+      bestMove: null,
+      bestLine: [],
+      bestDetail: null,
+      maia: null,
+      facts: null,
+    };
+    const even = coach.buildCoachPrompt(
+      targetInput({ ...overrides, stockfish: { score: { cp: 29, mate: null }, best: null, lines: [] } }),
+    );
+    assert.match(even, /jämnt/);
+    const edge = coach.buildCoachPrompt(
+      targetInput({ ...overrides, stockfish: { score: { cp: 30, mate: null }, best: null, lines: [] } }),
+    );
+    assert.match(edge, /liten fördel för vit/);
+  });
+
   it("beskriver matt ur vits perspektiv i ord", () => {
     const whiteMates = coach.buildCoachPrompt(
       targetInput({ stockfish: { score: { cp: 0, mate: 3 }, best: null, lines: [] }, bestMove: null, bestLine: [], bestDetail: null, maia: null, facts: null }),
@@ -383,6 +401,46 @@ describe("coach facts derivation", () => {
     assert.ok(prompt.includes("torn g8") && prompt.includes("saknar skydd"));
     assert.ok(prompt.includes("bonde g7"));
     assert.ok(!prompt.includes("d3h7"), "ingen LAN");
+  });
+
+  it("stannar linjen där rockadrätter störs (speglar analysens nextRights)", async () => {
+    const [{ parseFen }, model, positionPayload, san, diff, effective, squares] =
+      await Promise.all([
+        import("../src/analysis/fen.ts"),
+        import("../src/model.ts"),
+        import("../src/position_payload.ts"),
+        import("../src/analysis/san.ts"),
+        import("../src/analysis/diff.ts"),
+        import("../src/analysis/effective.ts"),
+        import("../src/analysis/squares.ts"),
+      ]);
+    const modules = { model, san, diff, effective, squares };
+    const fen = "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1";
+    const pos = parseFen(fen);
+    const state = {
+      board: pos.board,
+      turn: pos.turn,
+      castlingRights: pos.castlingRights,
+      enPassantTarget: pos.enPassantTarget,
+      status: "playing",
+      past: [],
+      lastMove: null,
+      lastMoveSan: null,
+    };
+    const payload = positionPayload.buildPositionPayload(state);
+    const current = {
+      stockfish: {
+        score: { cp: 10, mate: null },
+        best: { from: "a8", to: "a7" },
+        lines: [{ multipv: 1, depth: 10, score: { cp: 10, mate: null }, pv: ["a8a7", "a1a2", "e8g8"] }],
+      },
+      maia: null,
+    };
+    const facts = coachFacts.buildCoachFacts(modules, state, payload, current, [], []);
+    assert.deepEqual(
+      facts.bestLine.map((move) => move.san),
+      ["Ra7", "Ra2"],
+    );
   });
 });
 

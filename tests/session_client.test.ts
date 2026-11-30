@@ -153,6 +153,9 @@ describe("engine analysis fetch", () => {
   it("returns null on rejection, a bad body, or a network failure", async () => {
     const rejected = async () => new Response("nope", { status: 429 });
     assert.equal(await fetchEngineAnalysis(rejected as typeof fetch, "id"), null);
+    const wellFormedRejection = async () =>
+      new Response(JSON.stringify(body), { status: 429 });
+    assert.equal(await fetchEngineAnalysis(wellFormedRejection as typeof fetch, "id"), null);
     const badFen = async () =>
       new Response(JSON.stringify({ ...body, fen: 42 }), { status: 200 });
     assert.equal(await fetchEngineAnalysis(badFen as typeof fetch, "id"), null);
