@@ -129,6 +129,63 @@ describe("server coach", () => {
     assert.equal(second.debug.prompt, first.debug.prompt);
   });
 
+  it("fetches the three most human-like moves for the coach", async () => {
+    const seen = [];
+    const maiaProbs = [
+      { move: "e7e5", from: "e7", to: "e5", probability: 0.45 },
+      { move: "g8f6", from: "g8", to: "f6", probability: 0.2 },
+      { move: "b8c6", from: "b8", to: "c6", probability: 0.12 },
+    ];
+    const fake = createStore(path.join(dir, "fake.db"), {
+      engines: {
+        stockfish: {
+          async analyse() {
+            return {
+              score: { cp: 30, mate: null },
+              best: { from: "e7", to: "e5" },
+              lines: [{ pv: ["e7e5"] }],
+            };
+          },
+          async play() {
+            return null;
+          },
+        },
+        maia: {
+          async analyse(fen, { multipv } = {}) {
+            seen.push(multipv);
+            return { probs: maiaProbs.slice(0, multipv ?? 1) };
+          },
+          async play() {
+            return null;
+          },
+        },
+      },
+    });
+    try {
+      const created = JSON.parse(
+        (await handle({ method: "POST", url: "/api/sessions" }, fake)).body,
+      );
+      const url = `/api/sessions/${created.id}/actions`;
+      await handle({ method: "POST", url }, fake, {
+        type: "newGame",
+        mode: "vs-computer",
+        humanColor: "white",
+        aiLevel: 3,
+        opponent: "stockfish",
+        maiaRating: 1500,
+      });
+      await handle({ method: "POST", url }, fake, { type: "move", from: "e2", to: "e4" });
+      const res = await handle({ method: "POST", url: `/api/sessions/${created.id}/coach` }, fake, {});
+      assert.equal(res.status, 200);
+      assert.ok(seen.some((n) => n >= 3), `coach asked Maia for top moves, saw multipv ${seen}`);
+      const prompt = JSON.parse(res.body).debug.prompt;
+      assert.ok(prompt.includes("Sf6"), "second move shown in Swedish SAN");
+      assert.ok(prompt.includes("Sc6"), "third move shown in Swedish SAN");
+    } finally {
+      fake.close();
+    }
+  });
+
   it("logs requests and answers without secrets", { timeout: 180000 }, async () => {
     if (needsBinary()) return;
     const id = await setupGame();

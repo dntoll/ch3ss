@@ -539,8 +539,9 @@ A toggleable teacher row below the engine hints. When enabled, the
 client only asks for advice (`POST /api/sessions/:id/coach` with an
 empty body) and the server builds the whole prompt from session data:
 full move history in SAN, the current position with its Stockfish score,
-best line, and Maia top moves, the same for up to three recent
-positions, plus the player's level, color, opponent, and Maia rating.
+best line, and the three most human-like Maia moves, the same for up
+to three recent positions, plus the player's level, color, opponent,
+and Maia rating.
 The prompt never contains client text. The model call sits behind a
 provider interface: a flagged fake answer until `LLM_API_KEY` is set,
 otherwise an OpenAI-compatible HTTP call. Fake answers are visibly

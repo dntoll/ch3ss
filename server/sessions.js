@@ -534,9 +534,9 @@ function createStore(dbPath, overrides = {}) {
         ),
       }));
       const [current, ...recentAnalyses] = await Promise.all([
-        analyseFen(fen, { multipv: 1, depth: 10 }, state.maiaRating, controller.signal),
+        analyseFen(fen, { multipv: 3, depth: 10 }, state.maiaRating, controller.signal),
         ...past.map((entry) =>
-          analyseFen(entry.fen, { multipv: 1, depth: 10 }, state.maiaRating, controller.signal),
+          analyseFen(entry.fen, { multipv: 3, depth: 10 }, state.maiaRating, controller.signal),
         ),
       ]);
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");

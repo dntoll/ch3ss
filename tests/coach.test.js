@@ -94,6 +94,22 @@ describe("coach prompt", () => {
     assert.match(prompt, /inga drag spelade ännu/i);
     assert.match(prompt, /ingen utvärdering/i);
   });
+
+  it("lists the three most human-like moves for the coach", () => {
+    const prompt = coach.buildCoachPrompt(
+      input({
+        maia: {
+          probs: [
+            { san: "e5", move: "e7e5", from: "e7", to: "e5", probability: 0.45 },
+            { san: "Nf6", move: "g8f6", from: "g8", to: "f6", probability: 0.2 },
+            { san: "Nc6", move: "b8c6", from: "b8", to: "c6", probability: 0.12 },
+          ],
+        },
+      }),
+    );
+    assert.ok(prompt.includes("Sf6"), "second move shown in Swedish SAN");
+    assert.ok(prompt.includes("Sc6"), "third move shown in Swedish SAN");
+  });
 });
 
 describe("legacy coach endpoint", () => {
