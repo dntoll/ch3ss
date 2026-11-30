@@ -347,6 +347,26 @@ describe("control", () => {
       winner: "none",
     });
   });
+
+  it("names a decisive winner when only one side can profit", () => {
+    const board = emptyBoard();
+    board[7][1] = { type: "king", color: "white" }; // Kb1
+    board[0][6] = { type: "king", color: "black" }; // Kg8
+    board[7][0] = { type: "rook", color: "white" }; // Ra1
+    board[0][7] = { type: "rook", color: "black" }; // Rh8
+    assert.deepEqual(controlOf(board, 0, 3), {
+      square: "a5",
+      white: 1,
+      black: 0,
+      winner: "white",
+    });
+    assert.deepEqual(controlOf(board, 7, 4), {
+      square: "h4",
+      white: 0,
+      black: 1,
+      winner: "black",
+    });
+  });
 });
 
 describe("hanging", () => {
@@ -367,6 +387,20 @@ describe("hanging", () => {
     const board = parseFen(MANDATORY).board;
     const hanging = findHanging(board, "white").map((s) => algebraic(s.file, s.row));
     assert.ok(!hanging.includes("f4"));
+  });
+
+  it("does not flag an equal trade as hanging", () => {
+    const board = emptyBoard();
+    board[7][4] = { type: "king", color: "white" }; // Ke1
+    board[0][0] = { type: "king", color: "black" }; // Ka8
+    board[4][3] = { type: "pawn", color: "white" }; // Pd4
+    board[5][2] = { type: "pawn", color: "white" }; // Pc3
+    board[3][4] = { type: "pawn", color: "black" }; // Pe5
+    // exd4 cxd4 nets nothing, so d4 hangs for neither side.
+    assert.deepEqual(
+      findHanging(board, "white").map((s) => algebraic(s.file, s.row)),
+      [],
+    );
   });
 });
 

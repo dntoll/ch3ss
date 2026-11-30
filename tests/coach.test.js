@@ -308,7 +308,7 @@ describe("coach prompt underlag", () => {
       }),
     );
     assert.ok(prompt.includes("Dh7 (dam d3→h7)"), "bästa draget i SAN med pjäsnamn");
-    assert.ok(prompt.includes("e4 (bonde e2→e4)"), "historik i SAN med pjäsnamn");
+    assert.ok(prompt.includes("1. e4 (bonde e2→e4)"), "historik numreras från drag 1");
     assert.ok(prompt.includes("Sf6 (springare g8→f6)"), "engelsk N blir svensk S");
     assert.ok(prompt.includes("Dxd6 (dam d3→d6)"), "hot i SAN med pjäsnamn");
     for (const lan of ["d3h7", "e2e4", "g8f6", "d3d6", "e7e5"]) {
