@@ -374,9 +374,10 @@ section#screen-menu {
   color: #f7f7f7;
 }
 
-/* REQ: menu_screens */
+/* REQ: menu_screens - buttons sit centered on every menu. */
 .menu-row {
   margin-top: 12px;
+  text-align: center;
 }
 
 /* REQ: menu_screens */

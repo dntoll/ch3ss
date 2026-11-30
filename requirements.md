@@ -627,7 +627,7 @@ page, and a dark color scheme keeps native controls consistent;
 settings group their toggles the same way ("Board" for the auto-turn
 switch; "Hints" for the hint toggles; "Layers" for pins, hanging,
 threats, and overload; "Engine advice" for the Stockfish, Maia, coach,
-and coach-debug rows); about
+and coach-debug rows); menu buttons sit centered on every menu; about
 holds the licenses and credits; the game view keeps the Turn board
 button. Every screen except the menu goes back to it. Starting a new game
 resets the position but keeps every UI preference.

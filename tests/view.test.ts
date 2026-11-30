@@ -658,6 +658,14 @@ describe("menu contrast", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     assert.match(css, /color-scheme\s*:\s*dark/);
   });
+
+  it("centers the menu button rows", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const centered = blocksFor(css, ".menu-row").some((block) =>
+      /text-align\s*:\s*center/.test(block),
+    );
+    assert.ok(centered, ".menu-row centers its buttons");
+  });
 });
 
 // REQ: board_coordinates
