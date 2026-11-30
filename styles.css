@@ -1,3 +1,9 @@
+/* REQ: menu_screens - the page is dark, so native controls (buttons,
+   selects, checkboxes) render in their dark, readable form. */
+:root {
+  color-scheme: dark;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -357,6 +363,17 @@ section#screen-menu {
   font-family: system-ui, sans-serif;
 }
 
+/* REQ: menu_screens - explicit title color so it never inherits an
+   unreadable default on the dark page. */
+#screen-menu h1 {
+  color: #ffffff;
+}
+
+/* REQ: menu_screens - every screen heading stays light on the dark page. */
+.screen h2 {
+  color: #f7f7f7;
+}
+
 /* REQ: menu_screens */
 .menu-row {
   margin-top: 12px;
@@ -369,6 +386,29 @@ section#screen-menu {
   font-size: 15px;
   cursor: pointer;
   min-width: 200px;
+}
+
+/* REQ: menu_screens - explicit button colors with AA contrast on the dark
+   page, instead of unpredictable browser defaults. */
+.menu-row button,
+#new-game {
+  background-color: #f5f5f5;
+  color: #1a1a1a;
+  border: 1px solid #1a1a1a;
+  border-radius: 6px;
+}
+
+/* REQ: menu_screens */
+.menu-row button:hover,
+#new-game:hover {
+  background-color: #ffffff;
+}
+
+/* REQ: menu_screens */
+.menu-row button:focus-visible,
+#new-game:focus-visible {
+  outline: 2px solid #f6c945;
+  outline-offset: 2px;
 }
 
 /* REQ: menu_screens */
@@ -475,10 +515,11 @@ section#screen-menu {
   text-align: center;
 }
 
-/* REQ: auto_reload */
+/* REQ: auto_reload, menu_screens - light enough for AA contrast on the
+   dark page. */
 #client-version {
   margin-top: 8px;
-  color: #8a8a8a;
+  color: #b0b0b0;
   font-family: system-ui, sans-serif;
   font-size: 12px;
   text-align: center;

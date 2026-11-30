@@ -551,6 +551,83 @@ describe("setup grouping", () => {
   });
 });
 
+// REQ: menu_screens - menu buttons, headings, and footer stay readable on
+// the dark page: explicit colors with WCAG AA contrast (4.5:1), and a
+// declared dark color scheme so native controls render consistently.
+describe("menu contrast", () => {
+  function luminance(hex: string): number {
+    const rgb = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  }
+
+  function contrast(a: string, b: string): number {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  function blocksFor(css: string, selector: string): string[] {
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const out: string[] = [];
+    const re = /([^{}]+)\{([^}]*)\}/g;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(bare)) !== null) {
+      if (match[1].split(",").some((part) => part.trim() === selector)) out.push(match[2]);
+    }
+    return out;
+  }
+
+  function declared(blocks: string[], property: "color" | "background-color"): string | null {
+    for (const block of blocks) {
+      const found = block.match(new RegExp(`(?<![\\w-])${property}\\s*:\\s*(#[0-9a-fA-F]{6})`));
+      if (found) return found[1].toLowerCase();
+    }
+    return null;
+  }
+
+  function pageBackground(css: string): string {
+    const body = blocksFor(css, "body")[0];
+    assert.ok(body, "body rule exists");
+    const bg = body.match(/background\s*:\s*(#[0-9a-fA-F]{6})/)?.[1].toLowerCase();
+    assert.ok(bg, "body sets a background color");
+    return bg;
+  }
+
+  it("gives menu buttons explicit colors with AA contrast", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    for (const selector of [".menu-row button", "#new-game"]) {
+      const fg = declared(blocksFor(css, selector), "color");
+      const bg = declared(blocksFor(css, selector), "background-color");
+      assert.ok(fg && bg, `${selector} sets an explicit color and background`);
+      assert.ok(contrast(fg, bg) >= 4.5, `${selector} contrast is AA (${fg} on ${bg})`);
+    }
+  });
+
+  it("gives the menu title and screen headings explicit light colors", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const bg = pageBackground(css);
+    for (const selector of ["#screen-menu h1", ".screen h2"]) {
+      const fg = declared(blocksFor(css, selector), "color");
+      assert.ok(fg, `${selector} sets an explicit color`);
+      assert.ok(contrast(fg, bg) >= 4.5, `${selector} contrast is AA (${fg} on ${bg})`);
+    }
+  });
+
+  it("keeps the version footer readable on the page background", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const fg = declared(blocksFor(css, "#client-version"), "color");
+    assert.ok(fg, "footer sets an explicit color");
+    assert.ok(contrast(fg, pageBackground(css)) >= 4.5, `footer contrast is AA (${fg})`);
+  });
+
+  it("declares a dark color scheme so native controls stay consistent", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /color-scheme\s*:\s*dark/);
+  });
+});
+
 // REQ: board_coordinates
 describe("board coordinates", () => {
   function labelOf(sq: FakeEl, kind: string): string | undefined {

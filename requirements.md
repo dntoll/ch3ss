@@ -621,15 +621,17 @@ The game view no longer holds every control. A main menu offers Start new
 game, Continue game (only with a running game), Settings, and About; a
 setup screen groups side, opponent, level, and rating under labeled
 sections ("Who plays" for side; "Computer strength" for opponent, level,
-and rating) above the new-game button; settings hold the hint toggles
-and the auto-turn switch; about
+and rating) above the new-game button; menu buttons, titles, and the
+version footer use explicit colors with WCAG AA contrast on the dark
+page, and a dark color scheme keeps native controls consistent;
+settings hold the hint toggles and the auto-turn switch; about
 holds the licenses and credits; the game view keeps the Turn board
 button. Every screen except the menu goes back to it. Starting a new game
 resets the position but keeps every UI preference.
 
 Covered by: tests/screens.test.ts, tests/thin_client.test.ts (initial menu, navigation, continue
 visibility, setup starts the game, settings survive new games),
-tests/view.test.ts (setup grouping and group styling).
+tests/view.test.ts (setup grouping and group styling, menu contrast).
 
 ## takeback
 
