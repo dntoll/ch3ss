@@ -95,4 +95,28 @@ describe("eval journal", () => {
     const wrongShape = memoryStorage({ "chess-eval-journal-v1": JSON.stringify({ fen: 1 }) });
     assert.equal(loadEvalJournal(wrongShape.storage).size, 0);
   });
+
+  it("stays in memory when storage throws", () => {
+    const fail = (): never => {
+      throw new Error("storage unavailable");
+    };
+    const storage = { getItem: fail, setItem: fail, removeItem: fail };
+    assert.equal(loadEvalJournal(storage).size, 0);
+    const journal = new Map([[START_FEN, { cp: 30, mate: null }]]);
+    assert.doesNotThrow(() => saveEvalJournal(storage, journal));
+  });
+
+  it("skips malformed journal entries instead of failing", () => {
+    const mixed = memoryStorage({
+      "chess-eval-journal-v1": JSON.stringify([
+        [START_FEN, { cp: 30, mate: null }],
+        "garbage",
+        [42, null],
+        ["other-fen", { cp: "lots", mate: null }],
+      ]),
+    });
+    const loaded = loadEvalJournal(mixed.storage);
+    assert.equal(loaded.size, 1);
+    assert.deepEqual(loaded.get(START_FEN), { cp: 30, mate: null });
+  });
 });

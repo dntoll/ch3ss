@@ -214,4 +214,13 @@ describe("server sessions", () => {
       404,
     );
   });
+
+  it("expires idle sessions lazily on access without waiting for a sweep", async () => {
+    const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, store)).body);
+    store.touchForTest(created.id, Date.now() - SESSION_TTL_MS - 1000);
+    assert.equal(
+      (await handle({ method: "GET", url: `/api/sessions/${created.id}` }, store)).status,
+      404,
+    );
+  });
 });

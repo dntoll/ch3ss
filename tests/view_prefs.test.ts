@@ -1,0 +1,87 @@
+// REQ: server_analysis - view preferences stay on the client, survive
+// reloads through localStorage, and never break the boot: a missing or
+// corrupt setup falls back instead of failing.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createGame } from "../src/controller.ts";
+import type { StorageLike } from "../src/controller.ts";
+import { loadViewPrefs, saveViewPrefs, viewPrefsOf } from "../src/view_prefs.ts";
+import type { ViewPrefs } from "../src/view_prefs.ts";
+
+function memoryStorage(initial: Record<string, string> = {}): StorageLike {
+  const store: Record<string, string> = { ...initial };
+  return {
+    getItem: (key: string) => (key in store ? store[key] : null),
+    setItem: (key: string, value: string) => {
+      store[key] = value;
+    },
+    removeItem: (key: string) => {
+      delete store[key];
+    },
+  };
+}
+
+function throwingStorage(): StorageLike {
+  const fail = (): never => {
+    throw new Error("storage unavailable");
+  };
+  return { getItem: fail, setItem: fail, removeItem: fail };
+}
+
+const PREFS: ViewPrefs = {
+  orientation: "black",
+  autoFlip: true,
+  hints: true,
+  smartHints: false,
+  showPins: true,
+  showHanging: false,
+  showThreats: true,
+  showOverload: false,
+  showStockfishHints: true,
+  showMaiaHints: false,
+  showCoachHints: true,
+};
+
+describe("view preferences", () => {
+  it("extracts the eleven view fields from the state", () => {
+    assert.deepEqual(viewPrefsOf({ ...createGame(), ...PREFS }), PREFS);
+  });
+
+  it("round-trips through storage", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    assert.deepEqual(loadViewPrefs(storage), PREFS);
+  });
+
+  it("returns null when nothing is stored", () => {
+    assert.equal(loadViewPrefs(memoryStorage()), null);
+  });
+
+  it("returns null for corrupt JSON", () => {
+    assert.equal(loadViewPrefs(memoryStorage({ "chess-view-prefs-v1": "not json{" })), null);
+  });
+
+  it("returns null for a bad orientation", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    raw.orientation = "sideways";
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.equal(loadViewPrefs(storage), null);
+  });
+
+  it("returns null when a flag is not boolean", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    raw.showPins = "yes";
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.equal(loadViewPrefs(storage), null);
+  });
+
+  it("survives throwing storage", () => {
+    const storage = throwingStorage();
+    assert.equal(loadViewPrefs(storage), null);
+    assert.doesNotThrow(() => saveViewPrefs(storage, PREFS));
+  });
+});

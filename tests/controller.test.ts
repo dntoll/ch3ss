@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createInitialBoard } from "../src/model.ts";
 import { parseFen } from "../src/analysis/fen.ts";
 import {
+  clearSave,
   createGame,
   handleSquareClick,
   loadGame,
@@ -341,6 +342,17 @@ describe("saving and restoring the game", () => {
     const restored = loadGame(storage);
     assert.deepEqual(restored?.board[4][4], { type: "pawn", color: "white" });
     assert.equal(restored?.turn, "black");
+  });
+
+  it("keeps playing in memory when storage throws", () => {
+    const fail = (): never => {
+      throw new Error("storage unavailable");
+    };
+    const storage = { getItem: fail, setItem: fail, removeItem: fail };
+    const game = handleSquareClick(handleSquareClick(createGame(), 4, 6), 4, 4);
+    assert.doesNotThrow(() => saveGame(game, storage));
+    assert.doesNotThrow(() => clearSave(storage));
+    assert.equal(loadGame(storage), null);
   });
 });
 

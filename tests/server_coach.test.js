@@ -186,6 +186,52 @@ describe("server coach", () => {
     }
   });
 
+  it("answers 409 when the position changes mid-advice", async () => {
+    let release = () => {};
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const gated = (answer) => async () => {
+      await gate;
+      return answer;
+    };
+    const fake = createStore(path.join(dir, "gated.db"), {
+      engines: {
+        stockfish: {
+          analyse: gated({ score: { cp: 30, mate: null }, best: null, lines: [] }),
+          play: async () => null,
+        },
+        maia: {
+          analyse: gated({ probs: [] }),
+          play: async () => null,
+        },
+      },
+    });
+    try {
+      const created = JSON.parse(
+        (await handle({ method: "POST", url: "/api/sessions" }, fake)).body,
+      );
+      const url = `/api/sessions/${created.id}/actions`;
+      await handle({ method: "POST", url }, fake, {
+        type: "newGame",
+        mode: "vs-computer",
+        humanColor: "white",
+        aiLevel: 3,
+        opponent: "stockfish",
+        maiaRating: 1500,
+      });
+      await handle({ method: "POST", url }, fake, { type: "move", from: "e2", to: "e4" });
+      const pending = handle({ method: "POST", url: `/api/sessions/${created.id}/coach` }, fake, {});
+      await handle({ method: "POST", url }, fake, { type: "move", from: "e7", to: "e5" });
+      release();
+      const res = await pending;
+      assert.equal(res.status, 409);
+    } finally {
+      release();
+      fake.close();
+    }
+  });
+
   it("logs requests and answers without secrets", { timeout: 180000 }, async () => {
     if (needsBinary()) return;
     const id = await setupGame();

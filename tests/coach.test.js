@@ -112,6 +112,64 @@ describe("coach prompt", () => {
   });
 });
 
+// REQ: coach_teacher - prompten nämner bindningar, taktiska motiv och vad
+// ett drag ger, tar och lämnar efter sig, i ord i stället för siffror.
+describe("coach tactics and best-move detail", () => {
+  it("names pins, mates, captures and checks in words", () => {
+    const prompt = coach.buildCoachPrompt(
+      input({
+        facts: {
+          hanging: { white: [], black: [] },
+          unprotected: { white: [], black: [] },
+          pins: [{ pinned: "c3", pinner: "g7", target: "e5", absolute: false }],
+          threats: { white: [], black: [] },
+          overload: { white: [], black: [] },
+        },
+        position: {
+          chances: {
+            checks: ["Qh5"],
+            captures: [{ san: "Qxd6", gain: 1 }],
+            mateIn1: ["Qh7"],
+            mateIn2: [],
+          },
+          opponentThreats: null,
+        },
+      }),
+    );
+    assert.ok(prompt.includes("bunden av"), "relative pin is named");
+    assert.ok(prompt.includes("Matt i ett drag"), "mate in one is named");
+    assert.ok(prompt.includes("Lönsamma slag"), "winning captures are named");
+    assert.ok(prompt.includes("bondeenhet"), "gains are worded, not bare numbers");
+    assert.ok(prompt.includes("Schackar"), "checks are named");
+  });
+
+  it("describes what the best move mates, wins, creates and leaves hanging", () => {
+    const prompt = coach.buildCoachPrompt(
+      input({
+        bestMove: null,
+        bestLine: [],
+        bestDetail: {
+          san: "Qh7",
+          from: "d3",
+          to: "h7",
+          capture: { type: "pawn", color: "black" },
+          attacks: [],
+          protects: [],
+          isCheck: false,
+          isMate: true,
+          gained: 2,
+          createsPins: [{ pinned: "f6", pinner: "h7", target: "e8", absolute: true }],
+          leftHanging: ["g2"],
+        },
+      }),
+    );
+    assert.ok(prompt.includes("tar bonde"), "capture is named");
+    assert.ok(prompt.includes("matt"), "mate is named");
+    assert.ok(prompt.includes("bindning"), "created pin is named");
+    assert.ok(prompt.includes("hänger"), "left-hanging piece is named");
+  });
+});
+
 describe("legacy coach endpoint", () => {
   it("points at the session endpoint with 410", async () => {
     const res = await post("/api/coach", { fen: "x" });

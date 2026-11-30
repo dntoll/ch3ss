@@ -5,8 +5,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   SESSION_ID_KEY,
+  checkForUpdate,
   ensureServerSession,
   ensureSessionId,
+  fetchEngineAnalysis,
   fetchSessionState,
   postSessionAction,
   startServerSession,
@@ -130,5 +132,62 @@ describe("server session client", () => {
     const session = await ensureServerSession(fetchStub as typeof fetch, storage);
     assert.equal(session?.id, fresh);
     assert.equal(store[SESSION_ID_KEY], fresh);
+  });
+});
+
+// REQ: stockfish_engine, maia_engine - engine analysis fetch degrades to
+// null instead of throwing: the UI keeps the last known hint rows.
+describe("engine analysis fetch", () => {
+  const body = {
+    fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+    stockfish: { score: { cp: 30, mate: null }, best: null, lines: [] },
+    maia: { probs: [] },
+  };
+
+  it("returns the analysis when the server answers", async () => {
+    const ok = async () => new Response(JSON.stringify(body), { status: 200 });
+    const answer = await fetchEngineAnalysis(ok as typeof fetch, "id");
+    assert.deepEqual(answer, body);
+  });
+
+  it("returns null on rejection, a bad body, or a network failure", async () => {
+    const rejected = async () => new Response("nope", { status: 429 });
+    assert.equal(await fetchEngineAnalysis(rejected as typeof fetch, "id"), null);
+    const badFen = async () =>
+      new Response(JSON.stringify({ ...body, fen: 42 }), { status: 200 });
+    assert.equal(await fetchEngineAnalysis(badFen as typeof fetch, "id"), null);
+    const down = async (): Promise<Response> => {
+      throw new Error("network down");
+    };
+    assert.equal(await fetchEngineAnalysis(down as typeof fetch, "id"), null);
+  });
+
+  it("returns null for an unreadable action answer", async () => {
+    const ok = async () => new Response(JSON.stringify({ id: 1 }), { status: 200 });
+    assert.equal(
+      await postSessionAction(ok as typeof fetch, "id", { type: "undo" }),
+      null,
+    );
+  });
+});
+
+// REQ: server_sessions - the session id survives even broken storage, and
+// a failed version check never claims an update.
+describe("session id and update check hardening", () => {
+  it("still hands out a valid id when storage throws", () => {
+    const fail = (): never => {
+      throw new Error("storage unavailable");
+    };
+    const id = ensureSessionId({ getItem: fail, setItem: fail, removeItem: fail });
+    assert.match(id, UUID);
+  });
+
+  it("reports no change when the version check fails", async () => {
+    const down = async (): Promise<string> => {
+      throw new Error("network down");
+    };
+    assert.deepEqual(await checkForUpdate("abc", down), { changed: false, latest: null });
+    const same = async () => "abc";
+    assert.deepEqual(await checkForUpdate("abc", same), { changed: false, latest: "abc" });
   });
 });
