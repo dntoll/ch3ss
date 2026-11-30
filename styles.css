@@ -17,7 +17,11 @@ body {
   grid-template-columns: repeat(8, 1fr);
   width: min(92vmin, 512px);
   aspect-ratio: 1 / 1;
-  position: relative;
+  /* REQ: turn_display - the board locks to the top of the page while the
+     hints below scroll past it. Sticky keeps the arrow overlay anchored. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 /* REQ: square_tiles */
@@ -453,12 +457,12 @@ section#screen-menu {
   margin-top: 4px;
 }
 
-/* REQ: eval_graph - sparkline above the board. Ten pixels per move from
-   the left; scrolls sideways once the game outgrows the panel. */
+/* REQ: eval_graph - sparkline below the status. Ten pixels per move from
+   the left in graph coordinates; the SVG auto-compacts to the panel
+   instead of scrolling sideways once the game outgrows it. */
 #eval-graph {
   width: min(92vmin, 512px);
   margin: 0 auto;
-  overflow-x: auto;
   background: #1e1e1e;
   border-radius: 6px;
 }
@@ -470,8 +474,12 @@ section#screen-menu {
   min-height: 36px;
 }
 
+/* REQ: eval_graph - the viewBox scales the graph down to the panel
+   when the game outgrows it; short games keep their natural width. */
 #eval-graph svg {
   display: block;
+  max-width: 100%;
+  height: auto;
 }
 
 /* REQ: engine_hints - light text on the dark page, same as the status line. */

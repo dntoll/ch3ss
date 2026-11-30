@@ -472,10 +472,11 @@ describe("control hints", () => {
 
 // REQ: turn_display, captured_pieces, new_game, flip_board
 describe("page layout", () => {
-  it("keeps the status line above the board, captures below, and new game last", () => {
+  it("keeps the board on top, status below the buttons, graph below the status", () => {
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
     const statusAt = html.indexOf('id="status"');
     const boardAt = html.indexOf('id="board"');
+    const graphAt = html.indexOf('id="eval-graph"');
     const capturedAt = html.indexOf('id="captured"');
     const flipAt = html.indexOf('id="flip-board"');
     const autoFlipAt = html.indexOf('id="auto-flip"');
@@ -485,13 +486,22 @@ describe("page layout", () => {
     const newGameRowAt = html.indexOf('id="new-game-row"');
     const newGameAt = html.indexOf('id="new-game"');
     const versionAt = html.indexOf('id="client-version"');
-    assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1);
+    assert.ok(statusAt !== -1 && boardAt !== -1 && capturedAt !== -1 && graphAt !== -1);
     assert.ok(flipAt !== -1 && autoFlipAt !== -1 && hintsAt !== -1 && modeAt !== -1 && newGameRowAt !== -1 && newGameAt !== -1 && versionAt !== -1);
     assert.ok(html.includes("checking for updates"));
     assert.ok(html.includes("js-chess-engine"));
-    assert.ok(statusAt < boardAt && boardAt < capturedAt);
-    assert.ok(capturedAt < flipAt && flipAt < autoFlipAt && autoFlipAt < hintsAt && hintsAt < modeAt);
+    assert.ok(boardAt < capturedAt && capturedAt < flipAt);
+    assert.ok(flipAt < statusAt && statusAt < graphAt);
+    assert.ok(graphAt < autoFlipAt && autoFlipAt < hintsAt && hintsAt < modeAt);
     assert.ok(modeAt < levelAt && levelAt < newGameRowAt && newGameRowAt < newGameAt && newGameAt < versionAt);
+  });
+
+  it("locks the game board to the top of the page", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const board = css.match(/#board\s*\{([^}]*)\}/);
+    assert.ok(board, "#board rule exists");
+    assert.match(board[1], /position\s*:\s*sticky/);
+    assert.match(board[1], /top\s*:\s*0/);
   });
 
   it("styles the captured panel", () => {
@@ -849,7 +859,9 @@ describe("smart hint layers", () => {
     for (const rule of [".arrow-layer", ".arrow.pin-absolute", ".hanging", ".overloaded", ".diff-gain", ".diff-lost", ".diff-threat"]) {
       assert.ok(css.includes(rule), `styles.css mentions ${rule}`);
     }
-    assert.match(css, /#board\s*\{[^}]*position\s*:\s*relative/);
+    // The board must be positioned (relative or sticky) so the absolute
+    // arrow overlay anchors to it.
+    assert.match(css, /#board\s*\{[^}]*position\s*:\s*(relative|sticky)/);
   });
 
   it("reports square hovers with file and row", () => {

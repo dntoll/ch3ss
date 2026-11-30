@@ -181,7 +181,9 @@ export function renderEvalGraph(
   const scale = (EVAL_GRAPH_PLOT_BOTTOM - EVAL_GRAPH_PLOT_TOP) / 2 / domain;
   const x = (i: number): string => (i * EVAL_GRAPH_STEP + EVAL_GRAPH_DOT_OFFSET).toFixed(1);
   const y = (value: number): string => (mid - value * scale).toFixed(1);
-  let svg = `<svg width="${width}" height="${EVAL_GRAPH_HEIGHT}" role="img" aria-label="Evaluation graph">`;
+  // REQ: eval_graph - the viewBox lets CSS compact the graph to the
+  // panel once the game outgrows it; coordinates stay ten pixels a move.
+  let svg = `<svg width="${width}" height="${EVAL_GRAPH_HEIGHT}" viewBox="0 0 ${width} ${EVAL_GRAPH_HEIGHT}" role="img" aria-label="Evaluation graph">`;
   svg += `<rect x="0.5" y="0.5" width="${width - 1}" height="${EVAL_GRAPH_HEIGHT - 1}" fill="none" stroke="#555" stroke-width="1"/>`;
   svg += `<line x1="0" y1="${mid}" x2="${width}" y2="${mid}" stroke="#666" stroke-width="0.5"/>`;
   const runs: { index: number; value: number }[][] = [];

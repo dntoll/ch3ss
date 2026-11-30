@@ -87,8 +87,9 @@ Covered by: tests/model.test.ts, tests/controller.test.ts, tests/view.test.ts.
 
 ## turn_display
 
-Above the board the interface shows whose turn it is and announces check,
-checkmate, and stalemate there.
+Below the buttons the interface shows whose turn it is and announces
+check, checkmate, and stalemate there. The board itself locks to the
+top of the page while the rows below scroll past it.
 
 Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
 
@@ -649,13 +650,14 @@ cached hints, full-round undo, new-game reset, button wiring).
 
 ## eval_graph
 
-A sparkline above the board plots Stockfish's score for every analysed
+A sparkline below the status plots Stockfish's score for every analysed
 position so far, from the human player's point of view (up is good for
 you). Each move gets ten pixels from the left inside a framed panel;
 mates are pegged at the top and bottom, small leads scale up so they
 stay visible, and gaps are bridged with a dashed line while every
-analysed move keeps its dot. It follows undo and redo through the
-stored history. Because the server clears per-position hint data on
+analysed move keeps its dot. Once the game outgrows the panel the graph
+auto-compacts to fit instead of scrolling sideways. It follows undo and
+redo through the stored history. Because the server clears per-position hint data on
 every action, the clients journal fen->score locally (capped at 200
 entries and persisted across reloads) and plot from the journal; moves
 never analysed leave gaps.

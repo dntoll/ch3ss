@@ -265,12 +265,18 @@ describe("evaluation graph", () => {
     assert.equal(element.innerHTML, "");
   });
 
-  it("has a graph section above the game", () => {
+  it("has a graph section below the status that compacts to fit", () => {
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
     assert.ok(html.includes('id="eval-graph"'));
-    assert.ok(html.indexOf('id="eval-graph"') < html.indexOf('id="status"'));
+    assert.ok(html.indexOf('id="status"') < html.indexOf('id="eval-graph"'));
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
-    assert.match(css, /#eval-graph\s*{[^}]*overflow-x/);
+    assert.match(css, /#eval-graph\s+svg\s*{[^}]*max-width\s*:\s*100%/);
+  });
+
+  it("renders the graph with a viewBox so it scales down", () => {
+    const element = makeUi();
+    renderEvalGraph(element as unknown as ElementLike, makeDoc(), [0, 600, null, -1200, 200]);
+    assert.ok(element.innerHTML.includes('viewBox="0 0 50 36"'));
   });
 });
 
