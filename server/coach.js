@@ -454,6 +454,90 @@ function playerText(input) {
   );
 }
 
+// REQ: player_profile - "# Spelarprofil", built server-side from the
+// profile: rating and clean moves (or too little data), the strongest
+// and weakest skills with at least 10 occasions by recent share, and –
+// on the player's turn – a note when the position is an occasion for a
+// weak skill. Internal skill keys never reach the prompt; only the
+// profile page's plain-text names do.
+const PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
+
+const PROFILE_SKILL_NAMES = {
+  pjassakerhet: "Pjässäkerhet",
+  se_hot: "Se hot",
+  se_materialvinst: "Se materialvinster",
+  se_matt: "Se matt",
+  precision: "Precision",
+};
+
+function profileOccasionText(key, position) {
+  if (position === null || position === undefined) return null;
+  const chances = position.chances ?? {};
+  const threats = position.opponentThreats ?? {};
+  const mateNow =
+    (chances.mateIn1 ?? []).length > 0 || (chances.mateIn2 ?? []).length > 0;
+  const threatened =
+    (threats.captures ?? []).length > 0 ||
+    (threats.mateIn1 ?? []).length > 0 ||
+    (threats.mateIn2 ?? []).length > 0;
+  if (key === "se_materialvinst" && (chances.captures ?? []).length > 0) return "ett lönsamt slag";
+  if (key === "se_matt" && mateNow) return "matt";
+  if (key === "se_hot" && threatened) return "ett hot att möta";
+  return null;
+}
+
+function profileSection(profile, toMoveIsPlayer, position) {
+  if (profile === null || profile === undefined || typeof profile.cleanMoves !== "number") {
+    return ["- Ingen profil ännu."];
+  }
+  const lines = [`- Spelade rena drag: ${profile.cleanMoves}.`];
+  const rating = profile.ratingEstimate;
+  if (rating === null || rating === undefined || rating.rating === null || rating.rating === undefined) {
+    lines.push("- Rating: För lite data ännu.");
+  } else {
+    lines.push(`- Rating: ~${rating.rating} (±${rating.uncertainty}, ${rating.moves} drag).`);
+  }
+  const skills = PROFILE_SKILL_ORDER.map((key) => ({
+    key,
+    name: PROFILE_SKILL_NAMES[key],
+    ...(profile.skills?.[key] ?? {}),
+  })).filter((skill) => (skill.occasions ?? 0) >= 10);
+  if (skills.length === 0) {
+    lines.push("- För lite data ännu för att säga något om styrkor och svagheter.");
+    return lines;
+  }
+  const rateOf = (skill) => skill.recentRate ?? skill.rate ?? 0;
+  const nOf = (skill) => skill.recentN ?? skill.occasions;
+  const ranked = [...skills].sort((a, b) => rateOf(b) - rateOf(a));
+  const line = (label, skill) => {
+    const rate = rateOf(skill);
+    const n = nOf(skill);
+    const hits = Math.round(rate * n);
+    return (
+      `- ${label}: ${skill.name} – lyckas i ${hits} av ${n} fall den senaste tiden ` +
+      `(${Math.round(rate * 100)} %).`
+    );
+  };
+  if (ranked.length === 1) {
+    lines.push(line(rateOf(ranked[0]) >= 0.5 ? "Styrka" : "Svaghet", ranked[0]));
+  } else {
+    lines.push(line("Styrka", ranked[0]));
+    lines.push(line("Svaghet", ranked[ranked.length - 1]));
+  }
+  if (toMoveIsPlayer) {
+    for (const skill of skills) {
+      if (rateOf(skill) >= 0.5) continue;
+      const occasion = profileOccasionText(skill.key, position);
+      if (occasion !== null) {
+        const n = nOf(skill);
+        const misses = n - Math.round(rateOf(skill) * n);
+        lines.push(`- Här finns ${occasion} – en typ av läge du missar i ${misses} av ${n} fall.`);
+      }
+    }
+  }
+  return lines;
+}
+
 // REQ: coach_teacher - the full prompt. History, current position with its
 // engine analysis and position facts, best move with what it attacks and
 // protects, recent positions with theirs, and the player's color, rating
@@ -469,7 +553,9 @@ const INSTRUCTIONS = [
   "",
   "Så här svarar du:",
   "- Svara på svenska, i 2-4 korta meningar, direkt till spelaren (du).",
-  "- Anpassa förklaringen efter spelarens ungefärliga rating.",
+  "- Anpassa förklaringen efter spelarens rating i Spelarprofilen (eller allmän schacknivå när rating saknas).",
+  "- Använd Spelarprofilen för att välja vad som betonas: när ställningen ger tillfälle, lägg tyngdpunkten på spelarens svagheter.",
+  "- Påstå aldrig mer om spelaren än vad profilen visar: utan rating eller med för lite data säger du inget om spelarens styrkor, svagheter eller nivå.",
   "- Välj det viktigaste, i den här ordningen:",
   "  1. Partiet är slut: sammanfatta kort varför.",
   "  2. Spelarens senaste drag var ett misstag: förklara vänligt vad det tillät och vilken idé som hade varit bättre.",
@@ -495,7 +581,17 @@ function buildCoachPrompt(input) {
   const toMoveIsPlayer =
     (input.mode === undefined || input.mode === "vs-computer") &&
     (input.humanColor === "black" ? "svart" : "vit") === side;
-  const lines = [...INSTRUCTIONS, "", "# Spelaren", playerText(input), "", "# Ställningen"];
+  const lines = [
+    ...INSTRUCTIONS,
+    "",
+    "# Spelaren",
+    playerText(input),
+    "",
+    "# Spelarprofil",
+    ...profileSection(input.profile, toMoveIsPlayer, position),
+    "",
+    "# Ställningen",
+  ];
   lines.push(`Ställning (FEN): ${input.fen}`);
   lines.push(
     `${side === "vit" ? "Vit drar" : "Svart drar"}${
@@ -551,6 +647,28 @@ function buildCoachPrompt(input) {
   return lines.join("\n");
 }
 
+function profileKeyOf(profile) {
+  if (profile === null || profile === undefined) return null;
+  return {
+    rating: profile.ratingEstimate?.rating ?? null,
+    moves: profile.cleanMoves,
+    skills: Object.fromEntries(
+      PROFILE_SKILL_ORDER.map((key) => {
+        const skill = profile.skills?.[key] ?? {};
+        return [
+          key,
+          [
+            skill.occasions ?? 0,
+            skill.successes ?? 0,
+            skill.recentN ?? 0,
+            Math.round((skill.recentRate ?? 0) * 10000) / 10000,
+          ],
+        ];
+      }),
+    ),
+  };
+}
+
 function cacheKeyOf(input, providerName) {
   return crypto
     .createHash("sha256")
@@ -565,6 +683,7 @@ function cacheKeyOf(input, providerName) {
         mode: input.mode,
         score: input.stockfish?.score,
         best: input.bestMove,
+        profile: profileKeyOf(input.profile),
         provider: providerName,
       }),
     )

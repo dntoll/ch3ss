@@ -647,6 +647,7 @@ function createStore(dbPath, overrides = {}) {
         opponent: state.opponent,
         maiaRating: state.maiaRating,
         mode: state.mode,
+        profile: profiler.getProfile(),
       });
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
       return advice;

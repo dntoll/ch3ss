@@ -751,6 +751,16 @@ short explanation, the overall and last-50 shares with occasion counts,
 and the latest failures as small read-only boards with the played and
 better moves in Swedish SAN with piece names. Skills with fewer than 10
 occasions show as "too little data".
+The coach prompt carries a "# Spelarprofil" section built server-side
+from the profile: rating and clean move count (or too little data),
+the strongest and weakest skills with at least 10 occasions by recent
+share in plain text with shares, and — on the player's turn — a note
+when the position is an occasion for a weak skill (e.g. a winning
+capture exists while "Se materialvinster" is weak), phrased with the
+recent miss frequency. Internal skill keys never reach the prompt. The
+instructions tell the model to emphasise weaknesses when relevant,
+adapt to the profile rating, and claim nothing about the player without
+data. The coach cache key changes when the profile changes.
 
 Covered by: tests/player_profile.test.js (one constructed-FEN test per
 skill, success and failure: hanging a piece, ignoring vs parrying a
@@ -766,6 +776,9 @@ uncertainty, per-move storage through the background queue),
 tests/profile_page.test.ts (rendering: rating, skills, read-only example
 boards, too-little-data states; navigation from the menu and back, load
 on open),
+tests/coach_profile.test.js (prompt with empty profile, with a weak
+material skill plus a winning capture, instruction wording, no internal
+keys, cache key changes with the profile),
 tests/server_profile.test.js (integration: clean moves stored and
 analysed with multipv 1 depth 10 off the critical path, visible layer
 and undone move not clean, undo during analysis stays unclean, aborted
