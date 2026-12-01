@@ -1,5 +1,16 @@
 # Commit report
 
+## Teckensnitt med schackglyfer: skärmbilder omtagna
+
+- DejaVu med schackglyfer är installerat i VM:n. Alla skärmbilder som
+  visar brädet är omtagna med riktiga pjäser: `game.png`,
+  `game-black.png`, `game-feedback.png`, `game-hint.png` samt
+  `profile.png` (som nu visar miniatyrbräden). `settings.png` är också
+  omtagen och visar numera toggeln "Återkoppling efter draget".
+  `views.json`-beskrivningarna för settings och profile är uppdaterade
+  till det som faktiskt syns. Anteckningen om lådor i stället för
+  glyfer är borttagen.
+
 ## Fas 3: återkoppling efter draget (A) och tipsknapp (B)
 
 Coachen som gav automatiska råd per ställning är delad i två delar.
@@ -98,7 +109,7 @@ Coachen som gav automatiska råd per ställning är delad i två delar.
   vid andra avvisningen en fast allmän text. Avvisade svar cachas
   aldrig och räknas aldrig som visade. Omverifierat i riktiga appen
   med nya prompter: nivå 1 utan rutor, nivå 2 konkret utan draget,
-  nya skärmbilder tagna (denna gång med riktiga pjäsglyfer).
+  nya skärmbilder tagna.
 - Tunna klientens testsvit var tidvis flakig under utveckling (timer-
   och adoptionsrace i testharnesk); testerna skriver nu servern direkt
   och vakar på adopterade tillstånd i stället för anrop, och är gröna
