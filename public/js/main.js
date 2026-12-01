@@ -1577,7 +1577,11 @@ function startClientGame(container2, doc, options) {
         opponent: options?.engineElement ? parseOpponentKind(options.engineElement.value) : game.opponent,
         maiaRating: options?.ratingElement ? parseMaiaRating(options.ratingElement.value) : game.maiaRating
       }).then((answer) => {
-        if (!adoptAnswer(answer)) return;
+        if (answer === null || !adoptAnswer(answer)) return;
+        if (answer.state.mode === "vs-computer") {
+          game = { ...game, orientation: answer.state.orientation };
+          persistPrefs();
+        }
         render();
         syncModeElement();
         syncLevelElement();

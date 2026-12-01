@@ -1,5 +1,24 @@
 # Commit report
 
+## Black-start screenshot captured; TMPDIR entry removed
+
+- `.trumpet/open-issues.md` no longer lists the TMPDIR note: nothing in
+  this VM sets `TMPDIR=$HOME/.cache/tmp`, and `ENVIRONMENT.md` already
+  documents `/tmp/<project>-tmp` (used as `/tmp/chess-tmp`). That was
+  documented behaviour, not an open issue.
+- Captured `.trumpet/screenshots/game-black.png` (27 KiB, 1280x800) in
+  the preinstalled headless Chromium through the running dev server:
+  setup screen, "Play as black", New game. The shot shows the board
+  from Black's side (first square `h1`, Black pawns at the bottom) with
+  the computer's White opening move already played. Registered as the
+  `game-black` view in `.trumpet/views.json` directly after `game`;
+  all seven images exist and are far below 8 MiB. The screenshot gap
+  from the previous report is resolved, so the open-issues list is now
+  empty.
+- Also committed the rebuilt `public/js/main.js` bundle (esbuild from
+  current sources), which the served page needs for the new orientation
+  behavior; no source change in this round.
+
 ## New computer game opens from the human's side
 
 - `startNewGame` in `src/controller.ts` now sets the initial board
