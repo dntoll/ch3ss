@@ -133,8 +133,11 @@ share the board. The mode dropdown chooses player-vs-player or which
 color the human plays. The classic computer (js-chess-engine) is computed
 on the server (`computerMove` action) and sent to the client; a failed or
 illegal suggestion falls back to a random legal move so the game never
-stalls. Worker opponents (Stockfish, Maia) still answer from browser
-workers until phase 3 moves them server-side. Difficulty is selectable
+stalls. Stockfish and Maia also answer on the server (Skill Level with
+capped thinking time, and Maia at a fixed rating of 600–2600). The
+engine dropdown offers Classic, Stockfish, Maia with a manual rating,
+and adaptive Maia, which picks its level from the player profile (see
+adaptive_opponent). Difficulty is selectable
 from level 1 (beginner) to 5 (expert) and defaults to intermediate.
 
 Covered by: tests/model.test.ts, tests/controller.test.ts, tests/engine.test.ts, tests/server_analysis.test.js, tests/thin_client.test.ts.
@@ -487,12 +490,13 @@ report null).
 The computer side is answered entirely on the server — classic
 synchronously, Stockfish through the native pool (levels map to Skill
 Level with capped thinking time), Maia through onnxruntime-node (rating
-600-2600, temperature 1) — playing as White or Black. Every reply is
+600-2600, temperature 1, or the adaptive level baked in at game start;
+see adaptive_opponent) — playing as White or Black. Every reply is
 verified legal before it is applied; a failed or illegal suggestion falls
 back to a random legal move so the game never stalls. A superseded
 search never lands on a newer position. The Web Worker opponents remain
-only in the offline-capable reference client. The choice, rating and
-hint toggles persist across reloads.
+only in the offline-capable reference client. The choice, rating,
+challenge, and hint toggles persist across reloads.
 
 Covered by: tests/opponent.test.ts (limits, parsing, engine replies,
 outage handling, persistence), tests/server_engines.test.js (all three

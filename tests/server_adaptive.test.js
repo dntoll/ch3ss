@@ -8,7 +8,34 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createStore } = require("../server/sessions.js");
+const { MAIA_LEVELS } = require("../server/profile.js");
+const { DatabaseSync } = require("node:sqlite");
 const { handle, tempDir } = require("./server_helper.js");
+
+const FEN_START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const FEN_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+
+function seedProfilePeak(profileDbPath, peak, count) {
+  const probs = Object.fromEntries(MAIA_LEVELS.map((level) => [level, level === peak ? 0.9 : 0.05]));
+  const db = new DatabaseSync(profileDbPath);
+  try {
+    const insert = db.prepare(
+      "INSERT INTO profile_moves (player_id, session_id, game_index, halfmove, color, fen_before, " +
+        "fen_after, from_sq, to_sq, san, opponent, ai_level, maia_rating, created_at, think_ms, flags, " +
+        "coach_shown, undone, clean, status, maia_probs) VALUES " +
+        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    const now = Date.now();
+    for (let halfmove = 1; halfmove <= count; halfmove += 1) {
+      insert.run(
+        "default", "seed", 0, halfmove, "white", FEN_START, FEN_E4, "e2", "e4", "e4",
+        "classic", 3, 1500, now, 0, "{}", 0, 0, 1, "done", JSON.stringify(probs),
+      );
+    }
+  } finally {
+    db.close();
+  }
+}
 
 function stubEngines() {
   return {
@@ -84,7 +111,7 @@ describe("server adaptive games", () => {
     const state = await newGame();
     assert.equal(state.adaptive, true);
     assert.equal(state.adaptiveLevel, 1200);
-    assert.equal(state.maiaRating, 1200);
+    assert.equal(state.maiaRating, 1200, "picked level is baked into maiaRating");
     assert.equal(state.adaptiveAnchor, null);
     assert.equal(state.adaptiveAdjustment, 0);
     assert.match(state.adaptiveNote, /Maia 1200/);
@@ -122,6 +149,32 @@ describe("server adaptive games", () => {
       { ...games[0], endedAt: typeof games[0].endedAt === "number" ? 0 : games[0].endedAt },
       { level: 1200, result: "loss", plies: 4, endedAt: 0 },
     );
+  });
+
+  it("picks the anchor level and lowers it after two straight losses", async () => {
+    seedProfilePeak(path.join(dir, "player_profile.db"), 1400, 20);
+    const profile = await store.getProfile();
+    assert.equal(profile.ratingEstimate.rating, 1400);
+    let state = await newGame({ opponent: "maia-adaptive", maiaRating: 1500 });
+    assert.equal(state.adaptive, true);
+    assert.equal(state.adaptiveLevel, 1400);
+    assert.equal(state.adaptiveAnchor, 1400);
+    assert.match(state.adaptiveNote ?? "", /vald efter din profil \(cirka 1400/);
+    // Two fool's mates as White, then the adjustment kicks in.
+    for (const expected of [1400, 1200]) {
+      await move("f2", "f4");
+      await move("e7", "e5");
+      await move("g2", "g4");
+      const mated = await move("d8", "h4");
+      assert.equal(mated.status, "checkmate");
+      await store.waitForProfile();
+      state = await newGame({ opponent: "maia-adaptive", maiaRating: 1500, challenge: "even" });
+      assert.equal(state.adaptiveLevel, expected);
+    }
+    assert.equal(state.adaptiveAdjustment, -200);
+    // Harder from the lowered level: 1400 anchor - 200 streak + 200 challenge.
+    const hard = await newGame({ opponent: "maia-adaptive", maiaRating: 1500, challenge: "harder" });
+    assert.equal(hard.adaptiveLevel, 1400);
   });
 
   it("records a rematch ending once, even after undo and redo", async () => {
