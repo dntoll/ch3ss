@@ -42,25 +42,82 @@ const FLAG_KEYS = [...TIP_KEYS, "smartHints", "hoverShown", "coachShown"];
 
 const SKILLS = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
 
-// REQ: player_profile - coarse rating estimate from the mean eval loss.
-// GROSS table, not validated: it maps average centipawn loss to a rough
-// rating so the profile has one number to show. Do not read it as exact.
-const RATING_TABLE = [
-  [15, 2000],
-  [30, 1800],
-  [50, 1600],
-  [80, 1400],
-  [120, 1200],
-  [200, 1000],
-  [Infinity, 800],
-];
+// REQ: player_profile - Maia rating levels: every 200 within the 600-2600
+// interval the Maia engine supports (see maia_engine and parseMaiaRating).
+// One forward pass per level, so multipv asks for the whole distribution
+// at once; moves Maia does not list get a smoothing floor.
+const MAIA_LEVELS = [600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600];
+const MAIA_MULTIPV = 256;
+const MAIA_EPS = 1e-9;
+const MAIA_MIN_MOVES = 20;
 
-function ratingFromLoss(avgLossCp) {
-  if (avgLossCp === null || avgLossCp === undefined) return null;
-  for (const [maxLoss, rating] of RATING_TABLE) {
-    if (avgLossCp <= maxLoss) return rating;
+// REQ: player_profile - rating estimate from stored per-move, per-level
+// probabilities: the level with the highest mean log-likelihood wins
+// (ties go to the lowest level); uncertainty is the posterior standard
+// deviation over the grid with a flat prior; no rating under 20 moves
+// with Maia data. Pure function of the stored probabilities, so rebuilds
+// need no new engine calls.
+function estimateRating(rows) {
+  const datas = rows
+    .map((row) => row.maiaLevels)
+    .filter((levels) => levels !== null && levels !== undefined);
+  const moves = datas.length;
+  if (moves < MAIA_MIN_MOVES) {
+    return {
+      rating: null,
+      uncertainty: null,
+      moves,
+      method: "Maia: ingen rating under 20 rena drag med Maiadata",
+    };
   }
-  return 800;
+  const totals = {};
+  for (const level of MAIA_LEVELS) totals[level] = 0;
+  for (const data of datas) {
+    for (const level of MAIA_LEVELS) {
+      const prob = data[level];
+      totals[level] += Math.log(prob !== null && prob !== undefined && prob > 0 ? prob : MAIA_EPS);
+    }
+  }
+  let best = MAIA_LEVELS[0];
+  for (const level of MAIA_LEVELS) {
+    if (totals[level] > totals[best]) best = level;
+  }
+  const peak = totals[best];
+  let weightSum = 0;
+  let mean = 0;
+  for (const level of MAIA_LEVELS) {
+    const weight = Math.exp(totals[level] - peak);
+    weightSum += weight;
+    mean += level * weight;
+  }
+  mean /= weightSum;
+  let variance = 0;
+  for (const level of MAIA_LEVELS) {
+    variance += Math.exp(totals[level] - peak) * (level - mean) * (level - mean);
+  }
+  variance /= weightSum;
+  return {
+    rating: best,
+    uncertainty: Math.round(Math.sqrt(variance)),
+    moves,
+    method: "Maia: högsta genomsnittliga log-sannolikhet över 11 nivåer 600-2600",
+  };
+}
+
+// UCI of the played move, with promotion letter (q/r/b/n) when a pawn
+// promotes, matching the maia analyse move format.
+function playedUci(posBefore, posAfter, from, to) {
+  const fromFile = from.charCodeAt(0) - 97;
+  const fromRow = 8 - Number(from[1]);
+  const toFile = to.charCodeAt(0) - 97;
+  const toRow = 8 - Number(to[1]);
+  const moved = posBefore.board[fromRow]?.[fromFile];
+  const landed = posAfter.board[toRow]?.[toFile];
+  if (moved?.type === "pawn" && (toRow === 0 || toRow === 7) && landed && landed.type !== "pawn") {
+    const letter = { queen: "q", rook: "r", bishop: "b", knight: "n" }[landed.type] ?? "";
+    return `${from}${to}${letter}`;
+  }
+  return `${from}${to}`;
 }
 
 // REQ: player_profile - clean means no tip visible, no coach shown, and
@@ -412,7 +469,8 @@ function computeTags(modules, input) {
     tag.success = tag.occasion && lossWp !== null && lossWp < 5;
   }
 
-  return { lossCp, lossWp, tags };
+  const uci = playedUci(posBefore, posAfter, from, to);
+  return { lossCp, lossWp, tags, uci };
 }
 
 async function tagMove(input) {
@@ -458,10 +516,7 @@ function buildProfile(playerId, rows) {
     playerId,
     cleanMoves: ordered.length,
     avgLossCp: roundedAvg,
-    ratingEstimate: {
-      rating: ratingFromLoss(avgLossCp),
-      method: "grov tabell p\u00e5 snittf\u00f6rlust, ej validerad",
-    },
+    ratingEstimate: estimateRating(ordered),
     skills,
   };
 }
@@ -479,15 +534,19 @@ function sqliteBackend(dbPath) {
       "san TEXT NOT NULL, opponent TEXT NOT NULL, ai_level INTEGER NOT NULL, maia_rating INTEGER NOT NULL, " +
       "created_at INTEGER NOT NULL, think_ms INTEGER NOT NULL, flags TEXT NOT NULL, " +
       "coach_shown INTEGER NOT NULL, undone INTEGER NOT NULL, clean INTEGER NOT NULL, " +
-      "status TEXT NOT NULL, stockfish_before TEXT, stockfish_after TEXT, loss_cp REAL, loss_wp REAL, tags TEXT)",
+      "status TEXT NOT NULL, stockfish_before TEXT, stockfish_after TEXT, loss_cp REAL, loss_wp REAL, " +
+      "maia_probs TEXT, tags TEXT)",
   );
   db.exec("CREATE TABLE IF NOT EXISTS profile_games (session_id TEXT PRIMARY KEY, game_index INTEGER NOT NULL)");
-  // Migration for databases created before loss_wp existed.
-  const hasLossWp = db
-    .prepare("PRAGMA table_info(profile_moves)")
-    .all()
-    .some((column) => column.name === "loss_wp");
-  if (!hasLossWp) db.exec("ALTER TABLE profile_moves ADD COLUMN loss_wp REAL");
+  // Migrations for databases created before loss_wp / maia_probs existed.
+  const columns = new Set(
+    db
+      .prepare("PRAGMA table_info(profile_moves)")
+      .all()
+      .map((column) => column.name),
+  );
+  if (!columns.has("loss_wp")) db.exec("ALTER TABLE profile_moves ADD COLUMN loss_wp REAL");
+  if (!columns.has("maia_probs")) db.exec("ALTER TABLE profile_moves ADD COLUMN maia_probs TEXT");
   const insertStmt = db.prepare(
     "INSERT INTO profile_moves (player_id, session_id, game_index, halfmove, color, fen_before, fen_after, " +
       "from_sq, to_sq, san, opponent, ai_level, maia_rating, created_at, think_ms, flags, coach_shown, " +
@@ -497,7 +556,7 @@ function sqliteBackend(dbPath) {
     "SELECT * FROM profile_moves WHERE status = 'pending' AND clean = 1 ORDER BY id ASC LIMIT 1",
   );
   const profileStmt = db.prepare(
-    "SELECT id, loss_cp, loss_wp, tags FROM profile_moves WHERE player_id = ? AND clean = 1 AND status = 'done' ORDER BY id ASC",
+    "SELECT id, loss_cp, loss_wp, maia_probs, tags FROM profile_moves WHERE player_id = ? AND clean = 1 AND status = 'done' ORDER BY id ASC",
   );
   const allScoredStmt = db.prepare(
     "SELECT id, fen_before, fen_after, from_sq, to_sq, stockfish_before, stockfish_after FROM profile_moves " +
@@ -506,7 +565,8 @@ function sqliteBackend(dbPath) {
   // Analysis never touches clean: it only writes the engine answers, the
   // loss and the tags. An undo during analysis keeps the move unclean.
   const updateStmt = db.prepare(
-    "UPDATE profile_moves SET status = ?, stockfish_before = ?, stockfish_after = ?, loss_cp = ?, loss_wp = ?, tags = ? WHERE id = ?",
+    "UPDATE profile_moves SET status = ?, stockfish_before = ?, stockfish_after = ?, loss_cp = ?, loss_wp = ?, " +
+    "maia_probs = ?, tags = ? WHERE id = ?",
   );
   const undoneStmt = db.prepare(
     "UPDATE profile_moves SET undone = 1, clean = 0 WHERE session_id = ? AND game_index = ? AND halfmove = ?",
@@ -520,6 +580,7 @@ function sqliteBackend(dbPath) {
     id: row.id,
     lossCp: row.loss_cp,
     lossWp: row.loss_wp,
+    maiaLevels: row.maia_probs === null ? null : JSON.parse(row.maia_probs),
     tags: row.tags === null ? null : JSON.parse(row.tags),
   });
   return {
@@ -559,6 +620,9 @@ function sqliteBackend(dbPath) {
         JSON.stringify(scored.stockfishAfter),
         scored.lossCp,
         scored.lossWp,
+        scored.maiaLevels === null || scored.maiaLevels === undefined
+          ? null
+          : JSON.stringify(scored.maiaLevels),
         JSON.stringify(scored.tags),
         id,
       );
@@ -607,6 +671,7 @@ function memoryBackend() {
         stockfishAfter: null,
         lossCp: null,
         lossWp: null,
+        maiaLevels: null,
         tags: null,
       });
       return id;
@@ -620,6 +685,7 @@ function memoryBackend() {
       move.stockfishAfter = scored.stockfishAfter;
       move.lossCp = scored.lossCp;
       move.lossWp = scored.lossWp;
+      move.maiaLevels = scored.maiaLevels ?? null;
       move.tags = scored.tags;
     },
     failMove: (id) => {
@@ -641,7 +707,13 @@ function memoryBackend() {
     profileRows: (playerId) =>
       moves
         .filter((move) => move.playerId === playerId && move.clean && move.status === "done")
-        .map((move) => ({ id: move.id, lossCp: move.lossCp, lossWp: move.lossWp, tags: move.tags })),
+        .map((move) => ({
+          id: move.id,
+          lossCp: move.lossCp,
+          lossWp: move.lossWp,
+          maiaLevels: move.maiaLevels,
+          tags: move.tags,
+        })),
     scoredRows: (playerId) =>
       moves
         .filter(
@@ -724,6 +796,26 @@ function createProfiler({ dbPath, engines }) {
     return engines.stockfish.analyse(fen, { multipv: 1, depth: 10 });
   }
 
+  // REQ: player_profile - one forward pass per Maia level for the played
+  // move; missing or failing levels keep the smoothing floor and never
+  // break the queue. Without a Maia engine there is nothing to store.
+  async function maiaLevelProbs(fen, uci) {
+    if (!engines.maia || typeof engines.maia.analyse !== "function") return null;
+    const out = {};
+    for (const level of MAIA_LEVELS) {
+      let prob = MAIA_EPS;
+      try {
+        const answer = await engines.maia.analyse(fen, { elo: level, multipv: MAIA_MULTIPV });
+        const hit = (answer?.probs ?? []).find((entry) => entry.move === uci);
+        if (hit && hit.probability > 0) prob = hit.probability;
+      } catch {
+        // Keep the floor.
+      }
+      out[level] = prob;
+    }
+    return out;
+  }
+
   async function processOne() {
     if (closed) return;
     let row = null;
@@ -739,7 +831,7 @@ function createProfiler({ dbPath, engines }) {
         analyseFen(fenBefore),
         analyseFen(fenAfter),
       ]);
-      const { lossCp, lossWp, tags } = computeTags(modules, {
+      const { lossCp, lossWp, tags, uci } = computeTags(modules, {
         fenBefore,
         fenAfter,
         from,
@@ -747,7 +839,8 @@ function createProfiler({ dbPath, engines }) {
         stockfishBefore,
         stockfishAfter,
       });
-      backend.finishMove(row.id, { stockfishBefore, stockfishAfter, lossCp, lossWp, tags });
+      const maiaLevels = await maiaLevelProbs(fenBefore, uci);
+      backend.finishMove(row.id, { stockfishBefore, stockfishAfter, lossCp, lossWp, maiaLevels, tags });
     } catch (error) {
       if (row !== null) {
         try {
@@ -814,10 +907,11 @@ module.exports = {
   TIP_KEYS,
   FLAG_KEYS,
   SKILLS,
-  RATING_TABLE,
+  MAIA_LEVELS,
+  MAIA_MIN_MOVES,
   isCleanMove,
   moverLoss,
-  ratingFromLoss,
+  estimateRating,
   computeTags,
   tagMove,
   buildProfile,

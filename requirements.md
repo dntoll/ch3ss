@@ -695,7 +695,8 @@ preview is recorded but stays clean: it is transient interaction, not a
 visible aid layer. Smart alone (Hints off) shows nothing and stays clean.
 
 After every clean move the move is queued for background analysis (never
-blocking the game): Stockfish before and after (multipv 1, depth 10) plus
+blocking the game): Stockfish before and after (multipv 1, depth 10),
+Maia's probability for the played move at every rating level, plus
 the analysis module, which is only read, never changed. The analysis only
 writes engine answers, losses and tags — never clean: a move undone
 while its analysis is still running stays unclean and out of the profile.
@@ -735,10 +736,14 @@ stored Stockfish answers) gives the same result twice and definitions can
 change later. Per skill: occasions, successes, overall share, share over
 the last 50 occasions, and the 5 latest failures as examples (FEN, played
 move, better move in Swedish SAN with piece names, like the coach).
-Totals: number of clean moves, mean loss, and a coarse rating estimate
-from the mean loss. Rating table (GROV, not validated): <=15 cp: 2000,
-<=30: 1800, <=50: 1600, <=80: 1400, <=120: 1200, <=200: 1000, above: 800.
-GET /api/profile returns the profile as JSON.
+Totals: number of clean moves, mean loss, and a Maia rating estimate: for
+every clean move the background queue stores Maia's probability for the
+played move at every 200 within the engine's 600-2600 interval (11
+levels, full distribution per level, smoothing floor for unlisted moves),
+and the estimate is the level with the highest mean log-likelihood, with
+posterior uncertainty and move count; no rating under 20 clean moves
+with Maia data. Rebuilds reuse the stored probabilities, never new
+engine calls. GET /api/profile returns the profile as JSON.
 
 Covered by: tests/player_profile.test.js (one constructed-FEN test per
 skill, success and failure: hanging a piece, ignoring vs parrying a
@@ -748,6 +753,9 @@ pawn, exchange answering a threat, move giving mate; win-chance
 precision: missed mate at +9, dropped rook, Black perspective),
 tests/win_percent.test.js (Lichess logistic, mate clamp, perspective,
 loss floor, class boundaries),
+tests/profile_rating.test.js (Maia estimate from constructed
+probabilities: argmax, 20-move floor, smoothing, flat-posterior
+uncertainty, per-move storage through the background queue),
 tests/server_profile.test.js (integration: clean moves stored and
 analysed with multipv 1 depth 10 off the critical path, visible layer
 and undone move not clean, undo during analysis stays unclean, aborted

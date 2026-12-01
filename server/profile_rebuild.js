@@ -48,9 +48,14 @@ async function main() {
     const skillSummary = Object.entries(profile.skills)
       .map(([skill, stats]) => `${skill} ${stats.successes}/${stats.occasions}`)
       .join(", ");
+    const rating = profile.ratingEstimate;
+    const ratingText =
+      rating.rating === null
+        ? "ingen rating ännu"
+        : `~${rating.rating} ±${rating.uncertainty} (${rating.moves} drag)`;
     console.log(
       `profile rebuilt: ${profile.cleanMoves} clean moves, avg loss ${profile.avgLossCp}, ` +
-        `rating ~${profile.ratingEstimate.rating} (${profile.ratingEstimate.method}); ${skillSummary}`,
+        `rating ${ratingText} [${rating.method}]; ${skillSummary}`,
     );
   } finally {
     profiler.close();
