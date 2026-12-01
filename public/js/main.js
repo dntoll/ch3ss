@@ -133,6 +133,9 @@ function statusText(game) {
 function renderStatus(element, text) {
   element.textContent = text;
 }
+function renderAdaptiveNote(element, text) {
+  element.textContent = text ?? "";
+}
 function renderVersion(element, version) {
   element.textContent = version === null ? "" : `v ${version}`;
 }
@@ -392,6 +395,31 @@ function profileSkillMeta(key) {
 function profilePercent(rate) {
   return rate === null || rate === void 0 ? "\u2013" : `${Math.round(rate * 100)} %`;
 }
+function adaptiveResultWord(result) {
+  if (result === "win") return "vinst";
+  if (result === "loss") return "f\xF6rlust";
+  if (result === "draw") return "remi";
+  return result;
+}
+function renderAdaptiveSection(container2, doc, adaptive) {
+  if (adaptive === null) return;
+  const section = doc.createElement("section");
+  section.className = "profile-adaptive";
+  const heading = doc.createElement("h3");
+  heading.textContent = "Motst\xE5ndare";
+  section.appendChild(heading);
+  for (const line of adaptive.explanation) {
+    const paragraph = doc.createElement("p");
+    paragraph.textContent = line;
+    section.appendChild(paragraph);
+  }
+  for (const game of adaptive.games) {
+    const row = doc.createElement("p");
+    row.textContent = `Maia ${game.level} \u2013 ${adaptiveResultWord(game.result)}`;
+    section.appendChild(row);
+  }
+  container2.appendChild(section);
+}
 function renderProfile(container2, doc, profile) {
   container2.innerHTML = "";
   const title = doc.createElement("h2");
@@ -409,6 +437,7 @@ function renderProfile(container2, doc, profile) {
   const ratingLine = doc.createElement("p");
   ratingLine.textContent = profile.rating === null || profile.rating === void 0 ? "Rating: F\xF6r lite data \xE4nnu." : `Rating: ~${profile.rating} \xB1${profile.uncertainty} (${profile.ratingMoves} drag).`;
   container2.appendChild(ratingLine);
+  renderAdaptiveSection(container2, doc, profile.adaptive);
   for (const skill of profile.skills) {
     const section = doc.createElement("section");
     section.className = "profile-skill";
@@ -618,11 +647,17 @@ function feedbackTarget(state) {
   return state.status !== "playing" && past.length >= 1 && state.lastMoveSan !== null && state.lastMoveSan !== void 0;
 }
 function profileViewOf(payload) {
+  const adaptive = payload.adaptive ?? null;
   return {
     cleanMoves: payload.cleanMoves,
     rating: payload.ratingEstimate.rating,
     uncertainty: payload.ratingEstimate.uncertainty,
     ratingMoves: payload.ratingEstimate.moves,
+    adaptive: adaptive === null ? null : {
+      games: adaptive.games.map((game) => ({ level: game.level, result: game.result })),
+      explanation: adaptive.explanation,
+      tooLittleData: adaptive.tooLittleData
+    },
     skills: PROFILE_SKILL_ORDER.map((key) => {
       const meta = profileSkillMeta(key);
       const skill = payload.skills[key];
@@ -936,7 +971,10 @@ function parseEngineLevel(value) {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
 }
 function parseOpponentKind(value) {
-  return value === "stockfish" || value === "maia" ? value : "classic";
+  return value === "stockfish" || value === "maia" || value === "maia-adaptive" ? value : "classic";
+}
+function parseChallenge(value) {
+  return value === "easier" || value === "harder" ? value : "even";
 }
 function parseMaiaRating(value) {
   const rating = typeof value === "number" ? value : Number(value);
@@ -1378,6 +1416,9 @@ function startClientGame(container2, doc, options) {
     if (options?.capturedElement) {
       renderCaptured(options.capturedElement, doc, analysis.captured);
     }
+    if (options?.adaptiveNoteElement) {
+      renderAdaptiveNote(options.adaptiveNoteElement, game.adaptiveNote);
+    }
     if (options?.undoElement) {
       options.undoElement.disabled = game.past.length === 0;
     }
@@ -1452,6 +1493,11 @@ function startClientGame(container2, doc, options) {
   const syncRatingElement = () => {
     if (options?.ratingElement) {
       options.ratingElement.value = String(game.maiaRating);
+    }
+  };
+  const syncChallengeElement = () => {
+    if (options?.challengeElement) {
+      options.challengeElement.value = game.adaptiveChallenge;
     }
   };
   const syncEngineHintToggles = () => {
@@ -1627,6 +1673,7 @@ function startClientGame(container2, doc, options) {
   syncLevelElement();
   syncEngineElement();
   syncRatingElement();
+  syncChallengeElement();
   syncEngineHintToggles();
   showScreen("menu");
   if (options?.levelElement) {
@@ -1649,7 +1696,8 @@ function startClientGame(container2, doc, options) {
         humanColor,
         aiLevel: parseEngineLevel(Number(options.levelElement?.value)),
         opponent: options?.engineElement ? parseOpponentKind(options.engineElement.value) : game.opponent,
-        maiaRating: options?.ratingElement ? parseMaiaRating(options.ratingElement.value) : game.maiaRating
+        maiaRating: options?.ratingElement ? parseMaiaRating(options.ratingElement.value) : game.maiaRating,
+        challenge: options?.challengeElement ? parseChallenge(options.challengeElement.value) : game.adaptiveChallenge
       }).then((answer) => {
         if (answer === null || !adoptAnswer(answer)) return;
         if (answer.state.mode === "vs-computer") {
@@ -1661,6 +1709,7 @@ function startClientGame(container2, doc, options) {
         syncLevelElement();
         syncEngineElement();
         syncRatingElement();
+        syncChallengeElement();
         showScreen("game");
         scheduleComputerMove();
         refreshHints();
@@ -1909,6 +1958,8 @@ async function boot() {
     modeElement: document.getElementById("game-mode"),
     engineElement: document.getElementById("engine"),
     ratingElement: document.getElementById("maia-rating"),
+    challengeElement: document.getElementById("challenge"),
+    adaptiveNoteElement: document.getElementById("adaptive-note"),
     sfHintsElement: document.getElementById("sf-hints"),
     maiaHintsElement: document.getElementById("maia-hints"),
     feedbackHintsElement: document.getElementById("feedback-hints"),

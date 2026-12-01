@@ -1,5 +1,49 @@
 # Commit report
 
+## Fas 4: adaptiv Maia-motståndare
+
+- Nytt motståndarval "Maia – anpassad efter min profil" plus
+  utmaningsväljare (Lättare −200 / Jämn +0 / Svårare +200).
+  Vid partistart väljer servern närmaste Maia-nivå till ankare +
+  resultatjustering + utmaning (600–2600, oavgjort uppåt): ankaret är
+  profilens ratinguppskattning, justeringen +200 vid två raka vinster
+  och −200 vid två raka förluster (remi räknas inte, max ±400,
+  nollställs när ankaret flyttar en nivå). Utan ankare (<20 rena drag)
+  används den manuella ratingen med "för lite data ännu". Den valda
+  nivån bakas in i `maiaRating` så alla motorvägar fungerar oförändrat
+  och nivån ligger fast hela partiet, även vid ångra/gör om.
+- Räkneexempel: ankare 1400 + 0 + Jämn → 1400; två vinster → +200 →
+  nästa parti 1600 (Svårare: 1800); utan ankare och manuell 1500 →
+  1600 (närmaste, uppåt vid lika); ankare 2600 + 200 + Svårare → 2600
+  (tak), ankare 600 − 200 + Lättare → 600 (golv).
+- Avslutade partier (matt/patt; avbrutna och partier avslutade före
+  första draget räknas inte, ångra+följt av gör om räknas en gång)
+  sparas med resultat, nivå, ankare, justering, utmaning, halvdrag och
+  tid i `data/adaptive.db` (nya tabeller `adaptive_games` och
+  `adaptive_state`; befintlig data orörd). Spelvyn visar vid partistart
+  t.ex. "Maia 800 – vald efter din profil (cirka 800, 93 rena drag)";
+  profilsidan fick avsnittet Motståndare med de senaste partiernas
+  nivå/resultat plus hur nästa nivå räknas ut; återkopplingen nämner
+  anpassad Maia som ren fakta.
+- Krav: nytt `adaptive_opponent`; `computer_opponent` och
+  `engine_opponent` rättade (servern svarar sedan fas 3; adaptiv Maia
+  nämnd). Tester: ren valfunktion (nivåer, avrundning, tak/golv,
+  utmaning, streakar, nollställning, draw/ogiltigt ignoreras),
+  lagring/justering/summering, end-to-end med seedad 1400-profil
+  (1400 → två förluster → 1200; Jämn/Lättare/Svårare-varianter),
+  avslutade-vs-avbrutna partier, ångra-säker nivå, inställning
+  sparas/saknas, spel- och profilsida utan interna nycklar,
+  feedback-faktum.
+- Verifierat i riktiga appen (Playwright): nytt anpassat parti som vit
+  visar "Maia 800 – vald efter din profil (cirka 800, 93 rena drag)";
+  profilsidan visar Motståndare-avsnittet (ankare ~800, justering 0,
+  inga avslutade anpassade partier, nästa nivå per utmaning).
+  Skärmbilder: `game-adaptive.png`, `profile-adaptive.png`,
+  registrerade i `views.json`. Inga drag spelades, så inga
+  profilrader eller adaptiva resultat tillkom (adaptive.db: 0 rader).
+- Din profil just nu: 93 rena drag, ankare 800 → Lättare 600,
+  Jämn 800, Svårare 1000.
+
 ## Teckensnitt med schackglyfer: skärmbilder omtagna
 
 - DejaVu med schackglyfer är installerat i VM:n. Alla skärmbilder som
