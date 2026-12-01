@@ -391,8 +391,11 @@ export function renderBoard(
         // square. Needs a measurable container; otherwise render statically.
         const flight = flights.get(`${file},${row}`);
         if (flight !== undefined && squareWidth !== null && squareHeight !== null) {
-          const dx = (flight.fromFile - file) * squareWidth;
-          const dy = (flight.fromRow - row) * squareHeight;
+          // Display coordinates run right-to-left and bottom-to-top when
+          // flipped, so mirror the glide or it travels backwards.
+          const direction = flipped ? -1 : 1;
+          const dx = direction * (flight.fromFile - file) * squareWidth;
+          const dy = direction * (flight.fromRow - row) * squareHeight;
           glyph.animate?.(
             [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
             { duration: 180, easing: "ease-out" },

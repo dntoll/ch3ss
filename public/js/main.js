@@ -316,8 +316,9 @@ function renderBoard(board, container2, doc, options) {
         square.appendChild(glyph);
         const flight = flights.get(`${file},${row}`);
         if (flight !== void 0 && squareWidth !== null && squareHeight !== null) {
-          const dx = (flight.fromFile - file) * squareWidth;
-          const dy = (flight.fromRow - row) * squareHeight;
+          const direction = flipped ? -1 : 1;
+          const dx = direction * (flight.fromFile - file) * squareWidth;
+          const dy = direction * (flight.fromRow - row) * squareHeight;
           glyph.animate?.(
             [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
             { duration: 180, easing: "ease-out" }

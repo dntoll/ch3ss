@@ -742,6 +742,21 @@ describe("move animation", () => {
     assert.equal(glyph.animations[0].options?.duration, 180);
   });
 
+  it("mirrors the glide when the board is flipped", () => {
+    const container = makeFakeElement();
+    const board = applyMove(createInitialBoard(), 6, 7, 5, 5); // Ng1-f3 already played
+    renderBoard(board, container, fakeDoc, {
+      orientation: "black",
+      animation: [{ fromFile: 6, fromRow: 7, toFile: 5, toRow: 5 }],
+    });
+    const glyph = glyphOf(container, "f3");
+    assert.equal(glyph.animations.length, 1);
+    assert.deepEqual(glyph.animations[0].keyframes, [
+      { transform: "translate(-100px, -200px)" },
+      { transform: "none" },
+    ]);
+  });
+
   it("animates both king and rook when castling", () => {
     const container = makeFakeElement();
     renderBoard(createInitialBoard(), container, fakeDoc, {
