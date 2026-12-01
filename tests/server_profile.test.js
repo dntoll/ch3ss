@@ -10,6 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { createStore } = require("../server/sessions.js");
+const { createProfiler } = require("../server/profile.js");
 const { handle } = require("./server_helper.js");
 
 const CLEAN_FLAGS = {
@@ -141,6 +142,90 @@ describe("server player profile", () => {
     assert.equal(reply.status, 422);
     await store.waitForProfile();
     assert.equal((await store.getProfile()).cleanMoves, 0);
+  });
+
+  it("an undo during analysis keeps the move unclean and out of the profile", async () => {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "chess-profile-undo-"));
+    const gated = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const base = scriptedEngines(gated);
+    const engines = {
+      ...base,
+      stockfish: {
+        ...base.stockfish,
+        async analyse(fen, opts) {
+          gated.push({ fen, multipv: opts?.multipv, depth: opts?.depth });
+          await gate;
+          return { score: { cp: 0, mate: null }, best: null, lines: [] };
+        },
+      },
+    };
+    const store2 = createStore(path.join(dir2, "sessions.db"), { engines });
+    try {
+      const id2 = (await store2.create()).id;
+      const url2 = `/api/sessions/${id2}/actions`;
+      const game = await handle({ method: "POST", url: url2 }, store2, {
+        type: "newGame",
+        mode: "vs-computer",
+        humanColor: "white",
+        aiLevel: 1,
+        opponent: "classic",
+        maiaRating: 1500,
+      });
+      assert.equal(game.status, 200);
+      const played = await handle({ method: "POST", url: url2 }, store2, {
+        type: "move",
+        from: "e2",
+        to: "e4",
+        flags: CLEAN_FLAGS,
+        coachShown: false,
+      });
+      assert.equal(played.status, 200);
+      for (let i = 0; i < 200 && gated.length === 0; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.ok(gated.length > 0, "background analysis starts before the undo");
+      const undone = await handle({ method: "POST", url: url2 }, store2, { type: "undo" });
+      assert.equal(undone.status, 200);
+      release();
+      await store2.waitForProfile();
+      assert.equal((await store2.getProfile()).cleanMoves, 0);
+    } finally {
+      store2.close();
+      fs.rmSync(dir2, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to memory with a warning when SQLite cannot open, and reports storage", async () => {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "chess-profile-storage-"));
+    const blocker = path.join(dir2, "blocker");
+    fs.writeFileSync(blocker, "x");
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (...args) => {
+      warnings.push(args.join(" "));
+    };
+    let profiler = null;
+    let sql = null;
+    try {
+      profiler = createProfiler({
+        dbPath: path.join(blocker, "profile.db"),
+        engines: scriptedEngines([]),
+      });
+      assert.equal(profiler.getProfile().storage, "memory");
+      assert.ok(
+        warnings.some((warning) => /memory/.test(warning)),
+        `warns about the memory fallback, got ${JSON.stringify(warnings)}`,
+      );
+      sql = createProfiler({ dbPath: path.join(dir2, "profile.db"), engines: scriptedEngines([]) });
+      assert.equal(sql.getProfile().storage, "sqlite");
+    } finally {
+      console.warn = originalWarn;
+      if (profiler !== null) profiler.close();
+      if (sql !== null) sql.close();
+      fs.rmSync(dir2, { recursive: true, force: true });
+    }
   });
 
   it("rebuilding the profile gives the same result twice", async () => {

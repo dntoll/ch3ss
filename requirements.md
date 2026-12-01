@@ -696,18 +696,28 @@ visible aid layer. Smart alone (Hints off) shows nothing and stays clean.
 
 After every clean move the move is queued for background analysis (never
 blocking the game): Stockfish before and after (multipv 1, depth 10) plus
-the analysis module, which is only read, never changed. Stockfish scores
-are from the side to move (UCI) and normalised with the same toWhiteScore
-as server/coach_facts.js. Each move gets one tag per skill, {skill,
-occasion, success, details, FEN, played move, better move}, plus the eval
-loss in centipawns from the mover's perspective:
+the analysis module, which is only read, never changed. The analysis only
+writes engine answers, losses and tags — never clean: a move undone
+while its analysis is still running stays unclean and out of the profile.
+Stockfish scores are from the side to move (UCI) and normalised with the
+same toWhiteScore as server/coach_facts.js. Each move gets one tag per
+skill, {skill, occasion, success, details, FEN, played move, better
+move}, plus the eval
+loss in centipawns from the mover's perspective, plus the same loss in
+Lichess win-chance points (shared server/win_percent.js: K =
+0.00368208, mates as 100/0, classes bra/onoggrannhet/misstag/grovt
+misstag at 5/10/15 points — Lichess itself uses 10/20/30):
 
-- pjassakerhet: every move; success means no own piece left hanging and
-  no mate or winning capture handed to the opponent (diffMove
-  becameHanging and newThreats; bare checks alone do not fail).
+- pjassakerhet: every move; success means the opponent cannot win more
+  material after the move than the move itself won (best new SEE minus
+  the value of the captured piece below one pawn unit), and the move
+  hands the opponent no mate in 1 or 2. Even exchanges and winning
+  captures succeed; a hanging piece alone never fails the move.
 - se_hot: the opponent had a winning capture or mate threat before the
-  move (analyzePosition(fenBefore).threats); success means the threat can
-  no longer be played after, or the move won at least as much material.
+  move (analyzePosition(fenBefore).threats); success means the
+  opponent's best net win after (best SEE after minus the value of the
+  captured piece) is smaller than their best win before with no mate
+  remaining, or the net is at most zero.
 - se_materialvinst: the mover had a winning capture
   (findThreats(board, mover).captures); success means material was won
   (SEE > 0) or at most half a pawn was lost against the engine's first
@@ -715,9 +725,9 @@ loss in centipawns from the mover's perspective:
 - se_matt: mate in 1 or 2 existed for the mover; success means the mating
   move was played, or (mate in 2 only) the mate was kept so every
   opponent reply still allows mate in 1.
-- precision: every move with both evaluations; success means at most
-  30 cp lost, with the coach's classes (bra, onoggrannhet, misstag,
-  grovt misstag).
+- precision: every move with both evaluations; success means under 5
+  win-chance points lost, with the shared win-percent classes also used
+  by the coach's last-move verdict, so the two always agree.
 
 The profile is built deterministically from the analysed clean moves, so
 `npm run profile:rebuild` (no engine calls, tags recomputed from the
@@ -733,11 +743,17 @@ GET /api/profile returns the profile as JSON.
 Covered by: tests/player_profile.test.js (one constructed-FEN test per
 skill, success and failure: hanging a piece, ignoring vs parrying a
 threat, taking vs missing a winning capture, mating vs missing mate in 1,
-black-to-move perspective and the 30 cp precision bound),
+black-to-move perspective; net rules: even exchange, queen takes defended
+pawn, exchange answering a threat, move giving mate; win-chance
+precision: missed mate at +9, dropped rook, Black perspective),
+tests/win_percent.test.js (Lichess logistic, mate clamp, perspective,
+loss floor, class boundaries),
 tests/server_profile.test.js (integration: clean moves stored and
 analysed with multipv 1 depth 10 off the critical path, visible layer
-and undone move not clean, aborted games count, malformed flags rejected,
-computer moves never recorded, rebuild determinism, GET /api/profile).
+and undone move not clean, undo during analysis stays unclean, aborted
+games count, malformed flags rejected, computer moves never recorded,
+rebuild determinism, memory fallback with warning and storage field,
+GET /api/profile).
 
 ## coverage_report
 

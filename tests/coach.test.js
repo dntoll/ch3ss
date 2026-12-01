@@ -573,6 +573,7 @@ describe("coach underlag för modellen", () => {
     const prompt = promptFromFacts(facts, current);
     assert.match(prompt, /Du \(vit\) spelade Dd7\+ \(dam d2→d7\)/);
     assert.match(prompt, /Ett grovt misstag/);
+    assert.match(prompt, /procentenheter/, "förlusten uttrycks i vinstchans");
     assert.match(prompt, /Dd4 \(dam d2→d4\)/, "motorns förstaval med pjäsnamn");
     assert.match(prompt, /Lämnade hängande: dam d7/);
     assert.match(prompt, /Det gav svart: Kxd7 \(kung e8 slår dam d7\) som vinner ungefär 9 bondeenheter/);

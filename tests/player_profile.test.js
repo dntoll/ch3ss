@@ -33,6 +33,17 @@ function score(cp) {
   return { cp, mate: null };
 }
 
+// REQ: player_profile - A1 positions: Scotch even exchange, queen takes a
+// defended pawn, an exchange answering a threat, and a move giving mate.
+const SCOTCH = "r1bqkbnr/pppp1ppp/2n5/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 0 4";
+const SCOTCH_AFTER = "r1bqkbnr/pppp1ppp/8/8/3nP3/8/PPP2PPP/RNBQKB1R w KQkq - 0 4";
+const QH5 = "rnbqkbnr/pppppp1p/6p1/7p/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1";
+const QH5_AFTER = "rnbqkbnr/pppppp1p/6p1/7Q/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 0 1";
+const NEX = "r1bqkbnr/ppp1pppp/2n5/3p4/4PN2/8/PPPP1PPP/RNBQKB1R w KQkq - 0 1";
+const NEX_AFTER = "r1bqkbnr/ppp1pppp/2n5/3N4/4P3/8/PPPP1PPP/RNBQKB1R b KQkq - 0 1";
+const G4 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2";
+const G4_AFTER = "rnbqkbnr/pppp1ppp/8/4p3/4P1P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2";
+
 describe("player_profile skill tags", () => {
   it("pjassakerhet fails when the move hangs a piece and succeeds on e4", async () => {
     const bad = await tagMove({
@@ -167,7 +178,71 @@ describe("player_profile skill tags", () => {
     assert.equal(missed.tags.se_matt.success, false);
   });
 
-  it("precision allows at most 30 cp loss, like the coach classes", async () => {
+  it("pjassakerhet succeeds on an even exchange: hanging alone never fails", async () => {
+    const even = await tagMove({
+      fenBefore: SCOTCH,
+      fenAfter: SCOTCH_AFTER,
+      from: "c6",
+      to: "d4",
+      stockfishBefore: { score: score(0), best: { from: "c6", to: "d4" } },
+      stockfishAfter: { score: score(0) },
+    });
+    assert.equal(even.tags.pjassakerhet.occasion, true);
+    assert.equal(even.tags.pjassakerhet.success, true);
+    assert.deepEqual(even.tags.pjassakerhet.details.becameHanging, ["d4"]);
+    assert.deepEqual(even.tags.pjassakerhet.details.newCaptures, ["Qxd4"]);
+    assert.equal(even.tags.pjassakerhet.details.gained, 3);
+    assert.equal(even.tags.pjassakerhet.details.bestNew, 3);
+  });
+
+  it("pjassakerhet fails when the queen takes a defended pawn", async () => {
+    const greedy = await tagMove({
+      fenBefore: QH5,
+      fenAfter: QH5_AFTER,
+      from: "d1",
+      to: "h5",
+      stockfishBefore: { score: score(0), best: { from: "d1", to: "h5" } },
+      stockfishAfter: { score: score(0) },
+    });
+    assert.equal(greedy.tags.pjassakerhet.occasion, true);
+    assert.equal(greedy.tags.pjassakerhet.success, false);
+    assert.deepEqual(greedy.tags.pjassakerhet.details.becameHanging, ["h5"]);
+    assert.equal(greedy.tags.pjassakerhet.details.gained, 1);
+    assert.equal(greedy.tags.pjassakerhet.details.bestNew, 9);
+  });
+
+  it("pjassakerhet fails on a move that gives mate in 1", async () => {
+    const blunder = await tagMove({
+      fenBefore: G4,
+      fenAfter: G4_AFTER,
+      from: "g2",
+      to: "g4",
+      stockfishBefore: { score: score(0), best: { from: "g2", to: "g4" } },
+      stockfishAfter: { score: score(0) },
+    });
+    assert.equal(blunder.tags.pjassakerhet.success, false);
+    assert.deepEqual(blunder.tags.pjassakerhet.details.newMates, ["Qh4#"]);
+    assert.equal(blunder.tags.pjassakerhet.played, "g4 (bonde g2\u2192g4)");
+  });
+
+  it("se_hot succeeds on an exchange answering the threat", async () => {
+    const answered = await tagMove({
+      fenBefore: NEX,
+      fenAfter: NEX_AFTER,
+      from: "f4",
+      to: "d5",
+      stockfishBefore: { score: score(0), best: { from: "f4", to: "d5" } },
+      stockfishAfter: { score: score(0) },
+    });
+    assert.equal(answered.tags.se_hot.occasion, true);
+    assert.equal(answered.tags.se_hot.success, true);
+    assert.ok(
+      answered.tags.se_hot.details.threatsBefore.some((threat) => threat.san === "dxe4"),
+      "dxe4 is the threat before",
+    );
+  });
+
+  it("precision succeeds under 5 win-chance points lost, like the coach classes", async () => {
     const fine = await tagMove({
       fenBefore: START,
       fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
@@ -177,7 +252,54 @@ describe("player_profile skill tags", () => {
       stockfishAfter: { score: score(10) },
     });
     assert.equal(fine.lossCp, 30);
+    assert.ok(fine.lossWp < 5, `small win-chance loss, got ${fine.lossWp}`);
     assert.equal(fine.tags.precision.success, true);
     assert.equal(fine.tags.precision.details.verdict, "bra");
+    assert.equal(fine.tags.precision.details.lossCp, 30);
+  });
+
+  it("precision forgives a missed mate when +9 remains, at most an inaccuracy", async () => {
+    const missed = await tagMove({
+      fenBefore: MATE,
+      fenAfter: MATE_MISSED,
+      from: "g1",
+      to: "h1",
+      stockfishBefore: { score: { cp: 2000, mate: 1 }, best: { from: "e1", to: "e8" } },
+      stockfishAfter: { score: score(-900) },
+    });
+    assert.ok(missed.lossWp < 5, `missed mate at +9 costs little, got ${missed.lossWp}`);
+    assert.equal(missed.tags.precision.success, true);
+    assert.ok(
+      ["bra", "onoggrannhet"].includes(missed.tags.precision.details.verdict),
+      `at most an inaccuracy, got ${missed.tags.precision.details.verdict}`,
+    );
+  });
+
+  it("precision calls a dropped rook in an even position a blunder", async () => {
+    const dropped = await tagMove({
+      fenBefore: START,
+      fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+      from: "e2",
+      to: "e4",
+      stockfishBefore: { score: score(0), best: { from: "e2", to: "e4" } },
+      stockfishAfter: { score: score(500) },
+    });
+    assert.ok(dropped.lossWp >= 15, `dropped rook costs a lot, got ${dropped.lossWp}`);
+    assert.equal(dropped.tags.precision.success, false);
+    assert.equal(dropped.tags.precision.details.verdict, "grovt misstag");
+  });
+
+  it("precision measures from Black's perspective when Black moves", async () => {
+    const dropped = await tagMove({
+      fenBefore: BMATE,
+      fenAfter: BMATE_MISSED,
+      from: "e8",
+      to: "f8",
+      stockfishBefore: { score: score(0), best: { from: "e8", to: "e1" } },
+      stockfishAfter: { score: score(500) },
+    });
+    assert.ok(dropped.lossWp >= 15, `dropped rook costs a lot, got ${dropped.lossWp}`);
+    assert.equal(dropped.tags.precision.success, false);
+    assert.equal(dropped.tags.precision.details.verdict, "grovt misstag");
   });
 });

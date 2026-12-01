@@ -3,6 +3,8 @@
 // analyses. Everything returned is plain JSON (algebraic squares, English
 // SAN); server/coach.js turns it into Swedish prompt text. The analysis
 // module is only read here, never changed.
+const winPct = require("./win_percent.js");
+
 function squareName(file, row) {
   return `${"abcdefgh"[file]}${8 - row}`;
 }
@@ -430,6 +432,9 @@ function describeLastMove(modules, state, recentAnalyses, current) {
   const cpBefore = scoreCp(evalBefore);
   const cpAfter = scoreCp(evalAfter);
   const loss = cpBefore === null || cpAfter === null ? null : Math.max(0, sign * (cpBefore - cpAfter));
+  // Same win-chance loss as the profile precision tag, so the coach and
+  // the profile always agree on the verdict.
+  const lossWp = winPct.winPctLoss(cpBefore, mover, cpAfter);
   const bestBefore = before?.stockfish?.best ?? null;
   const beforeIndex = sanIndex(modules, snap.board, mover, snap.enPassantTarget, snap.castlingRights);
   const bestMove = bestBefore === null ? null : byFromTo(beforeIndex, bestBefore.from, bestBefore.to);
@@ -449,6 +454,7 @@ function describeLastMove(modules, state, recentAnalyses, current) {
     evalBefore,
     evalAfter,
     loss,
+    lossWp,
     bestBefore: bestMove,
     wasBest: bestBefore !== null && bestBefore.from === from && bestBefore.to === to,
     gained: diff?.seeDelta ?? 0,

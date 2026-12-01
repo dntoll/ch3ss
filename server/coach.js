@@ -276,6 +276,11 @@ function unitsText(units) {
   return `${String(n).replace(".", ",")} ${n === 1 ? "bondeenhet" : "bondeenheter"}`;
 }
 
+function pointsText(points) {
+  const n = Math.round(points * 10) / 10;
+  return `${String(n).replace(".", ",")} procentenheter`;
+}
+
 const PLURAL_SV = { queen: ["dam", "damer"], rook: ["torn", "torn"], bishop: ["löpare", "löpare"], knight: ["springare", "springare"], pawn: ["bonde", "bönder"] };
 
 function pieceCountsText(counts) {
@@ -382,6 +387,19 @@ function lastMoveLines(last, pieces, input) {
   const best = last.bestBefore ? formatMove(last.bestBefore, pieces) : null;
   if (last.wasBest) {
     lines.push("- Det var motorns förstaval.");
+  } else if (last.lossWp !== null && last.lossWp !== undefined) {
+    // Same win-chance classes as the profile precision tag.
+    const lost = pointsText(last.lossWp);
+    const vs = best ? ` än motorns förstaval ${best}` : "";
+    const verdict =
+      last.lossWp < 5
+        ? `Ett bra drag, nästan lika bra som motorns förstaval${best ? ` ${best}` : ""}.`
+        : last.lossWp < 10
+          ? `En liten onoggrannhet (ungefär ${lost} sämre${vs}).`
+          : last.lossWp < 15
+            ? `Ett misstag (ungefär ${lost} sämre${vs}).`
+            : `Ett grovt misstag (ungefär ${lost} sämre${vs}).`;
+    lines.push(`- Bedömning för ${sideName(last.mover)}: ${verdict}`);
   } else if (last.loss !== null && last.loss !== undefined) {
     const lost = unitsText(last.loss / 100);
     const vs = best ? ` än motorns förstaval ${best}` : "";

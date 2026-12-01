@@ -19,6 +19,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { toWhiteScore } = require("./coach_facts.js");
+const winPct = require("./win_percent.js");
 
 const PLAYER_ID = "default";
 
@@ -239,6 +240,11 @@ function computeTags(modules, input) {
   const scoreBefore = stockfishBefore?.score ?? null;
   const scoreAfter = stockfishAfter?.score ?? null;
   const lossCp = moverLoss(scoreBefore, mover, scoreAfter, posAfter.turn);
+  const lossWp = winPct.winPctLoss(
+    scoreCp(toWhiteScore(scoreBefore, mover)),
+    mover,
+    scoreCp(toWhiteScore(scoreAfter, posAfter.turn)),
+  );
 
   const lookup = moveIndex(
     modules,
@@ -266,27 +272,40 @@ function computeTags(modules, input) {
   const tags = {};
   for (const skill of SKILLS) tags[skill] = tagShell(skill, fenBefore, played, best);
 
-  // REQ: player_profile - pjassakerhet: every move; success means no own
-  // piece left hanging and no mate or winning capture handed to the
-  // opponent (diffMove becameHanging and newThreats; bare checks alone do
-  // not fail).
+  // What the move itself won, in pawn units: the value of the captured
+  // piece (0 for quiet moves). Net SEE would punish even exchanges, so the
+  // gross gain is what the opponent's reply is measured against.
+  const PIECE_VALUES = modules.model.PIECE_VALUES;
+  const captured = playedEntry.captured;
+  const gained =
+    captured !== null && captured !== undefined ? (PIECE_VALUES[captured.type] ?? 0) : 0;
+
+  // REQ: player_profile - pjassakerhet: every move; success means the
+  // opponent cannot win more material after the move than the move itself
+  // won (best new SEE minus gained below one pawn), and the move hands the
+  // opponent no mate in 1 or 2. Even exchanges and winning captures
+  // succeed; a hanging piece alone never fails the move.
   {
     const tag = tags.pjassakerhet;
     tag.occasion = true;
-    const newCaptures = (facts.newThreats.captures ?? []).map((capture) => capture.san);
+    const newCaps = facts.newThreats.captures ?? [];
+    const bestNew = newCaps.reduce((max, capture) => Math.max(max, capture.see ?? 0), 0);
     const newMates = [...(facts.newThreats.mateIn1 ?? []), ...(facts.newThreats.mateIn2 ?? [])];
     tag.details = {
       becameHanging: [...facts.becameHanging],
-      newCaptures,
+      newCaptures: newCaps.map((capture) => capture.san),
       newMates,
+      gained,
+      bestNew,
     };
-    tag.success =
-      facts.becameHanging.length === 0 && newCaptures.length === 0 && newMates.length === 0;
+    tag.success = !(bestNew - gained >= 1 || newMates.length > 0);
   }
 
   // REQ: player_profile - se_hot: the opponent had a winning capture or a
-  // mate threat before (analyzePosition threats); success means the threat
-  // can no longer be played after, or the move won at least as much.
+  // mate threat before (analyzePosition threats); success means the
+  // opponent's best net win after (best SEE after minus gained) is smaller
+  // than their best win before with no mate remaining, or the net is at
+  // most zero.
   {
     const tag = tags.se_hot;
     const beforeCaps = oppBefore.captures ?? [];
@@ -295,7 +314,8 @@ function computeTags(modules, input) {
     const afterCaps = oppAfter.captures ?? [];
     const afterMates = [...(oppAfter.mateIn1 ?? []), ...(oppAfter.mateIn2 ?? [])];
     const maxGain = beforeCaps.reduce((max, capture) => Math.max(max, capture.see ?? 0), 0);
-    const gained = facts.seeDelta ?? 0;
+    const bestAfter = afterCaps.reduce((max, capture) => Math.max(max, capture.see ?? 0), 0);
+    const netAfter = bestAfter - gained;
     tag.details = {
       threatsBefore: [
         ...beforeCaps.map((capture) => ({ san: capture.san, gain: capture.see })),
@@ -305,13 +325,14 @@ function computeTags(modules, input) {
         ...afterCaps.map((capture) => ({ san: capture.san, gain: capture.see })),
         ...afterMates.map((san) => ({ san, gain: null })),
       ],
-      gainedSee: gained,
+      gainedSee: facts.seeDelta ?? 0,
+      gained,
+      bestAfter,
+      netAfter,
     };
     tag.success =
       tag.occasion &&
-      (afterCaps.length === 0 && afterMates.length === 0
-        ? true
-        : gained > 0 && gained >= maxGain && afterMates.length === 0);
+      ((netAfter < maxGain && afterMates.length === 0) || netAfter <= 0);
   }
 
   // REQ: player_profile - se_materialvinst: the mover had a winning capture
@@ -321,13 +342,13 @@ function computeTags(modules, input) {
     const tag = tags.se_materialvinst;
     const caps = moverBefore.captures ?? [];
     tag.occasion = caps.length > 0;
-    const gained = facts.seeDelta ?? 0;
+    const gainedSee = facts.seeDelta ?? 0;
     tag.details = {
       capturesBefore: caps.map((capture) => ({ san: capture.san, gain: capture.see })),
-      gainedSee: gained,
+      gainedSee,
       lossCp,
     };
-    tag.success = tag.occasion && (gained > 0 || (lossCp !== null && lossCp <= 50));
+    tag.success = tag.occasion && (gainedSee > 0 || (lossCp !== null && lossCp <= 50));
   }
 
   // REQ: player_profile - se_matt: mate in 1 or 2 existed; success means
@@ -380,26 +401,18 @@ function computeTags(modules, input) {
   }
 
   // REQ: player_profile - precision: every move with both evaluations;
-  // success means at most 30 cp lost, with the coach's classes (bra,
-  // onoggrannhet, misstag, grovt misstag).
+  // success means under 5 win-chance points lost, with the coach's
+  // classes (bra, onoggrannhet, misstag, grovt misstag) from the shared
+  // win-percent module, so the two always agree.
   {
     const tag = tags.precision;
     tag.occasion = scoreBefore !== null && scoreAfter !== null;
-    const verdict =
-      lossCp === null
-        ? null
-        : lossCp <= 30
-          ? "bra"
-          : lossCp <= 80
-            ? "onoggrannhet"
-            : lossCp <= 200
-              ? "misstag"
-              : "grovt misstag";
-    tag.details = { lossCp, allowance: 30, verdict };
-    tag.success = tag.occasion && lossCp !== null && lossCp <= 30;
+    const verdict = winPct.classifyLoss(lossWp);
+    tag.details = { lossCp, lossWp, verdict };
+    tag.success = tag.occasion && lossWp !== null && lossWp < 5;
   }
 
-  return { lossCp, tags };
+  return { lossCp, lossWp, tags };
 }
 
 async function tagMove(input) {
@@ -466,9 +479,15 @@ function sqliteBackend(dbPath) {
       "san TEXT NOT NULL, opponent TEXT NOT NULL, ai_level INTEGER NOT NULL, maia_rating INTEGER NOT NULL, " +
       "created_at INTEGER NOT NULL, think_ms INTEGER NOT NULL, flags TEXT NOT NULL, " +
       "coach_shown INTEGER NOT NULL, undone INTEGER NOT NULL, clean INTEGER NOT NULL, " +
-      "status TEXT NOT NULL, stockfish_before TEXT, stockfish_after TEXT, loss_cp REAL, tags TEXT)",
+      "status TEXT NOT NULL, stockfish_before TEXT, stockfish_after TEXT, loss_cp REAL, loss_wp REAL, tags TEXT)",
   );
   db.exec("CREATE TABLE IF NOT EXISTS profile_games (session_id TEXT PRIMARY KEY, game_index INTEGER NOT NULL)");
+  // Migration for databases created before loss_wp existed.
+  const hasLossWp = db
+    .prepare("PRAGMA table_info(profile_moves)")
+    .all()
+    .some((column) => column.name === "loss_wp");
+  if (!hasLossWp) db.exec("ALTER TABLE profile_moves ADD COLUMN loss_wp REAL");
   const insertStmt = db.prepare(
     "INSERT INTO profile_moves (player_id, session_id, game_index, halfmove, color, fen_before, fen_after, " +
       "from_sq, to_sq, san, opponent, ai_level, maia_rating, created_at, think_ms, flags, coach_shown, " +
@@ -478,14 +497,16 @@ function sqliteBackend(dbPath) {
     "SELECT * FROM profile_moves WHERE status = 'pending' AND clean = 1 ORDER BY id ASC LIMIT 1",
   );
   const profileStmt = db.prepare(
-    "SELECT id, loss_cp, tags FROM profile_moves WHERE player_id = ? AND clean = 1 AND status = 'done' ORDER BY id ASC",
+    "SELECT id, loss_cp, loss_wp, tags FROM profile_moves WHERE player_id = ? AND clean = 1 AND status = 'done' ORDER BY id ASC",
   );
   const allScoredStmt = db.prepare(
     "SELECT id, fen_before, fen_after, from_sq, to_sq, stockfish_before, stockfish_after FROM profile_moves " +
       "WHERE player_id = ? AND stockfish_before IS NOT NULL AND stockfish_after IS NOT NULL",
   );
+  // Analysis never touches clean: it only writes the engine answers, the
+  // loss and the tags. An undo during analysis keeps the move unclean.
   const updateStmt = db.prepare(
-    "UPDATE profile_moves SET status = ?, stockfish_before = ?, stockfish_after = ?, loss_cp = ?, tags = ?, clean = ? WHERE id = ?",
+    "UPDATE profile_moves SET status = ?, stockfish_before = ?, stockfish_after = ?, loss_cp = ?, loss_wp = ?, tags = ? WHERE id = ?",
   );
   const undoneStmt = db.prepare(
     "UPDATE profile_moves SET undone = 1, clean = 0 WHERE session_id = ? AND game_index = ? AND halfmove = ?",
@@ -498,6 +519,7 @@ function sqliteBackend(dbPath) {
   const parseRow = (row) => ({
     id: row.id,
     lossCp: row.loss_cp,
+    lossWp: row.loss_wp,
     tags: row.tags === null ? null : JSON.parse(row.tags),
   });
   return {
@@ -530,14 +552,14 @@ function sqliteBackend(dbPath) {
       const row = pendingStmt.get();
       return row === undefined ? null : row;
     },
-    finishMove: (id, scored, clean) => {
+    finishMove: (id, scored) => {
       updateStmt.run(
         "done",
         JSON.stringify(scored.stockfishBefore),
         JSON.stringify(scored.stockfishAfter),
         scored.lossCp,
+        scored.lossWp,
         JSON.stringify(scored.tags),
-        clean ? 1 : 0,
         id,
       );
     },
@@ -549,9 +571,10 @@ function sqliteBackend(dbPath) {
     },
     profileRows: (playerId) => profileStmt.all(playerId).map(parseRow),
     scoredRows: (playerId) => allScoredStmt.all(playerId),
-    retagMove: (id, lossCp, tags) => {
-      db.prepare("UPDATE profile_moves SET loss_cp = ?, tags = ? WHERE id = ?").run(
+    retagMove: (id, lossCp, lossWp, tags) => {
+      db.prepare("UPDATE profile_moves SET loss_cp = ?, loss_wp = ?, tags = ? WHERE id = ?").run(
         lossCp,
+        lossWp,
         JSON.stringify(tags),
         id,
       );
@@ -583,20 +606,21 @@ function memoryBackend() {
         stockfishBefore: null,
         stockfishAfter: null,
         lossCp: null,
+        lossWp: null,
         tags: null,
       });
       return id;
     },
     takePending: () => moves.find((move) => move.status === "pending" && move.clean) ?? null,
-    finishMove: (id, scored, clean) => {
+    finishMove: (id, scored) => {
       const move = moves.find((entry) => entry.id === id);
       if (move === undefined) return;
       move.status = "done";
       move.stockfishBefore = scored.stockfishBefore;
       move.stockfishAfter = scored.stockfishAfter;
       move.lossCp = scored.lossCp;
+      move.lossWp = scored.lossWp;
       move.tags = scored.tags;
-      move.clean = clean;
     },
     failMove: (id) => {
       const move = moves.find((entry) => entry.id === id);
@@ -617,7 +641,7 @@ function memoryBackend() {
     profileRows: (playerId) =>
       moves
         .filter((move) => move.playerId === playerId && move.clean && move.status === "done")
-        .map((move) => ({ id: move.id, lossCp: move.lossCp, tags: move.tags })),
+        .map((move) => ({ id: move.id, lossCp: move.lossCp, lossWp: move.lossWp, tags: move.tags })),
     scoredRows: (playerId) =>
       moves
         .filter(
@@ -635,10 +659,11 @@ function memoryBackend() {
           stockfish_before: JSON.stringify(move.stockfishBefore),
           stockfish_after: JSON.stringify(move.stockfishAfter),
         })),
-    retagMove: (id, lossCp, tags) => {
+    retagMove: (id, lossCp, lossWp, tags) => {
       const move = moves.find((entry) => entry.id === id);
       if (move === undefined) return;
       move.lossCp = lossCp;
+      move.lossWp = lossWp;
       move.tags = tags;
     },
     gameIndexOf: (sessionId) => games.get(sessionId) ?? 0,
@@ -653,10 +678,17 @@ function memoryBackend() {
 // move at a time; failures mark the row and move on.
 function createProfiler({ dbPath, engines }) {
   let backend = null;
+  let storage = "sqlite";
   try {
     backend = sqliteBackend(dbPath);
-  } catch {
+  } catch (error) {
+    // Loud fallback: without it the profile silently vanishes on restart.
+    console.warn(
+      `profile database at ${dbPath} unavailable, using memory instead: ` +
+        (error instanceof Error ? error.message : error),
+    );
     backend = memoryBackend();
+    storage = "memory";
   }
   const thinkSince = new Map();
   let chain = Promise.resolve();
@@ -707,7 +739,7 @@ function createProfiler({ dbPath, engines }) {
         analyseFen(fenBefore),
         analyseFen(fenAfter),
       ]);
-      const { lossCp, tags } = computeTags(modules, {
+      const { lossCp, lossWp, tags } = computeTags(modules, {
         fenBefore,
         fenAfter,
         from,
@@ -715,7 +747,7 @@ function createProfiler({ dbPath, engines }) {
         stockfishBefore,
         stockfishAfter,
       });
-      backend.finishMove(row.id, { stockfishBefore, stockfishAfter, lossCp, tags }, row.clean === 1);
+      backend.finishMove(row.id, { stockfishBefore, stockfishAfter, lossCp, lossWp, tags });
     } catch (error) {
       if (row !== null) {
         try {
@@ -740,7 +772,7 @@ function createProfiler({ dbPath, engines }) {
   async function retagAll(playerId = PLAYER_ID) {
     const modules = await loadGameModules();
     for (const row of backend.scoredRows(playerId)) {
-      const { lossCp, tags } = computeTags(modules, {
+      const { lossCp, lossWp, tags } = computeTags(modules, {
         fenBefore: row.fen_before,
         fenAfter: row.fen_after,
         from: row.from_sq,
@@ -748,12 +780,12 @@ function createProfiler({ dbPath, engines }) {
         stockfishBefore: JSON.parse(row.stockfish_before),
         stockfishAfter: JSON.parse(row.stockfish_after),
       });
-      backend.retagMove(row.id, lossCp, tags);
+      backend.retagMove(row.id, lossCp, lossWp, tags);
     }
   }
 
   function getProfile(playerId = PLAYER_ID) {
-    return buildProfile(playerId, backend.profileRows(playerId));
+    return { ...buildProfile(playerId, backend.profileRows(playerId)), storage };
   }
 
   return {
