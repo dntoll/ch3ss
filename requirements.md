@@ -594,7 +594,8 @@ over, the player's mistake, direct tactics and then a plan, prefer hints
 over answers, and never name engines, numbers or FEN.
 
 Covered by: tests/server_coach.test.js (prompt content from session
-data, no client text, fake flag, caching, JSONL log without secrets,
+data, no client text, fake flag, caching with the queue settled so the
+profile-fed key is stable, JSONL log without secrets,
 404), tests/server_llm.test.js (fake vs OpenAI-compatible provider,
 request shape, failure), tests/coach.test.js (prompt unit, legacy 410,
 white-perspective words, FEN side to move, SAN with piece names, facts,
@@ -740,7 +741,8 @@ move, better move in Swedish SAN with piece names, like the coach).
 Totals: number of clean moves, mean loss, and a Maia rating estimate: for
 every clean move the background queue stores Maia's probability for the
 played move at every 200 within the engine's 600-2600 interval (11
-levels, full distribution per level, smoothing floor for unlisted moves),
+levels, full distribution per level, smoothing floor for unlisted moves;
+a move whose every level fails stays out of the rating),
 and the estimate is the level with the highest mean log-likelihood, with
 posterior uncertainty and move count; no rating under 20 clean moves
 with Maia data. Rebuilds reuse the stored probabilities, never new
@@ -773,7 +775,8 @@ tests/win_percent.test.js (Lichess logistic, mate clamp, perspective,
 loss floor, class boundaries),
 tests/profile_rating.test.js (Maia estimate from constructed
 probabilities: argmax, 20-move floor, smoothing, flat-posterior
-uncertainty, per-move storage through the background queue),
+uncertainty, per-move storage through the background queue, total Maia
+failure excluded from the rating),
 tests/profile_page.test.ts (rendering: rating, skills, read-only example
 boards, too-little-data states; navigation from the menu and back, load
 on open),
