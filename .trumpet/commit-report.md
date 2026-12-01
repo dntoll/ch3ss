@@ -1,54 +1,61 @@
 # Commit report
 
-## Player profile: corrections after the phase 2 review
+## Player profile: preview setting + only new or worse captures count
 
-1. Profile page in the real app: the menu button, the "profile" screen,
-   `/api/profile` loading and `renderProfile` were only wired in
-   `controller.startGame`, but the app boots `startClientGame`. The
-   wiring now exists in `client_game.ts`; the payload builder lives in
-   `session_client.ts` so both clients share it without pulling engine
-   code into the thin bundle. The `controller.startGame` wiring stays:
-   seven test files use it. Verified in real Chromium (Menu to profile
-   and back) and by a new thin-client test.
-2. Rebuild against the real database (6 clean moves): pjassakerhet 5/6
-   before and after, se_hot 1/4 to 2/4, se_materialvinst 3/3, se_matt
-   0/0, precision 3/6 to 4/6, mean loss unchanged at 114 cp, still no
-   Maia rating (old rows have no per-level probabilities). Kxh7
-   (r1bqr1k1/p1p2ppB/2p2n2/8/1b6/1PN1Q3/PBP2PPP/2KR2NR b - - 0 1) still
-   fails pjassakerhet after the rebuild, correctly: it wins the bishop
-   (+3) but leaves Rxd8, which wins queen for rook (net +4); 4 - 3 >= 1.
-   Nothing hangs and no mate appears. The same move now succeeds in
-   se_hot (net 1 < prior best 4).
-3. Lichess check: winning chances live on the -1..1 scale
-   (`ui/lib/src/ceval/winningChances.ts`), so the Advice.scala
-   thresholds 0.1/0.2/0.3 equal 5/10/15 points — identical to ours. The
-   `win_percent.js` comment and requirements.md said 10/20/30 and are
-   corrected; no code change.
-4. `maiaLevelProbs` returns null when every level fails, so the move
-   stays out of the rating instead of counting as a flat vote; covered
-   by a new test.
-5. Verified Menu to profile page and back in real Chromium; the profile
-   screenshot is refreshed in `.trumpet/screenshots/`.
-6. requirements.md and the Trumpet reports updated with this change.
+### A. The hover preview becomes a setting that counts as a tip
 
-## Verified
+- New "Preview" toggle in Settings (Hints group), default off,
+  persisted like the other view preferences (`showPreview` in
+  `view_prefs.ts`, `GameState`, saves, and both clients).
+- With it off, hovering never previews (selection and legal-move dots
+  unaffected); toggling clears any lingering preview. `hoverCandidate`
+  itself is unchanged so the server payload keeps all previews.
+- A move is unclean when the preview was actually shown
+  (`hoverShown: true`); setting on without hovering stays clean.
+- Migration: rows stored before this rule with `hoverShown: true` are
+  set unclean in one idempotent `UPDATE` at profiler startup (27 rows
+  on the dev database: "profile migration: 27 shown-hover moves marked
+  unclean"); profile rebuilds pick it up automatically.
 
-- Full suite: 546 passed, 0 failed; typecheck and bundle build clean;
-  dev server active during the captures.
-- Six screenshots re-captured at 1280x800 and inspected: starting
-  position, defaults, engine credits, and the profile with
-  too-little-data states; each far below 8 MiB, no secrets.
-- Rebuild output and the Kxh7 tag details above.
+### B. Piece safety: pre-existing threats do not count
 
-## Remaining and unverified
+- `pjassakerhet` now compares per square: a capture on a square the
+  opponent already threatened does not count unless its SEE grew
+  (such positions belong to `se_hot`). Only analysis reads; the filter
+  lives in `server/profile.js`, matching squares via legal-move SANs.
+- Kxh7 in `r1bqr1k1/p1p2ppB/2p2n2/8/1b6/1PN1Q3/PBP2PPP/2KR2NR b - - 0 1`
+  is now a success (Rxd8 already threatened the queen for a net 4;
+  taking the bishop nets 3, and nothing new appears), while its
+  `se_hot` occasion (Rxd8+ before) is now correctly detected.
+- d2-d3 (removing the only defender) still fails: dxc3 grows from
+  SEE 2 to 3, so the worsened capture counts.
+
+### Rebuild numbers (dev database)
+
+- Before: 6 clean moves; pjassakerhet 5/6, se_hot 1/4,
+  se_materialvinst 3/3, se_matt 0/0, precision 3/6; mean loss 114 cp;
+  no Maia rating (old rows lack per-level probabilities).
+- Migration marked 27 shown-hover rows unclean (dev-server log).
+- After: 0 clean moves, all skills 0/0, mean loss null. The dev
+  database keeps growing with dev play (now 36 rows, all unclean).
+
+### Verified
+
+- Full suite: 546 passed, 0 failed (`npm test`); typecheck and esbuild
+  clean; dev server active.
+- Real Chromium: the new Preview toggle renders off by default;
+  hovering a legal target with it off shows no preview while the
+  legal-move dots stay; Menu to profile page and back works.
+- Six screenshots re-captured at 1280x800 and inspected; each far
+  below 8 MiB; no secrets. `views.json` settings text mentions the
+  Preview toggle.
+- Rebuild output and the Kxh7/dx c3 tag details above.
+
+### Remaining and unverified
 
 - Maia rating against the real engine is still only covered with
   stubbed probabilities.
-- The profile screenshot reflects the dev database (6 clean moves from
-  real play); reproduce with the same database state.
+- The profile screenshot reflects the dev database; reproduce with
+  the same database state.
 - `TMPDIR=$HOME/.cache/tmp` is read-only in this sandbox (see
   open-issues.md); runs here use `/tmp/chess-tmp`.
-- One transient coach cache miss under a coverage run: the background
-  profile settled between two identical advice calls and changed the
-  profile-fed cache key. Expected per the phase 2 rule; the test now
-  settles the queue first.

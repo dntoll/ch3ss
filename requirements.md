@@ -723,8 +723,11 @@ live on the -1..1 scale with judgements at 0.1/0.2/0.3):
 - pjassakerhet: every move; success means the opponent cannot win more
   material after the move than the move itself won (best new SEE minus
   the value of the captured piece below one pawn unit), and the move
-  hands the opponent no mate in 1 or 2. Even exchanges and winning
-  captures succeed; a hanging piece alone never fails the move.
+  hands the opponent no mate in 1 or 2. Only captures the move created
+  or made worse count: a capture on a square the opponent already
+  threatened with at least as high a SEE does not count (those positions
+  belong to se_hot). Even exchanges and winning captures succeed; a
+  hanging piece alone never fails the move.
 - se_hot: the opponent had a winning capture or mate threat before the
   move (analyzePosition(fenBefore).threats); success means the
   opponent's best net win after (best SEE after minus the value of the

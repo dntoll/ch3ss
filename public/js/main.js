@@ -934,7 +934,8 @@ function viewPrefsOf(state) {
     showOverload: state.showOverload,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
-    showCoachHints: state.showCoachHints
+    showCoachHints: state.showCoachHints,
+    showPreview: state.showPreview
   };
 }
 var VIEW_PREFS_KEY = "chess-view-prefs-v1";
@@ -962,7 +963,8 @@ function loadViewPrefs(storage) {
       "showOverload",
       "showStockfishHints",
       "showMaiaHints",
-      "showCoachHints"
+      "showCoachHints",
+      "showPreview"
     ]) {
       if (!isBool(data[key])) return null;
     }
@@ -977,7 +979,8 @@ function loadViewPrefs(storage) {
       showOverload: data.showOverload,
       showStockfishHints: data.showStockfishHints,
       showMaiaHints: data.showMaiaHints,
-      showCoachHints: data.showCoachHints
+      showCoachHints: data.showCoachHints,
+      showPreview: data.showPreview
     };
   } catch {
     return null;
@@ -1284,6 +1287,13 @@ function startClientGame(container2, doc, options) {
         render();
       },
       onSquareHover(file, row) {
+        if (!game.showPreview) {
+          if (hoverKey !== null) {
+            hoverKey = null;
+            render();
+          }
+          return;
+        }
         if (selected === null || game.status !== "playing") {
           if (hoverKey !== null) {
             hoverKey = null;
@@ -1353,6 +1363,9 @@ function startClientGame(container2, doc, options) {
     }
     if (options?.hintsElement) {
       options.hintsElement.checked = game.hints;
+    }
+    if (options?.previewElement) {
+      options.previewElement.checked = game.showPreview === true;
     }
     if (options?.smartHintsElement) {
       options.smartHintsElement.checked = game.smartHints;
@@ -1426,6 +1439,14 @@ function startClientGame(container2, doc, options) {
     const checkbox = options.hintsElement;
     checkbox.addEventListener("change", () => {
       setToggle({ hints: checkbox.checked === true });
+    });
+  }
+  if (options?.previewElement) {
+    const checkbox = options.previewElement;
+    checkbox.addEventListener("change", () => {
+      setToggle({ showPreview: checkbox.checked === true });
+      hoverKey = null;
+      render();
     });
   }
   const layerToggles = [
@@ -1796,6 +1817,7 @@ async function boot() {
     redoElement: document.getElementById("redo"),
     autoFlipElement: document.getElementById("auto-flip"),
     hintsElement: document.getElementById("hints"),
+    previewElement: document.getElementById("preview"),
     smartHintsElement: document.getElementById("smart-hints"),
     pinsElement: document.getElementById("pins"),
     hangingElement: document.getElementById("hanging"),
