@@ -43,6 +43,9 @@ Project: chess app.
 - After each local test run, write a UTF-8 JSON report to
   `.trumpet/test-report.json` relative to the repository root, even if tests
   fail. Commit the report to the repository. Use the repository's existing test tools.
+Regenerate it with `npm run test:report`, which runs the suite with V8
+coverage and rewrites both `tests` and `coverage`; `npm run coverage`
+only prints the coverage table without writing the report.
 - Set `schemaVersion` to `1`, `commit` to the full Git commit ID checked out
   for the run, and `dirty` to whether the working tree or index contained
   uncommitted changes when the run started.

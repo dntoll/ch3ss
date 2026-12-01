@@ -738,3 +738,23 @@ tests/server_profile.test.js (integration: clean moves stored and
 analysed with multipv 1 depth 10 off the critical path, visible layer
 and undone move not clean, aborted games count, malformed flags rejected,
 computer moves never recorded, rebuild determinism, GET /api/profile).
+
+## coverage_report
+
+The test report in git is always current: `npm run test:report` runs the
+whole suite once with V8 coverage and rewrites
+`.trumpet/test-report.json` with per-file pass/fail, per-source-file
+covered/total line counts, the checked-out commit, and whether the tree
+was dirty when the run started. A non-blank line counts as coverable
+when a V8 range contains its first offset, and as covered when the
+innermost such range ran; counts are summed across processes. Only
+project scripts are measured: tests, dependencies, bundles, data, and
+unreadable files are omitted. A green run marks every test file passed;
+a failing run marks only the files named on failure lines and omits the
+rest.
+
+Covered by: tests/coverage_report.test.js (merge unit tests: covered,
+uncovered and blank lines, count summing across processes, exclusion of
+non-source files, omitted unreadable files). The driver itself is
+verified by running `npm run test:report` and validating the report
+against the AGENTS.md test-report schema.
