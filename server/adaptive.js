@@ -1,0 +1,228 @@
+// REQ: adaptive_opponent - the adaptive Maia level, picked deterministically
+// on the server when a game starts and fixed for the whole game. The level
+// is the nearest Maia level to anchor + result adjustment + challenge,
+// clamped to 600..2600. The anchor is the profile rating estimate (the
+// manual Maia rating while the profile has too little data). Two straight
+// wins move the adjustment +200, two straight losses -200 (draws do not
+// count), capped at +-400 from the anchor and reset when the anchor moves
+// a full level. No engine calls: pure arithmetic plus a small SQLite
+// store for finished adaptive games, next to the profile database.
+const fs = require("node:fs");
+const path = require("node:path");
+
+const { MAIA_LEVELS } = require("./profile.js");
+
+const CHALLENGE_OFFSETS = { easier: -200, even: 0, harder: 200 };
+
+// Ties round up: with ascending levels, <= keeps the higher of two
+// equally near levels.
+function nearestMaiaLevel(value) {
+  const clamped = Math.min(2600, Math.max(600, value));
+  let best = MAIA_LEVELS[0];
+  for (const level of MAIA_LEVELS) {
+    if (Math.abs(level - clamped) <= Math.abs(best - clamped)) best = level;
+  }
+  return best;
+}
+
+// REQ: adaptive_opponent - the level for a new adaptive game. Without an
+// anchor the manual rating is used and flagged as too little data.
+function chooseAdaptiveLevel({ anchor, manualRating, adjustment, challenge }) {
+  if (anchor === null || anchor === undefined) {
+    return { level: nearestMaiaLevel(manualRating), anchor: null, adjustment: 0, tooLittleData: true };
+  }
+  const offset = CHALLENGE_OFFSETS[challenge] ?? CHALLENGE_OFFSETS.even;
+  const level = nearestMaiaLevel(anchor + adjustment + offset);
+  return { level, anchor, adjustment, tooLittleData: false };
+}
+
+// The human's result for an ended game, or null while it is still playing.
+// Checkmate names the mover as winner; stalemate has no winner and counts
+// as a draw. The same mapping decides what gets recorded.
+function gameResult({ status, winner, humanColor }) {
+  if (status === "playing") return null;
+  if (winner === null || winner === undefined) return "draw";
+  return winner === humanColor ? "win" : "loss";
+}
+
+// The adjustment the next game would use: the stored value, or zero when
+// the anchor moved (or never existed).
+function effectiveAdjustment(stored, anchor) {
+  if (anchor === null || anchor === undefined) return 0;
+  if (stored === null || stored === undefined || stored.anchor !== anchor) return 0;
+  return stored.adjustment;
+}
+
+// REQ: adaptive_opponent - the stored tuning after a finished game.
+// Draws and games without an anchor leave it alone; two straight decisive
+// results with the current anchor move it one step, capped at +-400.
+function adjustmentAfterGame({ storedAnchor, storedAdjustment, gameAnchor, recentDecisive }) {
+  if (gameAnchor === null || gameAnchor === undefined) {
+    return { anchor: storedAnchor, adjustment: storedAdjustment };
+  }
+  let adjustment = storedAnchor === gameAnchor ? storedAdjustment : 0;
+  const [latest, previous] = recentDecisive ?? [];
+  if (latest === "win" && previous === "win") adjustment = Math.min(adjustment + 200, 400);
+  else if (latest === "loss" && previous === "loss") adjustment = Math.max(adjustment - 200, -400);
+  return { anchor: gameAnchor, adjustment };
+}
+
+const RESULT_SV = { win: "vinst", loss: "förlust", draw: "remi" };
+
+// REQ: adaptive_opponent - the profile page section: the last games with
+// levels and results, plus how the next level is computed, all in plain
+// Swedish with no internal keys.
+function summarizeAdaptive({ profile, stored, recentGames }) {
+  const games = (recentGames ?? []).slice(0, 20).map((game) => ({
+    level: game.level,
+    result: game.result,
+    plies: game.plies,
+    endedAt: game.endedAt,
+  }));
+  const rating = profile?.ratingEstimate ?? null;
+  const anchor = rating !== null && rating !== undefined ? (rating.rating ?? null) : null;
+  const anchorMoves = rating !== null && rating !== undefined ? (rating.moves ?? 0) : 0;
+  if (anchor === null || anchor === undefined) {
+    return {
+      games,
+      anchor: null,
+      anchorMoves,
+      adjustment: 0,
+      nextLevels: null,
+      tooLittleData: true,
+      explanation: [
+        "Ingen rating ännu (färre än 20 rena drag).",
+        "Nästa nivå: manuell Maia-rating.",
+      ],
+    };
+  }
+  const adjustment = effectiveAdjustment(stored, anchor);
+  const nextLevels = {};
+  for (const challenge of ["easier", "even", "harder"]) {
+    nextLevels[challenge] = chooseAdaptiveLevel({
+      anchor,
+      manualRating: anchor,
+      adjustment,
+      challenge,
+    }).level;
+  }
+  const recentWords = games
+    .slice(0, 3)
+    .map((game) => RESULT_SV[game.result] ?? game.result)
+    .join(", ");
+  const sign = adjustment > 0 ? "+" : "";
+  return {
+    games,
+    anchor,
+    anchorMoves,
+    adjustment,
+    nextLevels,
+    tooLittleData: false,
+    explanation: [
+      `Ankare: ~${anchor} (${anchorMoves} rena drag).`,
+      `Resultatjustering: ${sign}${adjustment} (max ±400).`,
+      games.length === 0
+        ? "Inga avslutade anpassade partier ännu."
+        : `Senaste partierna: ${recentWords}.`,
+      `Nästa nivå: Lättare ${nextLevels.easier} · Jämn ${nextLevels.even} · Svårare ${nextLevels.harder}.`,
+    ],
+  };
+}
+
+const GAME_RESULTS = new Set(["win", "loss", "draw"]);
+
+function failInvalid(message) {
+  const error = new Error(message);
+  error.code = "INVALID";
+  throw error;
+}
+
+// REQ: adaptive_opponent - finished adaptive games land in data/ next to
+// the profile database, in their own SQLite file. Existing data is never
+// touched: new tables only.
+function createAdaptiveStore(dbPath) {
+  const dir = path.dirname(dbPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS adaptive_games (" +
+      "id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL, session_id TEXT NOT NULL, " +
+      "game_index INTEGER NOT NULL, result TEXT NOT NULL, level INTEGER NOT NULL, " +
+      "anchor INTEGER, adjustment INTEGER NOT NULL, challenge TEXT NOT NULL, " +
+      "plies INTEGER NOT NULL, ended_at INTEGER NOT NULL)",
+  );
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS adaptive_state (" +
+      "player_id TEXT PRIMARY KEY, anchor INTEGER, adjustment INTEGER NOT NULL)",
+  );
+  const insertStmt = db.prepare(
+    "INSERT INTO adaptive_games (player_id, session_id, game_index, result, level, anchor, " +
+      "adjustment, challenge, plies, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  const recentStmt = db.prepare(
+    "SELECT level, result, plies, ended_at FROM adaptive_games " +
+      "WHERE player_id = ? ORDER BY id DESC LIMIT ?",
+  );
+  const decisiveStmt = db.prepare(
+    "SELECT result FROM adaptive_games WHERE player_id = ? AND anchor IS ? " +
+      "AND result IN ('win', 'loss') ORDER BY id DESC LIMIT ?",
+  );
+  const stateGetStmt = db.prepare("SELECT anchor, adjustment FROM adaptive_state WHERE player_id = ?");
+  const stateSetStmt = db.prepare(
+    "INSERT INTO adaptive_state (player_id, anchor, adjustment) VALUES (?, ?, ?) " +
+      "ON CONFLICT(player_id) DO UPDATE SET anchor = excluded.anchor, adjustment = excluded.adjustment",
+  );
+  return {
+    recordResult(entry) {
+      if (!GAME_RESULTS.has(entry.result)) failInvalid(`unknown adaptive result ${entry.result}`);
+      Number(
+        insertStmt.run(
+          entry.playerId ?? "default",
+          entry.sessionId,
+          entry.gameIndex,
+          entry.result,
+          entry.level,
+          entry.anchor ?? null,
+          entry.adjustment,
+          entry.challenge,
+          entry.plies,
+          entry.endedAt,
+        ).lastInsertRowid,
+      );
+    },
+    recentGames(limit = 20) {
+      return recentStmt.all("default", limit).map((row) => ({
+        level: row.level,
+        result: row.result,
+        plies: row.plies,
+        endedAt: row.ended_at,
+      }));
+    },
+    recentDecisive(anchor, limit = 2) {
+      return decisiveStmt.all("default", anchor, limit).map((row) => row.result);
+    },
+    getState() {
+      const row = stateGetStmt.get("default");
+      if (row === undefined) return { anchor: null, adjustment: 0 };
+      return { anchor: row.anchor, adjustment: row.adjustment };
+    },
+    setState(state) {
+      stateSetStmt.run("default", state.anchor ?? null, state.adjustment);
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+
+module.exports = {
+  CHALLENGE_OFFSETS,
+  gameResult,
+  nearestMaiaLevel,
+  chooseAdaptiveLevel,
+  effectiveAdjustment,
+  adjustmentAfterGame,
+  summarizeAdaptive,
+  createAdaptiveStore,
+};
