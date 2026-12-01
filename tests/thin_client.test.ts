@@ -21,6 +21,7 @@ interface FakeSquare extends ElementLike {
   attrs: Record<string, string>;
   listeners: Record<string, (() => void)[]>;
   styles: Record<string, string>;
+  anims: unknown[];
   value: string;
   checked: boolean;
   click(): void;
@@ -36,6 +37,7 @@ function makeSquare(): FakeSquare {
   const children: FakeSquare[] = [];
   const attrs: Record<string, string> = {};
   const styles: Record<string, string> = {};
+  const anims: unknown[] = [];
   let html = "";
   return {
     className: "",
@@ -53,11 +55,12 @@ function makeSquare(): FakeSquare {
     attrs,
     listeners,
     styles,
+    anims,
     style: { setProperty: (name: string, value: string) => void (styles[name] = value) },
     appendChild: (child: ElementLike) => void children.push(child as FakeSquare),
     setAttribute: (name: string, value: string) => void (attrs[name] = value),
     addEventListener: (type: string, listener: () => void) => void (listeners[type] ??= []).push(listener),
-    animate: () => {},
+    animate: () => void anims.push(true),
     click: () => void (listeners["click"] ?? []).forEach((listener) => listener()),
     hover: () => void (listeners["mouseenter"] ?? []).forEach((listener) => listener()),
   };
@@ -247,6 +250,30 @@ describe("thin client", () => {
       assert.equal((calls[calls.length - 1] as { from?: string }).from, "e7");
     } finally {
       on.stop();
+    }
+  });
+
+  it("does not replay the takeback animation on later selection or hover", async () => {
+    function totalAnims(): number {
+      const visit = (node: FakeSquare): number =>
+        node.anims.length + node.children.reduce((sum, child) => sum + visit(child), 0);
+      return container.squares.reduce((sum, square) => sum + visit(square), 0);
+    }
+    const undo = makeSquare();
+    const { container, stop } = await boot({ undoElement: undo });
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      undo.click();
+      await tick();
+      squareByName(container, "g1").click();
+      assert.equal(totalAnims(), 0);
+      squareByName(container, "f3").hover();
+      await tick();
+      assert.equal(totalAnims(), 0);
+    } finally {
+      stop();
     }
   });
 

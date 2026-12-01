@@ -1350,12 +1350,16 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         arrows.push({ from: line.from, to: line.to, kind: "line-closed" });
       }
     }
+    // REQ: move_animation - the flight plays once: consume it here so no
+    // later selection, hover, hint or takeback render replays it.
+    const flight = state.animation;
+    state = { ...state, animation: null };
     renderBoard(state.board, container, doc, {
       selected: state.selected,
       legalTargets: state.legalTargets,
       check: checkedKing,
       orientation: state.orientation,
-      animation: state.animation,
+      animation: flight,
       lastMove: state.lastMove,
       control: counts,
       arrows,

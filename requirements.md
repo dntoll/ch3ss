@@ -215,9 +215,10 @@ setting is on), tests/view_prefs.test.ts (setting round-trips).
 
 A moved piece glides from its origin to its destination square in about
 180 ms; castling animates both the king and the rook. The animation plays
-once per move.
+once per move: the flight is consumed by the render that plays it, so
+later selection, hover, hint or takeback renders never replay it.
 
-Covered by: tests/view.test.ts, tests/controller.test.ts.
+Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
 
 ## move_piece_ui
 

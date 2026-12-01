@@ -1231,12 +1231,14 @@ function startClientGame(container2, doc, options) {
       }
     }
     const targets = legalTargets();
+    const flight = game.animation;
+    game = { ...game, animation: null };
     renderBoard(game.board, container2, doc, {
       selected,
       legalTargets: targets,
       check: checkedKing,
       orientation: game.orientation,
-      animation: game.animation,
+      animation: flight,
       lastMove: game.lastMove,
       control: counts,
       arrows,

@@ -1103,6 +1103,32 @@ describe("move animation playback", () => {
       stop();
     }
   });
+
+  it("does not replay the takeback animation on later selection or hover", () => {
+    function totalGlyphAnimations(): number {
+      let total = 0;
+      const visit = (node: FakeSquare): void => {
+        total += node.animations.length;
+        for (const child of node.children) visit(child);
+      };
+      for (const square of container.squares) visit(square);
+      return total;
+    }
+    const container = makeContainer();
+    const undo = makeSquare();
+    const stop = startGame(container, makeDoc(), { undoElement: undo });
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      undo.click();
+      squareByName(container, "g1").click();
+      assert.equal(totalGlyphAnimations(), 0);
+      squareByName(container, "f3").hover();
+      assert.equal(totalGlyphAnimations(), 0);
+    } finally {
+      stop();
+    }
+  });
 });
 
 // REQ: select_piece, move_piece_ui

@@ -359,12 +359,16 @@ export function startClientGame(
       }
     }
     const targets = legalTargets();
+    // REQ: move_animation - the flight plays once: consume it here so no
+    // later selection, hover, hint or takeback render replays it.
+    const flight = game.animation;
+    game = { ...game, animation: null };
     renderBoard(game.board, container, doc, {
       selected,
       legalTargets: targets,
       check: checkedKing,
       orientation: game.orientation,
-      animation: game.animation,
+      animation: flight,
       lastMove: game.lastMove,
       control: counts,
       arrows,

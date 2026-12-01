@@ -1,5 +1,23 @@
 # Commit report
 
+## Move animation replays and hover preview borders
+
+- The opponent's last-move glide replayed on every later selection and
+  hover: `adoptAnswer` restores the server's `animation`, and the
+  undo/redo/new-game renders never cleared it (only move, computer
+  reply, hint and coach renders did). Reproduced in real Chromium
+  after undo (1 replay on select).
+- Fix: each `render()` consumes the flight once (both clients), so no
+  later render can replay it; the takeback and redo glides still play
+  on their own render. Covered by new takeback tests in
+  `tests/controller.test.js` and `tests/thin_client.test.js`, plus the
+  existing "animates once" test.
+- The red/green square borders are the hover preview's gain/loss
+  outlines (`diff-gain`/`diff-lost`), which only render with the
+  Preview setting on. Verified in the browser: off by default shows
+  no preview outlines while selection and legal-move dots keep
+  working; on shows the preview with no animation replay.
+
 ## Player profile: preview setting + only new or worse captures count
 
 ### A. The hover preview becomes a setting that counts as a tip
