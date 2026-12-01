@@ -797,15 +797,19 @@ function createProfiler({ dbPath, engines }) {
   }
 
   // REQ: player_profile - one forward pass per Maia level for the played
-  // move; missing or failing levels keep the smoothing floor and never
-  // break the queue. Without a Maia engine there is nothing to store.
+  // move; unlisted moves keep the smoothing floor and a failing level
+  // never breaks the queue. If every level fails there is no usable
+  // answer, so the move stays out of the rating instead of counting as
+  // a flat vote. Without a Maia engine there is nothing to store.
   async function maiaLevelProbs(fen, uci) {
     if (!engines.maia || typeof engines.maia.analyse !== "function") return null;
     const out = {};
+    let answered = 0;
     for (const level of MAIA_LEVELS) {
       let prob = MAIA_EPS;
       try {
         const answer = await engines.maia.analyse(fen, { elo: level, multipv: MAIA_MULTIPV });
+        answered += 1;
         const hit = (answer?.probs ?? []).find((entry) => entry.move === uci);
         if (hit && hit.probability > 0) prob = hit.probability;
       } catch {
@@ -813,7 +817,7 @@ function createProfiler({ dbPath, engines }) {
       }
       out[level] = prob;
     }
-    return out;
+    return answered === 0 ? null : out;
   }
 
   async function processOne() {

@@ -36,6 +36,49 @@ describe("maia rating estimate", () => {
     assert.equal(estimate.moves, 25);
   });
 
+  it("excludes moves where every Maia level fails", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chess-profile-maia-fail-"));
+    const stockfish = {
+      async analyse() {
+        return { score: { cp: 0, mate: null }, best: null, lines: [] };
+      },
+    };
+    const maia = {
+      async analyse() {
+        throw new Error("maia down");
+      },
+    };
+    const profiler = createProfiler({ dbPath: path.join(dir, "profile.db"), engines: { stockfish, maia } });
+    try {
+      profiler.recordMove({
+        sessionId: "s",
+        gameIndex: 0,
+        halfmove: 1,
+        color: "white",
+        fenBefore: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+        from: "e2",
+        to: "e4",
+        san: "e4",
+        opponent: "classic",
+        aiLevel: 1,
+        maiaRating: 1500,
+        createdAt: Date.now(),
+        thinkMs: 0,
+        flags: {},
+        coachShown: false,
+      });
+      await profiler.processQueue();
+      const profile = profiler.getProfile();
+      assert.equal(profile.cleanMoves, 1);
+      assert.equal(profile.ratingEstimate.moves, 0);
+      assert.equal(profile.ratingEstimate.rating, null);
+    } finally {
+      profiler.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("is uncertain on a flat posterior", () => {
     const flat = Object.fromEntries(MAIA_LEVELS.map((level) => [level, 0.1]));
     const rows = Array.from({ length: 25 }, () => ({ maiaLevels: flat }));
