@@ -16,7 +16,7 @@ import type { CoachDebug } from "./coach.ts";
 import { engineChooseMove } from "./engine.ts";
 import type { EngineChooser } from "./engine.ts";
 import type { EngineLevel } from "./option_parsers.ts";
-import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
+import { parseChallenge, parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
 import type { AnalyseProgress, Engine } from "./engines/types.ts";
 import type { EngineScore } from "./engines/types.ts";
 import { coachRowText, fetchSessionFeedback, fetchSessionHint } from "./coach.ts";
@@ -46,7 +46,7 @@ import { algebraic } from "./analysis/squares.ts";
 import type { ProfilePayload, ServerAction } from "./session_client.ts";
 import { findThreats } from "./analysis/threats.ts";
 import { viewPrefsOf } from "./view_prefs.ts";
-import { renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderProfile, renderStatus, renderVersion, statusText } from "./view.ts";
+import { renderAdaptiveNote, renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderProfile, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { BoardArrow, DocumentLike, ElementLike } from "./view.ts";
 
 export type GameMode = "two-player" | "vs-computer";
@@ -54,7 +54,11 @@ export type GameMode = "two-player" | "vs-computer";
 // REQ: engine_opponent - which engine answers for the computer side.
 // Classic is the bundled js-chess-engine; the others run behind the
 // Engine interface in Web Workers.
-export type OpponentKind = "classic" | "stockfish" | "maia";
+export type OpponentKind = "classic" | "stockfish" | "maia" | "maia-adaptive";
+
+// REQ: adaptive_opponent - how far above or below an even game the adaptive
+// opponent aims: easier (-200), even (+0), or harder (+200).
+export type Challenge = "easier" | "even" | "harder";
 
 // REQ: diff_preview - preview of the hovered candidate move: control
 // swings, weakened squares, new threat targets, and opened/closed lines.
@@ -102,6 +106,16 @@ export interface GameState {
   readonly aiLevel: EngineLevel;
   readonly opponent: OpponentKind;
   readonly maiaRating: number;
+  // REQ: adaptive_opponent - the adaptive game setup. The level is picked
+  // once at game start (baked into maiaRating) and never changes during
+  // the game, including across undo and redo.
+  readonly adaptive: boolean;
+  readonly adaptiveLevel: number | null;
+  readonly adaptiveAnchor: number | null;
+  readonly adaptiveAdjustment: number;
+  readonly adaptiveChallenge: Challenge;
+  readonly adaptiveNote: string | null;
+  readonly adaptiveSince: number;
   readonly showStockfishHints: boolean;
   readonly showMaiaHints: boolean;
   readonly stockfishHint: string | null;
@@ -160,6 +174,13 @@ export function createGame(): GameState {
     aiLevel: 3,
     opponent: "classic",
     maiaRating: 1500,
+    adaptive: false,
+    adaptiveLevel: null,
+    adaptiveAnchor: null,
+    adaptiveAdjustment: 0,
+    adaptiveChallenge: "even",
+    adaptiveNote: null,
+    adaptiveSince: 0,
     showStockfishHints: false,
     showMaiaHints: false,
     stockfishHint: null,
@@ -203,9 +224,36 @@ export interface NewGamePicks {
   readonly aiLevel: EngineLevel;
   readonly opponent: OpponentKind;
   readonly maiaRating: number;
+  readonly challenge?: Challenge;
 }
 
-export function startNewGame(state: GameState, picks: NewGamePicks): GameState {
+// The adaptive setup resolved on the server at game start: the picked
+// level is already baked into maiaRating, so every engine path keeps
+// working unchanged. Local reference games cannot resolve it and play
+// on the manual rating instead.
+export interface AdaptiveStart {
+  readonly active: boolean;
+  readonly level: number | null;
+  readonly anchor: number | null;
+  readonly adjustment: number;
+  readonly note: string | null;
+  readonly since: number;
+}
+
+const INACTIVE_ADAPTIVE: AdaptiveStart = {
+  active: false,
+  level: null,
+  anchor: null,
+  adjustment: 0,
+  note: null,
+  since: 0,
+};
+
+export function startNewGame(
+  state: GameState,
+  picks: NewGamePicks,
+  adaptive: AdaptiveStart = INACTIVE_ADAPTIVE,
+): GameState {
   const fresh = newGame(picks.mode, picks.humanColor, picks.aiLevel);
   return {
     ...fresh,
@@ -223,6 +271,13 @@ export function startNewGame(state: GameState, picks: NewGamePicks): GameState {
     showFeedback: state.showFeedback,
     opponent: picks.opponent,
     maiaRating: picks.maiaRating,
+    adaptive: adaptive.active,
+    adaptiveLevel: adaptive.level,
+    adaptiveAnchor: adaptive.anchor,
+    adaptiveAdjustment: adaptive.adjustment,
+    adaptiveChallenge: picks.challenge ?? "even",
+    adaptiveNote: adaptive.note,
+    adaptiveSince: adaptive.since,
   };
 }
 
@@ -336,6 +391,13 @@ export function advanceAfterMove(
     aiLevel: state.aiLevel,
     opponent: state.opponent,
     maiaRating: state.maiaRating,
+    adaptive: state.adaptive,
+    adaptiveLevel: state.adaptiveLevel,
+    adaptiveAnchor: state.adaptiveAnchor,
+    adaptiveAdjustment: state.adaptiveAdjustment,
+    adaptiveChallenge: state.adaptiveChallenge,
+    adaptiveNote: state.adaptiveNote,
+    adaptiveSince: state.adaptiveSince,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
     showFeedback: state.showFeedback,
@@ -641,6 +703,13 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         aiLevel: state.aiLevel,
         opponent: state.opponent,
         maiaRating: state.maiaRating,
+        adaptive: state.adaptive,
+        adaptiveLevel: state.adaptiveLevel,
+        adaptiveAnchor: state.adaptiveAnchor,
+        adaptiveAdjustment: state.adaptiveAdjustment,
+        adaptiveChallenge: state.adaptiveChallenge,
+        adaptiveNote: state.adaptiveNote,
+        adaptiveSince: state.adaptiveSince,
         showStockfishHints: state.showStockfishHints,
         showMaiaHints: state.showMaiaHints,
         showFeedback: state.showFeedback,
@@ -824,6 +893,22 @@ export function loadGame(storage: StorageLike): GameState | null {
     const aiLevel = parseEngineLevel(save.aiLevel);
     const opponent = parseOpponentKind(save.opponent);
     const maiaRating = parseMaiaRating(save.maiaRating);
+    // REQ: adaptive_opponent - the challenge postdates older saves, which
+    // default to an even game. The adaptive setup restores with validation
+    // so a reloaded adaptive game still records its result; old saves
+    // predate the fields and load as manual games.
+    const adaptiveChallenge = parseChallenge(save.adaptiveChallenge);
+    const adaptiveLevel =
+      save.adaptive === true && typeof save.adaptiveLevel === "number" ? save.adaptiveLevel : null;
+    const adaptiveAnchor =
+      save.adaptiveAnchor === null || save.adaptiveAnchor === undefined
+        ? null
+        : typeof save.adaptiveAnchor === "number"
+          ? save.adaptiveAnchor
+          : null;
+    const adaptiveAdjustment = typeof save.adaptiveAdjustment === "number" ? save.adaptiveAdjustment : 0;
+    const adaptiveNote = typeof save.adaptiveNote === "string" ? save.adaptiveNote : null;
+    const adaptiveSince = typeof save.adaptiveSince === "number" ? save.adaptiveSince : 0;
     const showStockfishHints = save.showStockfishHints === true;
     const showMaiaHints = save.showMaiaHints === true;
     // REQ: coach_feedback - old saves with the coach toggle on get
@@ -867,6 +952,13 @@ export function loadGame(storage: StorageLike): GameState | null {
       aiLevel,
       opponent,
       maiaRating,
+      adaptive: adaptiveLevel !== null,
+      adaptiveLevel,
+      adaptiveAnchor,
+      adaptiveAdjustment,
+      adaptiveChallenge,
+      adaptiveNote,
+      adaptiveSince,
       showStockfishHints,
       showMaiaHints,
       showFeedback,
@@ -955,6 +1047,11 @@ export interface StartGameOptions {
   readonly levelElement?: ElementLike | null;
   readonly engineElement?: ElementLike | null;
   readonly ratingElement?: ElementLike | null;
+  // REQ: adaptive_opponent - the challenge picker in the game view.
+  readonly challengeElement?: ElementLike | null;
+  // REQ: adaptive_opponent - the picked level and its reason, shown once
+  // at game start.
+  readonly adaptiveNoteElement?: ElementLike | null;
   readonly sfHintsElement?: ElementLike | null;
   readonly maiaHintsElement?: ElementLike | null;
   readonly feedbackHintsElement?: ElementLike | null;
@@ -1164,7 +1261,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         );
         return;
       }
-      const engine = engineFor(state.opponent);
+      // REQ: adaptive_opponent - a local adaptive game plays on the manual
+      // rating with a plain Maia engine; the level stays baked in.
+      const engine = engineFor(state.opponent === "maia-adaptive" ? "maia" : state.opponent);
       if (engine !== null) {
         scheduleEngineMove(engine);
       }
@@ -1533,6 +1632,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.capturedElement) {
       renderCaptured(options.capturedElement, doc, capturedSummary(state.board));
     }
+    if (options?.adaptiveNoteElement) {
+      renderAdaptiveNote(options.adaptiveNoteElement, state.adaptiveNote);
+    }
     if (options?.undoElement) {
       options.undoElement.disabled = state.past.length === 0;
     }
@@ -1626,6 +1728,12 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   const syncRatingElement = (): void => {
     if (options?.ratingElement) {
       options.ratingElement.value = String(state.maiaRating);
+    }
+  };
+  // REQ: adaptive_opponent - the challenge picker follows the game.
+  const syncChallengeElement = (): void => {
+    if (options?.challengeElement) {
+      options.challengeElement.value = state.adaptiveChallenge;
     }
   };
   const syncEngineHintToggles = (): void => {
@@ -1845,6 +1953,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   syncLevelElement();
   syncEngineElement();
   syncRatingElement();
+  syncChallengeElement();
   syncEngineHintToggles();
   showScreen("menu");
   // REQ: computer_opponent
@@ -1879,6 +1988,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           maiaRating: options?.ratingElement
             ? parseMaiaRating(options.ratingElement.value)
             : state.maiaRating,
+          challenge: options?.challengeElement
+            ? parseChallenge(options.challengeElement.value)
+            : state.adaptiveChallenge,
         }).then((next) => {
           if (next === null) {
             console.warn("server action failed; keeping the last known position");
@@ -1898,6 +2010,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           syncLevelElement();
           syncEngineElement();
           syncRatingElement();
+          syncChallengeElement();
           showScreen("game");
           scheduleComputerMove();
           refreshHints();
@@ -1910,6 +2023,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         aiLevel: parseEngineLevel(Number(options.levelElement?.value)),
         opponent: options?.engineElement ? parseOpponentKind(options.engineElement.value) : state.opponent,
         maiaRating: options?.ratingElement ? parseMaiaRating(options.ratingElement.value) : state.maiaRating,
+        challenge: options?.challengeElement ? parseChallenge(options.challengeElement.value) : state.adaptiveChallenge,
       });
       options?.stopEngines?.();
       if (options?.storage) clearSave(options.storage);
@@ -1918,6 +2032,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       syncLevelElement();
       syncEngineElement();
       syncRatingElement();
+      syncChallengeElement();
       showScreen("game");
       scheduleComputerMove();
       refreshHints();

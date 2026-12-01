@@ -147,6 +147,12 @@ export function renderStatus(element: ElementLike, text: string): void {
   element.textContent = text;
 }
 
+// REQ: adaptive_opponent - the picked level and its reason, shown once at
+// game start. Empty when the game is not adaptive.
+export function renderAdaptiveNote(element: ElementLike, text: string | null): void {
+  element.textContent = text ?? "";
+}
+
 // REQ: auto_reload
 export function renderVersion(element: ElementLike, version: string | null): void {
   element.textContent = version === null ? "" : `v ${version}`;
@@ -477,6 +483,18 @@ export interface ProfileView {
   readonly uncertainty: number | null;
   readonly ratingMoves: number;
   readonly skills: readonly ProfileSkillView[];
+  readonly adaptive: ProfileAdaptiveView | null;
+}
+
+export interface ProfileAdaptiveGameView {
+  readonly level: number;
+  readonly result: string;
+}
+
+export interface ProfileAdaptiveView {
+  readonly games: readonly ProfileAdaptiveGameView[];
+  readonly explanation: readonly string[];
+  readonly tooLittleData: boolean;
 }
 
 const PROFILE_SKILLS: Record<string, { name: string; blurb: string }> = {
@@ -507,6 +525,41 @@ function profilePercent(rate: number | null): string {
   return rate === null || rate === undefined ? "–" : `${Math.round(rate * 100)} %`;
 }
 
+// REQ: adaptive_opponent - the Motståndare section: the last adaptive
+// games with picked level and result, plus how the next level is
+// computed. Rendering only: every line arrives precomputed from the
+// server. Result words are presentation, like the status line.
+function adaptiveResultWord(result: string): string {
+  if (result === "win") return "vinst";
+  if (result === "loss") return "förlust";
+  if (result === "draw") return "remi";
+  return result;
+}
+
+function renderAdaptiveSection(
+  container: ElementLike,
+  doc: DocumentLike,
+  adaptive: ProfileAdaptiveView | null,
+): void {
+  if (adaptive === null) return;
+  const section = doc.createElement("section");
+  section.className = "profile-adaptive";
+  const heading = doc.createElement("h3");
+  heading.textContent = "Motståndare";
+  section.appendChild(heading);
+  for (const line of adaptive.explanation) {
+    const paragraph = doc.createElement("p");
+    paragraph.textContent = line;
+    section.appendChild(paragraph);
+  }
+  for (const game of adaptive.games) {
+    const row = doc.createElement("p");
+    row.textContent = `Maia ${game.level} – ${adaptiveResultWord(game.result)}`;
+    section.appendChild(row);
+  }
+  container.appendChild(section);
+}
+
 export function renderProfile(container: ElementLike, doc: DocumentLike, profile: ProfileView | null): void {
   container.innerHTML = "";
   const title = doc.createElement("h2");
@@ -527,6 +580,7 @@ export function renderProfile(container: ElementLike, doc: DocumentLike, profile
       ? "Rating: För lite data ännu."
       : `Rating: ~${profile.rating} ±${profile.uncertainty} (${profile.ratingMoves} drag).`;
   container.appendChild(ratingLine);
+  renderAdaptiveSection(container, doc, profile.adaptive);
   for (const skill of profile.skills) {
     const section = doc.createElement("section");
     section.className = "profile-skill";

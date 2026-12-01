@@ -127,6 +127,8 @@ async function boot(): Promise<void> {
     modeElement: document.getElementById("game-mode"),
     engineElement: document.getElementById("engine"),
     ratingElement: document.getElementById("maia-rating"),
+    challengeElement: document.getElementById("challenge"),
+    adaptiveNoteElement: document.getElementById("adaptive-note"),
     sfHintsElement: document.getElementById("sf-hints"),
     maiaHintsElement: document.getElementById("maia-hints"),
     feedbackHintsElement: document.getElementById("feedback-hints"),

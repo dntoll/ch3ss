@@ -115,6 +115,15 @@ describe("feedback prompt", () => {
     const prompt = coach.buildFeedbackPrompt(input());
     assert.ok(!prompt.includes("Här finns"), "never a live occasion note");
   });
+
+  it("names an adaptive opponent as a plain fact, without internals", () => {
+    const prompt = coach.buildFeedbackPrompt(input({ adaptive: { level: 1400, anchor: 1400 } }));
+    assert.ok(prompt.includes("Motståndare: anpassad Maia (vald nivå 1400)."), "adaptive fact shown");
+    assert.ok(!prompt.includes("maia-adaptive"), "no internal opponent key");
+    assert.ok(!prompt.includes("easier"), "no internal challenge key");
+    const manual = coach.buildFeedbackPrompt(input({ adaptive: null }));
+    assert.ok(manual.includes("Motståndare: klassisk dator"), "manual opponent unchanged");
+  });
 });
 
 describe("feedback leak filter", () => {

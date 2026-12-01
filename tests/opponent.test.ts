@@ -191,6 +191,7 @@ describe("engine opponent selection", () => {
   it("parses the opponent and rating controls", () => {
     assert.equal(parseOpponentKind("stockfish"), "stockfish");
     assert.equal(parseOpponentKind("maia"), "maia");
+    assert.equal(parseOpponentKind("maia-adaptive"), "maia-adaptive");
     assert.equal(parseOpponentKind("classic"), "classic");
     assert.equal(parseOpponentKind("bogus"), "classic");
     assert.equal(parseOpponentKind(undefined), "classic");
@@ -198,6 +199,18 @@ describe("engine opponent selection", () => {
     assert.equal(parseMaiaRating("9999"), 2600);
     assert.equal(parseMaiaRating("-5"), 600);
     assert.equal(parseMaiaRating("bogus"), 1500);
+  });
+
+  // REQ: adaptive_opponent - the challenge setting validates strictly and
+  // defaults to an even game.
+  it("parses the challenge, defaulting to even", async () => {
+    const { parseChallenge } = await import("../src/option_parsers.ts");
+    assert.equal(parseChallenge("easier"), "easier");
+    assert.equal(parseChallenge("even"), "even");
+    assert.equal(parseChallenge("harder"), "harder");
+    assert.equal(parseChallenge("extreme"), "even");
+    assert.equal(parseChallenge(undefined), "even");
+    assert.equal(parseChallenge(2), "even");
   });
 
   it("maps opponents to engine limits", () => {
@@ -576,7 +589,7 @@ describe("engine game flow", () => {
       maiaHintsElement: maiaHints,
       engineHintsElement: engineHints,
       computerDelayMs: 5,
-      createEngine: (kind: "classic" | "stockfish" | "maia") => {
+      createEngine: (kind: "classic" | "stockfish" | "maia" | "maia-adaptive") => {
         created.push(kind);
         return kind === "stockfish" ? trackingStockfish : maia;
       },

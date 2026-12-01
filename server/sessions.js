@@ -6,6 +6,7 @@ const maiaModule = require("./maia.js");
 const coachModule = require("./coach.js");
 const coachFacts = require("./coach_facts.js");
 const profileModule = require("./profile.js");
+const adaptiveModule = require("./adaptive.js");
 
 function resolveStockfishCommand() {
   if (process.env.STOCKFISH_PATH) return process.env.STOCKFISH_PATH;
@@ -60,6 +61,93 @@ function realBackends() {
 // controller transitions (advanceAfterMove, undoMove, redoMove,
 // startNewGame) also used by the client, so server and client can never
 // disagree about the rules. The analysis module is untouched.
+
+// REQ: adaptive_opponent - pick the adaptive level when a vs-computer
+// game starts against the adaptive Maia: anchor plus stored adjustment
+// plus challenge, rounded to the nearest Maia level. Without an anchor
+// the manual rating is used and the game is flagged as too little data.
+// The picked level is baked into maiaRating so every engine path keeps
+// working unchanged.
+function resolveAdaptiveStart(picks, profiler, adaptiveStore) {
+  if (picks.mode !== "vs-computer" || picks.opponent !== "maia-adaptive") {
+    return {
+      active: false,
+      level: null,
+      anchor: null,
+      adjustment: 0,
+      note: null,
+      since: Date.now(),
+    };
+  }
+  const profile = profiler.getProfile();
+  const estimate = profile.ratingEstimate ?? null;
+  const anchor = estimate !== null && estimate.rating !== null ? estimate.rating : null;
+  const stored = adaptiveStore.getState();
+  const adjustment = anchor === null || stored.anchor !== anchor ? 0 : stored.adjustment;
+  const chosen = adaptiveModule.chooseAdaptiveLevel({
+    anchor,
+    manualRating: picks.maiaRating,
+    adjustment,
+    challenge: picks.challenge,
+  });
+  picks.maiaRating = chosen.level;
+  if (anchor === null) {
+    return {
+      active: true,
+      level: chosen.level,
+      anchor: null,
+      adjustment: 0,
+      note: `Maia ${chosen.level} – för lite data ännu, spelar på vald rating.`,
+      since: Date.now(),
+    };
+  }
+  return {
+    active: true,
+    level: chosen.level,
+    anchor,
+    adjustment,
+    note: `Maia ${chosen.level} – vald efter din profil (cirka ${anchor}, ${profile.cleanMoves} rena drag).`,
+    since: Date.now(),
+  };
+}
+
+// REQ: adaptive_opponent - record a finished adaptive game and move the
+// stored adjustment from the trailing decisive games at the same anchor.
+// Abandoned games and games ended before the first move never reach here:
+// only a playing-to-ended transition records.
+function maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev, next }) {
+  try {
+    if (prev.status !== "playing" || next.status === "playing") return;
+    if (next.adaptive !== true) return;
+    const result = adaptiveModule.gameResult(next);
+    if (result === null) return;
+    adaptiveStore.recordResult({
+      sessionId: id,
+      gameIndex: profiler.gameIndexOf(id),
+      result,
+      level: next.adaptiveLevel,
+      anchor: next.adaptiveAnchor,
+      adjustment: next.adaptiveAdjustment,
+      challenge: next.adaptiveChallenge,
+      plies: next.past.length,
+      endedAt: Date.now(),
+    });
+    if (result !== "draw" && next.adaptiveAnchor !== null && next.adaptiveAnchor !== undefined) {
+      const recent = adaptiveStore.recentDecisive(next.adaptiveAnchor, 2);
+      const current = adaptiveStore.getState();
+      const stepped = adaptiveModule.adjustmentAfterGame({
+        storedAnchor: current.anchor,
+        storedAdjustment: current.adjustment,
+        gameAnchor: next.adaptiveAnchor,
+        recentDecisive: recent,
+      });
+      adaptiveStore.setState(stepped);
+    }
+  } catch (error) {
+    console.warn(`adaptive recording failed: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -275,6 +363,7 @@ function checkNewGame(body) {
     aiLevel: 3,
     opponent: "classic",
     maiaRating: 1500,
+    challenge: "even",
   };
   if (body.mode !== undefined) {
     if (body.mode !== "two-player" && body.mode !== "vs-computer") fail("INVALID", "unknown mode");
@@ -293,10 +382,21 @@ function checkNewGame(body) {
     picks.aiLevel = body.aiLevel;
   }
   if (body.opponent !== undefined) {
-    if (body.opponent !== "classic" && body.opponent !== "stockfish" && body.opponent !== "maia") {
+    if (
+      body.opponent !== "classic" &&
+      body.opponent !== "stockfish" &&
+      body.opponent !== "maia" &&
+      body.opponent !== "maia-adaptive"
+    ) {
       fail("INVALID", "unknown opponent");
     }
     picks.opponent = body.opponent;
+  }
+  if (body.challenge !== undefined) {
+    if (body.challenge !== "easier" && body.challenge !== "even" && body.challenge !== "harder") {
+      fail("INVALID", "unknown challenge");
+    }
+    picks.challenge = body.challenge;
   }
   if (body.maiaRating !== undefined) {
     if (!Number.isInteger(body.maiaRating) || body.maiaRating < 600 || body.maiaRating > 2600) {
@@ -470,6 +570,12 @@ function createStore(dbPath, overrides = {}) {
   const profileDbPath =
     process.env.PROFILE_DB_PATH ?? path.join(path.dirname(dbPath), "player_profile.db");
   const profiler = profileModule.createProfiler({ dbPath: profileDbPath, engines: backends });
+  // REQ: adaptive_opponent - finished adaptive games land in their own
+  // SQLite file next to the profile database (data/ style, survives
+  // restarts). Existing game data is never touched: new tables only.
+  const adaptiveDbPath =
+    process.env.ADAPTIVE_DB_PATH ?? path.join(path.dirname(dbPath), "adaptive.db");
+  const adaptiveStore = adaptiveModule.createAdaptiveStore(adaptiveDbPath);
   const chains = new Map();
   // REQ: stockfish_engine - per-session search generations: every write
   // bumps the generation and aborts pending engine analysis, so a stale
@@ -720,6 +826,9 @@ function createStore(dbPath, overrides = {}) {
       opponent: state.opponent,
       maiaRating: state.maiaRating,
       mode: state.mode,
+      adaptive: state.adaptive
+        ? { level: state.adaptiveLevel, anchor: state.adaptiveAnchor }
+        : null,
     };
   }
 
@@ -804,6 +913,9 @@ function createStore(dbPath, overrides = {}) {
           maiaRating: state.maiaRating,
           mode: state.mode,
           profile: profiler.getProfile(),
+          adaptive: state.adaptive
+            ? { level: state.adaptiveLevel, anchor: state.adaptiveAnchor }
+            : null,
         },
         hintLevel,
       );
@@ -889,6 +1001,7 @@ function createStore(dbPath, overrides = {}) {
             const extras = checkMoveExtras(action);
             const next = applyValidatedMove(modules, state, action.from, action.to);
             recordPlayerMove(modules, profiler, id, state, next, { ...extras, action });
+            maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next });
             return done(next);
           }
           case "undo": {
@@ -914,10 +1027,15 @@ function createStore(dbPath, overrides = {}) {
             } catch {
               // Profiling must never break the game.
             }
-            return done(modules.controller.startNewGame(state, checkNewGame(action)));
+            const picks = checkNewGame(action);
+            const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);
+            return done(modules.controller.startNewGame(state, picks, adaptiveStart));
           }
           case "computerMove": {
-            return computerReply(modules, backends, state).then(done);
+            return computerReply(modules, backends, state).then((next) => {
+              maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next });
+              return done(next);
+            });
           }
           case "settings": {
             const patch = checkSettingsPatch(action.patch);
@@ -943,8 +1061,20 @@ function createStore(dbPath, overrides = {}) {
 
     // REQ: player_profile - the deterministic profile over the analysed
     // clean moves, plus its maintenance hooks.
+    // REQ: adaptive_opponent - the profile payload carries the adaptive
+    // section: the last games with picked levels and results, plus how
+    // the next level is computed.
     getProfile(playerId) {
-      return Promise.resolve(profiler.getProfile(playerId));
+      const profile = profiler.getProfile(playerId);
+      const stored = adaptiveStore.getState();
+      return Promise.resolve({
+        ...profile,
+        adaptive: adaptiveModule.summarizeAdaptive({
+          profile,
+          stored,
+          recentGames: adaptiveStore.recentGames(20),
+        }),
+      });
     },
 
     waitForProfile() {
@@ -982,6 +1112,7 @@ function createStore(dbPath, overrides = {}) {
       closed = true;
       backend.close();
       profiler.close();
+      adaptiveStore.close();
       await backends.stockfish.close?.();
       await backends.maia.close?.();
     },

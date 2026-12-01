@@ -50,6 +50,7 @@ export type ServerAction =
       readonly aiLevel?: number;
       readonly opponent?: string;
       readonly maiaRating?: number;
+      readonly challenge?: string;
     }
   | {
       readonly type: "settings";
@@ -316,6 +317,23 @@ export interface ProfileSkillPayload {
   readonly examples: readonly ProfileExamplePayload[];
 }
 
+export interface ProfileAdaptiveGamePayload {
+  readonly level: number;
+  readonly result: string;
+  readonly plies: number;
+  readonly endedAt: number;
+}
+
+export interface ProfileAdaptivePayload {
+  readonly games: readonly ProfileAdaptiveGamePayload[];
+  readonly anchor: number | null;
+  readonly anchorMoves: number;
+  readonly adjustment: number;
+  readonly nextLevels: { readonly easier: number; readonly even: number; readonly harder: number } | null;
+  readonly explanation: readonly string[];
+  readonly tooLittleData: boolean;
+}
+
 export interface ProfilePayload {
   readonly cleanMoves: number;
   readonly ratingEstimate: {
@@ -324,6 +342,7 @@ export interface ProfilePayload {
     readonly moves: number;
   };
   readonly skills: Record<string, ProfileSkillPayload>;
+  readonly adaptive?: ProfileAdaptivePayload | null;
 }
 
 const PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
@@ -356,12 +375,23 @@ export function feedbackTarget(
   );
 }
 
+// REQ: adaptive_opponent - the Motståndare section rides along with the
+// profile payload and tolerates payloads without it.
 export function profileViewOf(payload: ProfilePayload): ProfileView {
+  const adaptive = payload.adaptive ?? null;
   return {
     cleanMoves: payload.cleanMoves,
     rating: payload.ratingEstimate.rating,
     uncertainty: payload.ratingEstimate.uncertainty,
     ratingMoves: payload.ratingEstimate.moves,
+    adaptive:
+      adaptive === null
+        ? null
+        : {
+            games: adaptive.games.map((game) => ({ level: game.level, result: game.result })),
+            explanation: adaptive.explanation,
+            tooLittleData: adaptive.tooLittleData,
+          },
     skills: PROFILE_SKILL_ORDER.map((key) => {
       const meta = profileSkillMeta(key);
       const skill = payload.skills[key];

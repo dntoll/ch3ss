@@ -51,6 +51,7 @@ const OPPONENT_SV = {
   classic: "klassisk dator",
   stockfish: "Stockfish",
   maia: "Maia (mänsklig stil)",
+  "maia-adaptive": "anpassad Maia",
 };
 
 // Square -> { type, color } from the FEN placement field.
@@ -447,6 +448,11 @@ function playerText(input) {
   const rating = `Din ungefärliga rating: ${input.maiaRating}.`;
   if (input.mode !== undefined && input.mode !== "vs-computer") {
     return `Du spelar ${color}. ${rating} Parti mellan två spelare (ingen datormotståndare).`;
+  }
+  // REQ: adaptive_opponent - the adaptive opponent shows up as a plain
+  // fact (picked level), never the internal setup.
+  if (input.adaptive !== null && input.adaptive !== undefined) {
+    return `Du spelar ${color}. ${rating} Motståndare: anpassad Maia (vald nivå ${input.adaptive.level}).`;
   }
   return (
     `Du spelar ${color}. ${rating} ` +

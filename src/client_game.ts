@@ -21,13 +21,14 @@ import {
   stateWithJournalEvals,
 } from "./engine_client.ts";
 import { coachRowText, fetchSessionFeedback, fetchSessionHint } from "./coach.ts";
-import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
+import { parseChallenge, parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
 import type { PositionPayload } from "./position_payload.ts";
 import { watchForUpdates } from "./session_client.ts";
 import type { ServerAction, ServerEngineAnalysis, ServerSession } from "./session_client.ts";
 import { loadViewPrefs, saveViewPrefs, viewPrefsOf } from "./view_prefs.ts";
 import type { ViewPrefs } from "./view_prefs.ts";
 import {
+  renderAdaptiveNote,
   renderBoard,
   renderCaptured,
   renderEngineHints,
@@ -513,6 +514,9 @@ export function startClientGame(
     if (options?.capturedElement) {
       renderCaptured(options.capturedElement, doc, analysis.captured);
     }
+    if (options?.adaptiveNoteElement) {
+      renderAdaptiveNote(options.adaptiveNoteElement, game.adaptiveNote);
+    }
     if (options?.undoElement) {
       options.undoElement.disabled = game.past.length === 0;
     }
@@ -602,6 +606,12 @@ export function startClientGame(
   const syncRatingElement = (): void => {
     if (options?.ratingElement) {
       options.ratingElement.value = String(game.maiaRating);
+    }
+  };
+  // REQ: adaptive_opponent - the challenge picker follows the game.
+  const syncChallengeElement = (): void => {
+    if (options?.challengeElement) {
+      options.challengeElement.value = game.adaptiveChallenge;
     }
   };
   const syncEngineHintToggles = (): void => {
@@ -805,6 +815,7 @@ export function startClientGame(
   syncLevelElement();
   syncEngineElement();
   syncRatingElement();
+  syncChallengeElement();
   syncEngineHintToggles();
   showScreen("menu");
   // REQ: computer_opponent
@@ -836,6 +847,9 @@ export function startClientGame(
         maiaRating: options?.ratingElement
           ? parseMaiaRating(options.ratingElement.value)
           : game.maiaRating,
+        challenge: options?.challengeElement
+          ? parseChallenge(options.challengeElement.value)
+          : game.adaptiveChallenge,
       }).then((answer) => {
         if (answer === null || !adoptAnswer(answer)) return;
         // REQ: new_game, computer_opponent, flip_board - a new computer
@@ -850,6 +864,7 @@ export function startClientGame(
         syncLevelElement();
         syncEngineElement();
         syncRatingElement();
+        syncChallengeElement();
         showScreen("game");
         scheduleComputerMove();
         refreshHints();

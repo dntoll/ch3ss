@@ -37,6 +37,7 @@
 <button id="game-menu" type="button">Menu</button>
 </div>
 <p id="status" role="status"></p>
+<p id="adaptive-note" aria-label="Adaptive opponent"></p>
 <div id="conn-banner" role="alert" hidden></div>
 <div id="eval-graph" aria-label="Evaluation graph"></div>
 <div id="engine-hints" aria-label="Engine hints"></div>
@@ -102,6 +103,14 @@
 <option value="classic" selected>Classic</option>
 <option value="stockfish">Stockfish</option>
 <option value="maia">Maia</option>
+<option value="maia-adaptive">Maia – anpassad efter min profil</option>
+</select>
+</label>
+<label>Utmaning
+<select id="challenge" aria-label="Challenge">
+<option value="easier">Lättare</option>
+<option value="even" selected>Jämn</option>
+<option value="harder">Svårare</option>
 </select>
 </label>
 </div>

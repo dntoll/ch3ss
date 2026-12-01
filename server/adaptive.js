@@ -150,7 +150,8 @@ function createAdaptiveStore(dbPath) {
       "id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL, session_id TEXT NOT NULL, " +
       "game_index INTEGER NOT NULL, result TEXT NOT NULL, level INTEGER NOT NULL, " +
       "anchor INTEGER, adjustment INTEGER NOT NULL, challenge TEXT NOT NULL, " +
-      "plies INTEGER NOT NULL, ended_at INTEGER NOT NULL)",
+      "plies INTEGER NOT NULL, ended_at INTEGER NOT NULL, " +
+      "UNIQUE (player_id, session_id, game_index))",
   );
   db.exec(
     "CREATE TABLE IF NOT EXISTS adaptive_state (" +

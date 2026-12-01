@@ -88,6 +88,7 @@ function profileView(): ProfileView {
       }),
       skillView({ key: "se_hot", name: "Se hot", occasions: 3, rate: 1, recentRate: null, recentN: 3 }),
     ],
+    adaptive: null,
   };
 }
 
@@ -117,6 +118,43 @@ describe("profile page rendering", () => {
     const failed = makeEl("div");
     renderProfile(failed, doc, null);
     assert.ok(text(failed).includes("Kunde inte ladda profilen"), "load failure explained");
+  });
+
+  // REQ: adaptive_opponent - the Motståndare section names the picked
+  // level and result per game plus how the next level is computed, in
+  // plain words with no internal keys.
+  it("shows the Motståndare section with levels, results, and reasons", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, {
+      ...profileView(),
+      adaptive: {
+        games: [
+          { level: 1400, result: "win" },
+          { level: 1400, result: "loss" },
+        ],
+        explanation: [
+          "Ankare: ~1400 (64 rena drag).",
+          "Resultatjustering: +0 (max ±400).",
+          "Senaste partierna: vinst, förlust.",
+          "Nästa nivå: Lättare 1200 · Jämn 1400 · Svårare 1600.",
+        ],
+        tooLittleData: false,
+      },
+    });
+    const dump = text(container);
+    assert.ok(dump.includes("Motståndare"), "section heading");
+    assert.ok(dump.includes("Maia 1400 – vinst"), "picked level and win");
+    assert.ok(dump.includes("Maia 1400 – förlust"), "picked level and loss");
+    assert.ok(dump.includes("Ankare: ~1400"), "how the anchor works");
+    assert.ok(dump.includes("Nästa nivå: Lättare 1200"), "how the next level works");
+    assert.ok(!dump.includes("maia-adaptive"), "no internal opponent key");
+    assert.ok(!dump.includes("easier"), "no internal challenge key");
+  });
+
+  it("skips the Motståndare section without adaptive data", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, profileView());
+    assert.ok(!text(container).includes("Motståndare"), "no section without data");
   });
 });
 

@@ -302,6 +302,54 @@ describe("saving and restoring the game", () => {
     assert.equal(restored?.status, "playing");
   });
 
+  // REQ: adaptive_opponent - the adaptive setup and challenge survive a
+  // reload; old saves without them default to an even manual game.
+  it("round-trips the adaptive setup through storage", () => {
+    const game: GameState = {
+      ...createGame(),
+      adaptive: true,
+      adaptiveLevel: 1400,
+      adaptiveAnchor: 1400,
+      adaptiveAdjustment: 200,
+      adaptiveChallenge: "harder",
+      adaptiveNote: "Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag).",
+      adaptiveSince: 42,
+    };
+    const storage = memoryStorage();
+    saveGame(game, storage);
+    const restored = loadGame(storage);
+    assert.equal(restored?.adaptive, true);
+    assert.equal(restored?.adaptiveLevel, 1400);
+    assert.equal(restored?.adaptiveAnchor, 1400);
+    assert.equal(restored?.adaptiveAdjustment, 200);
+    assert.equal(restored?.adaptiveChallenge, "harder");
+    assert.equal(restored?.adaptiveNote, "Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag).");
+    assert.equal(restored?.adaptiveSince, 42);
+  });
+
+  it("defaults old saves to an even manual game", () => {
+    const storage = memoryStorage();
+    saveGame(createGame(), storage);
+    const raw = JSON.parse(storage.store["chess-game-v2"] as string) as Record<string, unknown>;
+    for (const key of [
+      "adaptive",
+      "adaptiveLevel",
+      "adaptiveAnchor",
+      "adaptiveAdjustment",
+      "adaptiveChallenge",
+      "adaptiveNote",
+      "adaptiveSince",
+    ]) {
+      delete raw[key];
+    }
+    storage.store["chess-game-v2"] = JSON.stringify(raw);
+    const restored = loadGame(storage);
+    assert.equal(restored?.adaptiveChallenge, "even");
+    assert.equal(restored?.adaptive, false);
+    assert.equal(restored?.adaptiveLevel, null);
+    assert.equal(restored?.adaptiveNote, null);
+  });
+
   it("starts fresh when nothing or garbage is stored", () => {
     const empty = memoryStorage();
     assert.equal(loadGame(empty), null);
@@ -596,6 +644,40 @@ function makeSelect(initial: string): ElementLike {
   el.value = initial;
   return el;
 }
+
+// REQ: adaptive_opponent - the game view names the picked level and its
+// reason, and the challenge picker follows the game.
+describe("adaptive game note", () => {
+  it("shows the picked level note and syncs the challenge on boot", () => {
+    const container = makeContainer();
+    const note = makeSquare();
+    const challenge = makeSelect("even");
+    const game: GameState = {
+      ...createGame(),
+      mode: "vs-computer",
+      opponent: "maia-adaptive",
+      maiaRating: 1400,
+      adaptive: true,
+      adaptiveLevel: 1400,
+      adaptiveAnchor: 1400,
+      adaptiveAdjustment: 0,
+      adaptiveChallenge: "harder",
+      adaptiveNote: "Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag).",
+      adaptiveSince: 7,
+    };
+    startGame(container, makeDoc(), { initialState: game, adaptiveNoteElement: note, challengeElement: challenge });
+    assert.equal(note.textContent, "Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag).");
+    assert.equal(challenge.value, "harder");
+  });
+
+  it("hides the note for manual games", () => {
+    const container = makeContainer();
+    const note = makeSquare();
+    note.textContent = "stale";
+    startGame(container, makeDoc(), { initialState: createGame(), adaptiveNoteElement: note });
+    assert.equal(note.textContent, "");
+  });
+});
 
 // REQ: captured_pieces
 describe("captured panel wiring", () => {

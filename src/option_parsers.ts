@@ -2,7 +2,7 @@
 // setup controls. Shared by the server (strict validation) and the client
 // (control values). Importing this module pulls in no engine or analysis
 // code, so the client bundle can use it freely.
-import type { OpponentKind } from "./controller.ts";
+import type { Challenge, OpponentKind } from "./controller.ts";
 
 export type EngineLevel = 1 | 2 | 3 | 4 | 5;
 
@@ -11,9 +11,15 @@ export function parseEngineLevel(value: unknown): EngineLevel {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
 }
 
-// REQ: engine_opponent
+// REQ: engine_opponent, adaptive_opponent
 export function parseOpponentKind(value: unknown): OpponentKind {
-  return value === "stockfish" || value === "maia" ? value : "classic";
+  return value === "stockfish" || value === "maia" || value === "maia-adaptive" ? value : "classic";
+}
+
+// REQ: adaptive_opponent - the challenge setting validates strictly and
+// defaults to an even game.
+export function parseChallenge(value: unknown): Challenge {
+  return value === "easier" || value === "harder" ? value : "even";
 }
 
 // REQ: engine_opponent

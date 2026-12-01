@@ -408,6 +408,47 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: adaptive_opponent - a new adaptive game bakes the picked level
+  // into maiaRating and shows the level plus its reason, with no
+  // internal keys.
+  it("shows the picked level and its reason for a new adaptive game", async () => {
+    const newGameButton = makeSquare();
+    const mode = makeSquare();
+    mode.value = "two-player";
+    const engine = makeSquare();
+    engine.value = "classic";
+    const rating = makeSquare();
+    rating.value = "1500";
+    const challenge = makeSquare();
+    challenge.value = "even";
+    const note = makeSquare();
+    const { stop } = await boot({
+      newGameElement: newGameButton,
+      modeElement: mode,
+      engineElement: engine,
+      ratingElement: rating,
+      challengeElement: challenge,
+      adaptiveNoteElement: note,
+    });
+    try {
+      mode.value = "white";
+      engine.value = "maia-adaptive";
+      rating.value = "1400";
+      newGameButton.click();
+      await tick();
+      await tick();
+      const text = note.textContent ?? "";
+      assert.match(text, /Maia 1400/);
+      assert.match(text, /för lite data ännu/);
+      assert.ok(!text.includes("maia-adaptive"), `no internal opponent key: ${text}`);
+      const sent = calls.filter((call) => call.type === "newGame");
+      assert.equal(sent.length, 1);
+      assert.equal((sent[0] as { challenge?: string }).challenge, "even");
+    } finally {
+      stop();
+    }
+  });
+
   it("opens the profile page from the menu and renders it read-only", async () => {
     const menu = makeSquare();
     const profile = makeSquare();

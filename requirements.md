@@ -881,6 +881,53 @@ coachShown, failed/aborted hints keep it clean),
 tests/server_game.test.ts (a reference-client move carries the help
 flags and coachShown).
 
+## adaptive_opponent
+
+The computer can play as adaptive Maia ("Maia – anpassad efter min
+profil") instead of a fixed engine. When a vs-computer game starts, the
+server picks the nearest Maia level (600–2600, ties up) to anchor +
+result adjustment + challenge, where the anchor is the profile rating
+estimate, the adjustment is +200 after two straight wins or −200 after
+two straight losses (draws do not count, capped at ±400 from the anchor
+and reset when the anchor moves a full level), and the challenge setting
+adds −200 for Lättare, +0 for Jämn (default), or +200 for Svårare. With
+too little profile data (under 20 clean moves) the manual Maia rating is
+used and the game says so. The picked level is baked into the game's Maia
+rating so every engine path keeps working unchanged, and it stays fixed
+for the whole game, including undo and redo.
+The game view names the picked level and its reason at game start, e.g.
+"Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag)". A
+finished adaptive game (checkmate or stalemate; abandoned games and
+games ended before the first move do not count) records result, level,
+anchor, adjustment, challenge, plies, and time in data/adaptive.db — a
+new file, existing data untouched. A same-session undo followed by redo
+records only once. The profile page gains a Motståndare section with the
+last games' picked levels and results plus how the next level is
+computed, all in plain words with no internal keys. The coach feedback
+names an adaptive opponent as a plain fact. New games carry a challenge
+(default Jämn); unknown challenges and opponents are rejected with 400.
+The challenge is saved with the game; old saves default to even. No
+engine work is involved in picking the level.
+
+Covered by: tests/adaptive.test.js (nearest level with ties up and
+clamping, fallback without an anchor, adjustment steps and caps, reset
+on anchor move, draw handling, invalid results rejected, store
+round-trips and newest-first listings, summaries and explanations),
+tests/server_adaptive.test.js (fallback level baked in at game start,
+level fixed across move and undo, finished mates recorded, abandoned
+and pre-move games ignored, redo-after-undo recorded once, two-player
+stays manual, invalid input rejected),
+tests/controller.test.ts (adaptive setup round-trips through saves, old
+saves default to an even manual game, picked level note and challenge
+sync on boot),
+tests/thin_client.test.ts (picked level and reason shown for a new
+adaptive game, challenge sent with the move, no internal keys),
+tests/profile_page.test.ts (Motståndare section with levels, results,
+and reasons; skipped without adaptive data),
+tests/opponent.test.ts (maia-adaptive parses as itself, challenge
+parsing defaults to even),
+tests/coach_feedback.test.js (adaptive opponent named as plain fact).
+
 ## coverage_report
 
 The test report in git is always current: `npm run test:report` runs the
