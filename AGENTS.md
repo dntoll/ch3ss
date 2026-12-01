@@ -42,7 +42,7 @@ Project: chess app.
 
 - After each local test run, write a UTF-8 JSON report to
   `.trumpet/test-report.json` relative to the repository root, even if tests
-  fail. Keep the report Git-ignored. Use the repository's existing test tools.
+  fail. Commit the report to the repository. Use the repository's existing test tools.
 - Set `schemaVersion` to `1`, `commit` to the full Git commit ID checked out
   for the run, and `dirty` to whether the working tree or index contained
   uncommitted changes when the run started.
