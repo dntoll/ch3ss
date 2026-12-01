@@ -707,7 +707,8 @@ move}, plus the eval
 loss in centipawns from the mover's perspective, plus the same loss in
 Lichess win-chance points (shared server/win_percent.js: K =
 0.00368208, mates as 100/0, classes bra/onoggrannhet/misstag/grovt
-misstag at 5/10/15 points — Lichess itself uses 10/20/30):
+misstag at 5/10/15 points — the same as Lichess, whose winning chances
+live on the -1..1 scale with judgements at 0.1/0.2/0.3):
 
 - pjassakerhet: every move; success means the opponent cannot win more
   material after the move than the move itself won (best new SEE minus

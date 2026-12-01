@@ -2,19 +2,21 @@
 // tag and the coach's last-move verdict, so the two always agree.
 //
 // Model (Lichess, https://lichess.org/page/accuracy and lila
-// modules/tree/src/main/Advice.scala): win% = 50 + 50 * (2 / (1 +
+// ui/lib/src/ceval/winningChances.ts): win% = 50 + 50 * (2 / (1 +
 // exp(-K * cp)) - 1 with K = 0.00368208. The constant replaced -0.004 in
-// lichess-org/lila#11148 ("More accurate winning chance weight"); mates
-// count as 100 / 0 for the side to move (lila handles mates separately in
-// MateAdvice; we fold them in so every move has one number).
+// lichess-org/lila#11148 ("More accurate winning chance weight").
 //
-// Lichess judgements (lila Advice.scala, winningChanceJudgements, on the
-// win-chance drop in fractions of 1): Inaccuracy >= 0.1, Mistake >= 0.2,
-// Blunder >= 0.3, i.e. 10/20/30 percentage points. We deliberately use
-// the more sensitive 5/10/15 points below (mission decision): with cp
-// scores, 50 cp is ~4.6 points at equality, 100 cp ~9.1 points and
-// 300 cp ~25 points, so our bands sit near the lichess 50/100 cp lines
-// but call a blunder earlier.
+// Lichess winning chances live on the -1..1 scale (lila
+// winningChances.ts: rawWinningChances, "1 infinitely winning, -1
+// infinitely losing"). The judgements (lila
+// modules/tree/src/main/Advice.scala, winningChanceJudgements on the
+// win-chance drop) are Inaccuracy >= 0.1, Mistake >= 0.2, Blunder >= 0.3,
+// i.e. 5/10/15 percentage points - exactly the bands below (our winPct
+// multiplies the same logistic by 50, so the classes coincide).
+//
+// Mates count as 100 / 0 for the side to move (lila handles mates
+// separately in MateAdvice and maps wide mates to cp; we fold mates in
+// so every move has one number).
 const WIN_PCT_K = 0.00368208;
 
 const LIMITS = [
