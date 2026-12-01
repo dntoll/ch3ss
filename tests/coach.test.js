@@ -1,4 +1,4 @@
-// REQ: coach_teacher - the server builds the prompt from session data
+// REQ: coach_feedback - the server builds the prompt from session data
 // only: history, engine analysis, level and color.
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -112,7 +112,7 @@ describe("coach prompt", () => {
   });
 });
 
-// REQ: coach_teacher - prompten nämner bindningar, taktiska motiv och vad
+// REQ: coach_feedback - prompten nämner bindningar, taktiska motiv och vad
 // ett drag ger, tar och lämnar efter sig, i ord i stället för siffror.
 describe("coach tactics and best-move detail", () => {
   it("names pins, mates, captures and checks in words", () => {
@@ -170,15 +170,7 @@ describe("coach tactics and best-move detail", () => {
   });
 });
 
-describe("legacy coach endpoint", () => {
-  it("points at the session endpoint with 410", async () => {
-    const res = await post("/api/coach", { fen: "x" });
-    assert.equal(res.status, 410);
-    assert.match(res.payload, /sessions\/:id\/coach/);
-  });
-});
-
-// REQ: coach_teacher - prompten byggs med vitt perspektiv, svenska
+// REQ: coach_feedback - prompten byggs med vitt perspektiv, svenska
 // dragbeskrivningar, analysfakta och klartext i stället för etiketter.
 const TARGET_FEN = "rnb1k1r1/pp3pp1/3pp3/1P5p/2P4P/P1BQ1N2/5PP1/3RK2R w K - 0 1";
 
@@ -334,7 +326,7 @@ describe("coach prompt underlag", () => {
   });
 });
 
-// REQ: coach_teacher - faktaunderlaget härleds från ställningen (utan att
+// REQ: coach_feedback - faktaunderlaget härleds från ställningen (utan att
 // ändra analysmodulen): oskyddade pjäser via effektiva försvarare,
 // angrepp via kontrollskiften för bästa draget.
 const coachFacts = require("../server/coach_facts.js");
@@ -444,7 +436,7 @@ describe("coach facts derivation", () => {
   });
 });
 
-// REQ: coach_teacher - richer facts for the model: real White-perspective
+// REQ: coach_feedback - richer facts for the model: real White-perspective
 // scores (UCI scores are from the side to move), status, material, the
 // mover's chances, the opponent's threats and the last move's consequences.
 async function loadModules() {

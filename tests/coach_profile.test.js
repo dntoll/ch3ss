@@ -117,7 +117,7 @@ describe("coach profile section", () => {
     assert.ok(prompt.includes("Spelarprofilen"), "instructions use the profile");
   });
 
-  it("changes the cache key when the profile changes", async () => {
+  it("changes the feedback cache key when the profile changes", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chess-coach-cache-"));
     const logPath = path.join(dir, "coach.jsonl");
     const seen = [];
@@ -130,17 +130,38 @@ describe("coach profile section", () => {
     };
     const instance = coach.createCoach({ provider, logPath });
     try {
-      const base = input();
-      const first = await instance.advise(base);
+      // REQ: coach_feedback - the profile feeds the feedback cache key.
+      const base = {
+        sessionId: "s1",
+        fenBefore: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1",
+        fenNow: "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 1",
+        history: [],
+        move: null,
+        reply: null,
+        profile: profile(),
+        level: 3,
+        humanColor: "white",
+        opponent: "classic",
+        maiaRating: 1500,
+        mode: "vs-computer",
+      };
+      const first = await instance.feedback(base);
       assert.equal(first.debug.cached, false);
-      const same = await instance.advise({ ...base });
+      const same = await instance.feedback({ ...base });
       assert.equal(same.debug.cached, true, "same profile hits the cache");
-      const changed = await instance.advise({
+      const changed = await instance.feedback({
         ...base,
         profile: profile({ cleanMoves: 1 }),
       });
       assert.equal(changed.debug.cached, false, "changed profile misses the cache");
       assert.ok(!changed.debug.prompt.includes("pjassakerhet"));
+      const logged = fs
+        .readFileSync(logPath, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      assert.ok(logged.length >= 3);
+      for (const entry of logged) assert.equal(entry.kind, "feedback");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

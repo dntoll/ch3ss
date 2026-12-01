@@ -18,7 +18,7 @@ export interface ViewPrefs {
   readonly showOverload: boolean;
   readonly showStockfishHints: boolean;
   readonly showMaiaHints: boolean;
-  readonly showCoachHints: boolean;
+  readonly showFeedback: boolean;
   readonly showPreview: boolean;
 }
 
@@ -34,7 +34,7 @@ export function viewPrefsOf(state: GameState): ViewPrefs {
     showOverload: state.showOverload,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
-    showCoachHints: state.showCoachHints,
+    showFeedback: state.showFeedback,
     showPreview: state.showPreview,
   };
 }
@@ -68,7 +68,6 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
       "showOverload",
       "showStockfishHints",
       "showMaiaHints",
-      "showCoachHints",
     ] as const) {
       if (!isBool(data[key])) return null;
     }
@@ -76,6 +75,11 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
     // before the setting existed have no value and keep the rest, while
     // a non-boolean value still invalidates the setup.
     if (data.showPreview !== undefined && !isBool(data.showPreview)) return null;
+    // REQ: coach_feedback - old setups with the coach toggle on get
+    // feedback on; a missing field stays off like other new toggles.
+    if (data.showFeedback !== undefined && !isBool(data.showFeedback)) return null;
+    const showFeedback =
+      data.showFeedback === true || (data.showFeedback === undefined && data.showCoachHints === true);
     return {
       orientation: data.orientation,
       autoFlip: data.autoFlip as boolean,
@@ -87,7 +91,7 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
       showOverload: data.showOverload as boolean,
       showStockfishHints: data.showStockfishHints as boolean,
       showMaiaHints: data.showMaiaHints as boolean,
-      showCoachHints: data.showCoachHints as boolean,
+      showFeedback,
       showPreview: data.showPreview === true,
     };
   } catch {

@@ -39,7 +39,7 @@ const PREFS: ViewPrefs = {
   showOverload: false,
   showStockfishHints: true,
   showMaiaHints: false,
-  showCoachHints: true,
+  showFeedback: true,
   showPreview: true,
 };
 
@@ -103,6 +103,41 @@ describe("view preferences", () => {
     saveViewPrefs(storage, PREFS);
     const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
     raw.showPreview = "yes";
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.equal(loadViewPrefs(storage), null);
+  });
+
+  // REQ: coach_feedback - old setups with the coach toggle on get
+  // feedback on; missing or non-boolean feedback flags stay off without
+  // discarding the setup.
+  it("migrates the old coach toggle to feedback", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    delete raw.showFeedback;
+    raw.showCoachHints = true;
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.equal(loadViewPrefs(storage)?.showFeedback, true);
+    raw.showCoachHints = false;
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.equal(loadViewPrefs(storage)?.showFeedback, false);
+  });
+
+  it("defaults a missing feedback flag to off without discarding the setup", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    delete raw.showFeedback;
+    delete raw.showCoachHints;
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.deepEqual(loadViewPrefs(storage), { ...PREFS, showFeedback: false });
+  });
+
+  it("returns null when the feedback flag is not a boolean", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    raw.showFeedback = "yes";
     storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
     assert.equal(loadViewPrefs(storage), null);
   });

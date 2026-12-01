@@ -150,7 +150,7 @@ describe("engine hint rows", () => {
     assert.equal(element.children.length, 0);
   });
 
-  // REQ: coach_teacher
+  // REQ: coach_feedback
   it("renders the teacher row after the engine rows", () => {
     const element = makeFakeElement();
     renderEngineHints(element, fakeDoc, {
@@ -163,7 +163,7 @@ describe("engine hint rows", () => {
     assert.equal(element.children[1].textContent, "Bra spelat!");
   });
 
-  // REQ: coach_teacher
+  // REQ: coach_feedback
   it("skips the teacher row without advice", () => {
     const element = makeFakeElement();
     renderEngineHints(element, fakeDoc, { stockfish: null, maia: null, coach: null });

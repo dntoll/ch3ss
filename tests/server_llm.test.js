@@ -1,4 +1,4 @@
-// REQ: coach_teacher - the model call sits behind a provider interface:
+// REQ: coach_feedback - the model call sits behind a provider interface:
 // a flagged fake while no key is configured, otherwise an
 // OpenAI-compatible HTTP call. The key never reaches logs or the client.
 const { describe, it } = require("node:test");

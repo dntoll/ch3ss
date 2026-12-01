@@ -1,4 +1,4 @@
-// REQ: coach_teacher - position facts for the coach prompt, derived from
+// REQ: coach_feedback - position facts for the coach prompt, derived from
 // the authoritative state plus the cached render payload and the engine
 // analyses. Everything returned is plain JSON (algebraic squares, English
 // SAN); server/coach.js turns it into Swedish prompt text. The analysis
@@ -61,7 +61,7 @@ function stepRights(rights, board, move) {
   };
 }
 
-// REQ: coach_teacher - history with from/to squares and moved pieces, so
+// REQ: coach_feedback - history with from/to squares and moved pieces, so
 // every move renders as "e4 (bonde e2→e4)". Snapshots store the position
 // before each move; the move itself lives on the following state.
 function describeHistory(state) {
@@ -117,7 +117,7 @@ function unprotectedSquares(modules, board) {
   return out;
 }
 
-// REQ: coach_teacher - what the best move attacks (enemy pieces on squares
+// REQ: coach_feedback - what the best move attacks (enemy pieces on squares
 // the mover newly controls) and protects (rescued pieces plus own pieces
 // the mover newly defends), e.g. "Dh7 angriper oskyddat torn g8 och
 // bonde g7".
@@ -216,7 +216,7 @@ function describeBestMove(modules, state, fen, best, bestSan, unprotected) {
   };
 }
 
-// REQ: coach_teacher - resolve the engine's UCI best line to SAN with
+// REQ: coach_feedback - resolve the engine's UCI best line to SAN with
 // squares and pieces (up to three plies), so no LAN reaches the prompt.
 function describeBestLine(modules, state, payload, best) {
   const pv = best?.pv ?? [];
@@ -273,7 +273,7 @@ function other(color) {
   return color === "white" ? "black" : "white";
 }
 
-// REQ: coach_teacher - UCI scores are from the side to move; the prompt
+// REQ: coach_feedback - UCI scores are from the side to move; the prompt
 // promises White's perspective, so flip them when Black is to move.
 function toWhiteScore(score, turn) {
   if (score === null || score === undefined) return null;
@@ -373,7 +373,7 @@ function materialJson(modules, board) {
   return out;
 }
 
-// REQ: coach_teacher - check/mate/stalemate, material, the side to move's
+// REQ: coach_feedback - check/mate/stalemate, material, the side to move's
 // tactical chances, the opponent's threats and x-rays for the live
 // position. analyzePosition's threats are the opponent's (moves by the
 // side not to move); findThreats(board, mover) gives the mover's chances.
@@ -405,7 +405,7 @@ function describePosition(modules, state, fen) {
   };
 }
 
-// REQ: coach_teacher - the last move played: who played it, how the
+// REQ: coach_feedback - the last move played: who played it, how the
 // evaluation changed for that side, whether it was the engine's first
 // choice, and what it left behind (pieces left hanging or less defended,
 // pins made or broken, and what it allowed the opponent).
@@ -466,7 +466,7 @@ function describeLastMove(modules, state, recentAnalyses, current) {
   };
 }
 
-// REQ: coach_teacher - the whole prompt input: history, best move and
+// REQ: coach_feedback - the whole prompt input: history, best move and
 // line, Maia moves, recent positions (with corrected FENs) and position
 // facts. Pure function of the position, the payload and the analyses.
 function buildCoachFacts(modules, state, payload, current, pastEntries, recentAnalyses) {
@@ -580,4 +580,7 @@ function buildCoachFacts(modules, state, payload, current, pastEntries, recentAn
   };
 }
 
-module.exports = { buildCoachFacts, toWhiteScore };
+// describeLastMove, describePosition and describeHistory are also the
+// building blocks for post-move feedback: the player's move is described
+// from a shifted window (see feedbackAdvice in sessions.js).
+module.exports = { buildCoachFacts, toWhiteScore, describeLastMove, describePosition, describeHistory };

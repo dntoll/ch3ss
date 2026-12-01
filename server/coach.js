@@ -1,4 +1,4 @@
-// REQ: coach_teacher - the server-side teacher. The prompt is built here
+// REQ: coach_feedback - the server-side teacher. The prompt is built here
 // from session data only: full move history, engine analysis for the
 // current and recent positions (Stockfish score plus best line, Maia move
 // probabilities), position facts (hanging and unprotected pieces, pins,
@@ -79,7 +79,7 @@ function fenPieces(fen) {
   return out;
 }
 
-// REQ: coach_teacher - the side to move always comes from the FEN.
+// REQ: coach_feedback - the side to move always comes from the FEN.
 function sideToMoveSv(fen) {
   return String(fen).split(" ")[1] === "b" ? "svart" : "vit";
 }
@@ -97,7 +97,7 @@ function swedishSan(san) {
   return out;
 }
 
-// REQ: coach_teacher - every move reads "Dh7 (dam d3→h7)": Swedish SAN
+// REQ: coach_feedback - every move reads "Dh7 (dam d3→h7)": Swedish SAN
 // with the piece name and squares, never LAN.
 function formatMove(move, pieces) {
   if (move === null || move === undefined) return "";
@@ -106,7 +106,7 @@ function formatMove(move, pieces) {
   if (!move.from || !move.to) return san;
   const piece = move.piece ?? pieces.get(move.from) ?? null;
   const name = piece !== null ? pieceSv(piece.type) : "pjäs";
-  // REQ: coach_teacher - captures name both pieces ("Lxc7 (löpare d8 slår
+  // REQ: coach_feedback - captures name both pieces ("Lxc7 (löpare d8 slår
   // bonde c7)") so the model cannot mistake the mover for the victim.
   const captured = move.captured ?? move.capture ?? null;
   if (captured) return `${san} (${name} ${move.from} slår ${pieceSv(captured.type)} ${move.to})`;
@@ -118,7 +118,7 @@ function joinSv(words) {
   return `${words.slice(0, -1).join(", ")} och ${words[words.length - 1]}`;
 }
 
-// REQ: coach_teacher - every evaluation from White's perspective, in
+// REQ: coach_feedback - every evaluation from White's perspective, in
 // Swedish words.
 function evaluationText(score) {
   if (score === null || score === undefined) return "ingen utvärdering";
@@ -235,7 +235,7 @@ function overloadText(overload, pieces) {
     .join("; ");
 }
 
-// REQ: coach_teacher - what the best move attacks and protects, with
+// REQ: coach_feedback - what the best move attacks and protects, with
 // piece names: "Dh7 angriper oskyddat torn g8 och bonde g7".
 function bestDetailText(detail, pieces, opponentName) {
   if (!detail) return [];
@@ -293,7 +293,7 @@ function pieceCountsText(counts) {
   return parts.length === 0 ? "bara kungen" : joinSv(parts);
 }
 
-// REQ: coach_teacher - material balance in pawn units plus the pieces left.
+// REQ: coach_feedback - material balance in pawn units plus the pieces left.
 function materialText(material) {
   if (!material) return null;
   const white = material.white.total;
@@ -368,7 +368,7 @@ function sideName(color) {
   return color === "black" ? "svart" : "vit";
 }
 
-// REQ: coach_teacher - the last move: who, how the evaluation moved for
+// REQ: coach_feedback - the last move: who, how the evaluation moved for
 // that side, how it compares with the engine's first choice, and what it
 // left behind or allowed.
 function lastMoveLines(last, pieces, input) {
@@ -538,12 +538,12 @@ function profileSection(profile, toMoveIsPlayer, position) {
   return lines;
 }
 
-// REQ: coach_teacher - the full prompt. History, current position with its
+// REQ: coach_feedback - the full prompt. History, current position with its
 // engine analysis and position facts, best move with what it attacks and
 // protects, recent positions with theirs, and the player's color, rating
 // and opponent in plain text: everything the model needs, nothing the
 // client wrote.
-// REQ: coach_teacher - the instructions to the model. The facts below them
+// REQ: coach_feedback - the instructions to the model. The facts below them
 // are computed (engines + analysis module) and authoritative.
 const INSTRUCTIONS = [
   "Du är en schacklärare som coachar en spelare under ett parti. Målet är att spelaren ska lära sig att tänka själv, inte bara få rätt drag.",
@@ -566,15 +566,15 @@ const INSTRUCTIONS = [
   "- Nämn inte siffervärderingar, FEN, motornamn eller motortermer. Avslöja aldrig att du är en språkmodell.",
 ];
 
-// REQ: coach_teacher - the full prompt: instructions, then facts grouped
-// for the model. History, current position with check/mate status,
-// material and evaluation, the last move with its consequences, the side
-// to move's chances (best move with what it attacks and protects, winning
-// captures, mates), the opponent's threats, piece safety, human move
-// probabilities and recent evaluations, with the player's color, rating
-// and opponent in plain text: everything the model needs, nothing the
-// client wrote.
-function buildCoachPrompt(input) {
+// REQ: coach_feedback - the prompt facts grouped for the model. History,
+// current position with check/mate status, material and evaluation, the
+// last move with its consequences, the side to move's chances (best move
+// with what it attacks and protects, winning captures, mates), the
+// opponent's threats, piece safety, human move probabilities and recent
+// evaluations, with the player's color, rating and opponent in plain
+// text: everything the model needs, nothing the client wrote. Shared by
+// the hint prompt; the feedback prompt never sees these facts.
+function coachFactsLines(input) {
   const pieces = fenPieces(input.fen);
   const side = sideToMoveSv(input.fen);
   const position = input.position ?? null;
@@ -582,8 +582,6 @@ function buildCoachPrompt(input) {
     (input.mode === undefined || input.mode === "vs-computer") &&
     (input.humanColor === "black" ? "svart" : "vit") === side;
   const lines = [
-    ...INSTRUCTIONS,
-    "",
     "# Spelaren",
     playerText(input),
     "",
@@ -644,7 +642,141 @@ function buildCoachPrompt(input) {
   if (position) lines.push(`Röntgenangrepp: ${xrayText(position.xrays, pieces)}.`);
 
   lines.push("", "# Tidigare ställningar", recentText(input.recents, pieces));
+  return lines;
+}
+
+// REQ: coach_feedback - the full prompt: instructions, then the shared
+// facts. Byte-identical to before the split so existing prompt tests
+// keep pinning the same output.
+function buildCoachPrompt(input) {
+  return [...INSTRUCTIONS, "", ...coachFactsLines(input)].join("\n");
+}
+
+// REQ: coach_feedback - instructions for the post-move feedback. The
+// facts below them describe ONLY the position before the player's move,
+// the move itself, and the opponent's reply: nothing about the current
+// position may reach the prompt (see filterFeedbackFacts), and the
+// instruction repeats the ban so a future facts change stays caught.
+const INSTRUCTIONS_FEEDBACK = [
+  "Du är en schacklärare som ger återkoppling efter ett drag. Spelaren har just spelat, motståndaren har svarat, och det är spelarens tur igen.",
+  "Underlaget nedan beskriver BARA ställningen före spelarens drag, själva draget och motståndarens svar. Det innehåller ingenting om den aktuella ställningen: inga bästa drag, inga hot, inga lönsamma slag och ingen bedömning av läget nu. Hitta inte på något om den aktuella ställningen.",
+  "",
+  "Så här svarar du:",
+  "- Svara på svenska, i 1–3 korta meningar, direkt till spelaren (du).",
+  "- Kommentera bara draget som redan är spelat: hur bra det var jämfört med motorns förstaval, vad det lämnade hängande eller sämre skyddat, vad det tillät motståndaren och om svaret utnyttjade det.",
+  "- Spelarens bättre alternativ i ställningen FÖRE draget får nämnas, för det är historia.",
+  "- Nämn aldrig något om nästa drag: inga förslag, antydningar, bästa drag, hot att spela eller mattbilder i den aktuella ställningen.",
+  "- Anpassa förklaringen efter spelarens rating i Spelarprofilen. Nämn en svaghet bara om draget passar mönstret.",
+  "- Nämn inte siffervärderingar, FEN, motornamn eller motortermer. Avslöja aldrig att du är en språkmodell.",
+];
+
+// REQ: coach_feedback - the profile snippet for feedback: rating plus
+// weak skills with enough data (at least 10 occasions, the same floor
+// the profile page and the coach's strength/weakness lines use). Never
+// occasion notes: those describe the live position, which the feedback
+// prompt must not see.
+function feedbackProfileLines(profile, attributable) {
+  if (attributable !== true) {
+    return ["- Parti mellan två spelare: koppla inte draget till profilen."];
+  }
+  if (profile === null || profile === undefined || typeof profile.cleanMoves !== "number") {
+    return ["- Ingen profil ännu."];
+  }
+  const lines = [`- Spelade rena drag: ${profile.cleanMoves}.`];
+  const rating = profile.ratingEstimate;
+  if (rating !== null && rating !== undefined && rating.rating !== null && rating.rating !== undefined) {
+    lines.push(`- Rating: ~${rating.rating} (±${rating.uncertainty}, ${rating.moves} drag).`);
+  } else {
+    lines.push("- Rating: För lite data ännu.");
+  }
+  const weak = PROFILE_SKILL_ORDER.map((key) => ({
+    name: PROFILE_SKILL_NAMES[key],
+    ...(profile.skills?.[key] ?? {}),
+  })).filter((skill) => (skill.occasions ?? 0) >= 10 && (skill.recentRate ?? skill.rate ?? 1) < 0.5);
+  if (weak.length === 0) {
+    lines.push("- Inga tydliga svagheter med tillräckligt med data.");
+  } else {
+    for (const skill of weak) {
+      const rate = skill.recentRate ?? skill.rate ?? 0;
+      const n = skill.recentN ?? skill.occasions ?? 0;
+      const misses = n - Math.round(rate * n);
+      lines.push(`- Svaghet: ${skill.name} – missar i ${misses} av ${n} fall den senaste tiden.`);
+    }
+  }
+  return lines;
+}
+
+// REQ: coach_feedback - the opponent's reply in words: who replied, the
+// move, what it won, and whether it exploited what the player's move
+// allowed. All of it is history, never the current position.
+function replyLines(reply, input, pieces) {
+  if (reply === null || reply === undefined) return ["- Motståndaren har inte svarat ännu."];
+  const lines = [`- ${sideLabel(reply.mover, input)} svarade ${formatMove(reply, pieces)}.`];
+  if (reply.gained > 0) lines.push(`- Svaret vann material (ungefär ${unitsText(reply.gained)}).`);
+  if (reply.exploited === true) {
+    const what =
+      reply.exploitedPiece !== null && reply.exploitedPiece !== undefined
+        ? `${pieceSv(reply.exploitedPiece.type)} på ${reply.exploitedSquare}`
+        : `${reply.exploitedSquare ?? ""}`.trim();
+    lines.push(`- Svaret utnyttjade ditt drag: slog ${what}.`);
+  }
+  return lines;
+}
+
+// REQ: coach_feedback - the full feedback prompt: instructions, the
+// player, the weak-skill profile snippet, the player's last move with
+// its verdict and consequences, and the opponent's reply. The before-move
+// FEN grounds the squares; history and the better pre-move alternative
+// are history and may be named. No current-position facts by
+// construction: input has no fields for them.
+function buildFeedbackPrompt(input) {
+  const pieces = fenPieces(input.fenBefore);
+  const lines = [
+    ...INSTRUCTIONS_FEEDBACK,
+    "",
+    "# Spelaren",
+    playerText(input),
+    "",
+    "# Spelarprofil",
+    ...feedbackProfileLines(input.profile, input.mode === "vs-computer" || input.mode === undefined),
+    "",
+    "# Ditt senaste drag",
+    `Ställning före draget (FEN): ${input.fenBefore}`,
+    `Drag spelade: ${historyText(input.history, pieces)}`,
+    ...lastMoveLines(input.move, pieces, input),
+    "",
+    "# Motståndarens svar",
+    ...replyLines(input.reply, input, pieces),
+  ];
   return lines.join("\n");
+}
+
+// REQ: coach_feedback - the server-side leak guard for the current
+// position. Consequence squares of the player's move that are still
+// "hot" now (a winning capture, a threat, or a hanging piece for the
+// player, or a live mate threat from the opponent) are dropped before
+// the prompt is built: naming them would hint at the next move. Only
+// settled consequences (exploited or resolved by the reply) reach the
+// model. The verdict and the better pre-move alternative always pass.
+function filterFeedbackFacts(move, current) {
+  const forbidden = new Set([
+    ...(current.chanceSquares ?? []),
+    ...(current.oppThreatSquares ?? []),
+    ...(current.hangingSquares ?? []),
+  ]);
+  const hit = (square) => square !== null && square !== undefined && forbidden.has(square);
+  const captures = (move.allowed?.captures ?? []).filter((capture) => !hit(capture.to));
+  const mateIn1 = current.oppMateNow === true ? [] : [...(move.allowed?.mateIn1 ?? [])];
+  const mateIn2 = current.oppMateNow === true ? [] : [...(move.allowed?.mateIn2 ?? [])];
+  return {
+    ...move,
+    leftHanging: (move.leftHanging ?? []).filter((square) => !hit(square)),
+    lessDefended: (move.lessDefended ?? []).filter((square) => !hit(square)),
+    createsPins: (move.createsPins ?? []).filter(
+      (pin) => !hit(pin.pinned) && !hit(pin.pinner) && !hit(pin.target),
+    ),
+    allowed: { captures, mateIn1, mateIn2 },
+  };
 }
 
 function profileKeyOf(profile) {
@@ -669,20 +801,24 @@ function profileKeyOf(profile) {
   };
 }
 
-function cacheKeyOf(input, providerName) {
+// REQ: coach_feedback - the feedback cache key: the post-reply position
+// plus the two moves, history, level and profile. The kind tag keeps it
+// apart from hint and coach answers.
+function feedbackKeyOf(input, providerName) {
   return crypto
     .createHash("sha256")
     .update(
       JSON.stringify({
-        fen: input.fen,
+        kind: "feedback",
+        fen: input.fenNow,
         history: input.history,
+        move: input.move?.san,
+        reply: input.reply?.san,
         level: input.level,
         maiaRating: input.maiaRating,
         humanColor: input.humanColor,
         opponent: input.opponent,
         mode: input.mode,
-        score: input.stockfish?.score,
-        best: input.bestMove,
         profile: profileKeyOf(input.profile),
         provider: providerName,
       }),
@@ -700,17 +836,20 @@ function createCoach({ provider = null, logPath = null } = {}) {
   const cache = new Map();
   const resolvedLogPath = () => logPath ?? defaultLogPath();
 
-  async function advise(input) {
+  // One cache plus one log shape for every kind: the key always carries
+  // the kind, and every log post names it, so feedback and hint answers
+  // never share entries.
+  async function runKind(kind, input, key, prompt, logFen) {
     const started = Date.now();
     const providerName = resolvedProvider.name;
-    const key = cacheKeyOf(input, providerName);
     const cached = cache.get(key);
     if (cached !== undefined) {
       const hit = { ...cached, debug: { ...cached.debug, cached: true } };
       await appendLog(resolvedLogPath(), {
         ts: new Date().toISOString(),
+        kind,
         sessionId: input.sessionId,
-        fen: input.fen,
+        fen: logFen,
         moves: input.history.length,
         aiLevel: input.level,
         humanColor: input.humanColor,
@@ -722,7 +861,6 @@ function createCoach({ provider = null, logPath = null } = {}) {
       });
       return hit;
     }
-    const prompt = buildCoachPrompt(input);
     const answer = await resolvedProvider.complete(prompt);
     const result = {
       text: answer,
@@ -733,8 +871,9 @@ function createCoach({ provider = null, logPath = null } = {}) {
     cache.set(key, result);
     await appendLog(resolvedLogPath(), {
       ts: new Date().toISOString(),
+      kind,
       sessionId: input.sessionId,
-      fen: input.fen,
+      fen: logFen,
       moves: input.history.length,
       aiLevel: input.level,
       humanColor: input.humanColor,
@@ -747,7 +886,26 @@ function createCoach({ provider = null, logPath = null } = {}) {
     return result;
   }
 
-  return { advise, buildCoachPrompt };
+  // REQ: coach_feedback - feedback answers share the cache and log shape
+  // with their own kind tag, so they never collide with hint answers.
+  async function feedback(input) {
+    const providerName = resolvedProvider.name;
+    return runKind(
+      "feedback",
+      input,
+      feedbackKeyOf(input, providerName),
+      buildFeedbackPrompt(input),
+      input.fenNow,
+    );
+  }
+
+  return { feedback, buildCoachPrompt, buildFeedbackPrompt, filterFeedbackFacts };
 }
 
-module.exports = { buildCoachPrompt, createCoach, defaultLogPath };
+module.exports = {
+  buildCoachPrompt,
+  buildFeedbackPrompt,
+  filterFeedbackFacts,
+  createCoach,
+  defaultLogPath,
+};

@@ -328,6 +328,34 @@ export interface ProfilePayload {
 
 const PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
 
+// REQ: coach_feedback - the client-side gate mirroring the server: the
+// player's own move sits two plies back with the opponent's reply on
+// top, or the game ended with the last move. The mover check matters:
+// without it the shape also matches the opponent's move answered by the
+// player. The server enforces the same rule. Lives here (not in the
+// controller) so the thin client bundle stays free of game logic.
+export function feedbackTarget(
+  state: Pick<GameState, "past" | "turn" | "status" | "lastMoveSan" | "mode" | "humanColor">,
+): boolean {
+  const past = state.past;
+  if (past.length >= 2 && state.lastMoveSan !== null && state.lastMoveSan !== undefined) {
+    const mover = past[past.length - 2].turn;
+    if (
+      past[past.length - 1].turn !== mover &&
+      state.turn === mover &&
+      (state.mode !== "vs-computer" || mover === state.humanColor)
+    ) {
+      return true;
+    }
+  }
+  return (
+    state.status !== "playing" &&
+    past.length >= 1 &&
+    state.lastMoveSan !== null &&
+    state.lastMoveSan !== undefined
+  );
+}
+
 export function profileViewOf(payload: ProfilePayload): ProfileView {
   return {
     cleanMoves: payload.cleanMoves,

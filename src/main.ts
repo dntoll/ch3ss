@@ -128,7 +128,7 @@ async function boot(): Promise<void> {
     ratingElement: document.getElementById("maia-rating"),
     sfHintsElement: document.getElementById("sf-hints"),
     maiaHintsElement: document.getElementById("maia-hints"),
-    coachHintsElement: document.getElementById("coach-hints"),
+    feedbackHintsElement: document.getElementById("feedback-hints"),
     coachDebugElement: document.getElementById("coach-debug"),
     debugPanelElement: document.getElementById("coach-debug-panel"),
     engineHintsElement: document.getElementById("engine-hints"),

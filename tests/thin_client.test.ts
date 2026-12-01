@@ -472,8 +472,10 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: coach_feedback - fake feedback is visibly marked and the debug
+  // view shows exactly what the model got and answered.
   it("marks fake answers and shows the debug view", async () => {
-    const coachHints = makeCheckbox();
+    const feedbackHints = makeCheckbox();
     const debugToggle = makeCheckbox();
     const panel = makeSquare();
     const engineHints = makeSquare();
@@ -487,17 +489,25 @@ describe("thin client", () => {
       }),
     })) as unknown as typeof fetch;
     try {
-      const { stop } = await boot({
-        coachHintsElement: coachHints,
+      const { container, stop } = await boot({
+        feedbackHintsElement: feedbackHints,
         coachDebugElement: debugToggle,
         debugPanelElement: panel,
         engineHintsElement: engineHints,
       });
       try {
-        coachHints.setChecked(true);
+        // Two-player moves need no engine: after Black's reply it is
+        // White's turn again with a White move to comment.
+        feedbackHints.setChecked(true);
+        squareByName(container, "e2").click();
+        squareByName(container, "e4").click();
+        await tick();
+        squareByName(container, "e7").click();
+        squareByName(container, "e5").click();
         await tick();
         await tick();
         const rows = engineHints.children.map((row) => row.textContent ?? "");
+        assert.ok(rows.some((text) => text.includes("Bra spelat!")), JSON.stringify(rows));
         assert.ok(rows.some((text) => text.includes("(demo – no AI key)")), JSON.stringify(rows));
         assert.equal(panel.textContent, "");
         debugToggle.setChecked(true);
@@ -606,6 +616,202 @@ describe("thin client", () => {
       assert.equal(pieceOn(container, "e4"), "white-pawn");
     } finally {
       stop();
+    }
+  });
+});
+
+// REQ: coach_feedback - feedback shows after the opponent replies and
+// never marks the next move as helped: the move carries coachShown false
+// with feedback on the board, and a failed fetch leaves no row behind.
+describe("thin client feedback", () => {
+  let dir: string;
+  let store: SessionStore;
+  let id: string;
+  let calls: ServerAction[];
+
+  function stubEngines() {
+    return {
+      stockfish: {
+        async analyse() {
+          return {
+            score: { cp: 20, mate: null },
+            best: { from: "e7", to: "e5" },
+            lines: [{ multipv: 3, depth: 10, score: { cp: 20, mate: null }, pv: ["e7e5"] }],
+          };
+        },
+        async play() {
+          return { move: { from: "e7", to: "e5" }, score: null };
+        },
+      },
+      maia: {
+        async analyse() {
+          return { probs: [] };
+        },
+        async play() {
+          return null;
+        },
+      },
+    };
+  }
+
+  beforeEach(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "chess-feedback-"));
+    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines() });
+    id = (await store.create()).id;
+    calls = [];
+    adoptedPast = [];
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Past lengths adopted by the client so far: waiting for them (plus
+  // UI-visible squares) means the position is really on the board, not
+  // just sent. The sender binds its own store and session id: a computer
+  // reply timer that fires after the test must never post into another
+  // test's store.
+  let adoptedPast: number[] = [];
+
+  function sender(): ThinSender {
+    const myStore = store;
+    const myId = id;
+    return async (action: ServerAction): Promise<ServerSession | null> => {
+      calls.push(action);
+      try {
+        const session = await myStore.applyAction(myId, action);
+        adoptedPast.push(session.state.past.length);
+        return { id: myId, state: session.state, analysis: session.analysis };
+      } catch {
+        return null;
+      }
+    };
+  }
+
+  async function bootFeedback(
+    extra: Record<string, unknown> = {},
+    fetchAnalysis: (fen: string) => Promise<ServerEngineAnalysis | null> = async () => null,
+  ): Promise<{ container: FakeContainer; stop: () => void }> {
+    const record = await store.get(id);
+    assert.ok(record !== null && record.analysis);
+    const initial: ServerSession = { id, state: record.state, analysis: record.analysis };
+    const container = makeContainer();
+    const stop = startClientGame(container, makeDoc(), {
+      sender: sender(),
+      initial,
+      fetchAnalysis,
+      ...(extra as object),
+    } as Parameters<typeof startClientGame>[2]);
+    await tick();
+    return { container, stop };
+  }
+
+  async function waitFor(label: string, done: () => boolean, timeoutMs = 30000): Promise<void> {
+    const start = Date.now();
+    for (;;) {
+      if (done()) return;
+      if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${label}`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  // Deterministic opening on the server: no client timers involved. The
+  // stubbed Stockfish always answers e7e5.
+  async function playOpening(): Promise<void> {
+    await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      opponent: "stockfish",
+      maiaRating: 1500,
+    });
+    await store.applyAction(id, { type: "move", from: "e2", to: "e4" });
+    await store.applyAction(id, { type: "computerMove" });
+  }
+
+  it("shows feedback after the reply and keeps the next move clean", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => ({
+      ok: true,
+      json: async () => ({
+        text: "Bra spelat!",
+        fake: true,
+        debug: { prompt: "P", answer: "Bra spelat!", provider: "fake", cached: false },
+      }),
+    })) as unknown as typeof fetch;
+    try {
+      // The opening is played on the server; the client boots straight
+      // into the post-reply position, so no timers are involved.
+      await playOpening();
+      const feedbackHints = makeCheckbox();
+      const engineHints = makeSquare();
+      const { container, stop } = await bootFeedback({
+        feedbackHintsElement: feedbackHints,
+        engineHintsElement: engineHints,
+      });
+      try {
+        feedbackHints.setChecked(true);
+        await waitFor("feedback row", () =>
+          engineHints.children.some((row) => (row.textContent ?? "").includes("Bra spelat!")),
+        );
+        squareByName(container, "g1").click();
+        squareByName(container, "f3").click();
+        await waitFor("test move", () => calls.some((call) => call.type === "move"));
+        const moves = calls.filter((call) => call.type === "move");
+        assert.equal(moves.length, 1);
+        assert.equal(
+          (moves[0] as { coachShown?: boolean }).coachShown,
+          false,
+          "feedback never marks a move as helped",
+        );
+        // Settle the position (the reply to the test move) before stopping,
+        // so no computer timer outlives the client.
+        await waitFor("quiet", () => adoptedPast.includes(4));
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("leaves no feedback row behind when the fetch fails", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => ({ ok: false, json: async () => ({}) })) as unknown as typeof fetch;
+    try {
+      await playOpening();
+      const feedbackHints = makeCheckbox();
+      const engineHints = makeSquare();
+      const { container, stop } = await bootFeedback({
+        feedbackHintsElement: feedbackHints,
+        engineHintsElement: engineHints,
+      });
+      try {
+        feedbackHints.setChecked(true);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const rows = engineHints.children.map((row) => row.textContent ?? "");
+        assert.ok(
+          rows.every((text) => !text.includes("Bra spelat!")),
+          `no feedback row: ${JSON.stringify(rows)}`,
+        );
+        squareByName(container, "g1").click();
+        squareByName(container, "f3").click();
+        await waitFor("test move", () => calls.some((call) => call.type === "move"));
+        const moves = calls.filter((call) => call.type === "move");
+        assert.equal(moves.length, 1);
+        assert.equal(
+          (moves[0] as { coachShown?: boolean }).coachShown,
+          false,
+          "a failed fetch never marks a move as helped",
+        );
+        await waitFor("quiet", () => adoptedPast.includes(4));
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
     }
   });
 });

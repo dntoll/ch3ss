@@ -219,8 +219,10 @@ export function renderEvalGraph(
 export interface EngineHintTexts {
   readonly stockfish: string | null;
   readonly maia: string | null;
-  // REQ: coach_teacher - the teacher answer renders as a third hint row.
+  // REQ: coach_feedback - post-move feedback renders as its own row; the
+  // hint answer keeps the coach row (tip button, step B).
   readonly coach?: string | null;
+  readonly feedback?: string | null;
 }
 
 export function renderEngineHints(
@@ -233,6 +235,7 @@ export function renderEngineHints(
     ["engine-hint stockfish-hint", hints.stockfish],
     ["engine-hint maia-hint", hints.maia],
     ["engine-hint coach-hint", hints.coach ?? null],
+    ["engine-hint feedback-hint", hints.feedback ?? null],
   ];
   for (const [className, text] of rows) {
     if (text === null) continue;

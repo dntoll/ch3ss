@@ -19,7 +19,7 @@ import type { EngineLevel } from "./option_parsers.ts";
 import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
 import type { AnalyseProgress, Engine } from "./engines/types.ts";
 import type { EngineScore } from "./engines/types.ts";
-import { coachRowText, fetchSessionCoach } from "./coach.ts";
+import { coachRowText, fetchSessionFeedback } from "./coach.ts";
 import {
   analyzingProgress,
   engineComputerMove,
@@ -35,7 +35,7 @@ import {
 import type { EngineHintDeps } from "./engine_client.ts";
 import { chooseRandomMove, snapshotOf } from "./engine_client.ts";
 import type { PositionSnapshot } from "./engine_client.ts";
-import { fetchProfilePayload, profileViewOf, watchForUpdates } from "./session_client.ts";
+import { feedbackTarget, fetchProfilePayload, profileViewOf, watchForUpdates } from "./session_client.ts";
 import { controlOf } from "./analysis/control.ts";
 import { diffMove } from "./analysis/diff.ts";
 import { findHanging } from "./analysis/hanging.ts";
@@ -108,9 +108,14 @@ export interface GameState {
   readonly maiaHint: string | null;
   readonly hintFen: string | null;
   readonly hintEval: HintEval | null;
-  // REQ: coach_teacher - the teacher toggle persists like the engine hint
-  // toggles; the advice itself is transient per position and refetched.
-  readonly showCoachHints: boolean;
+  // REQ: coach_feedback - the feedback toggle persists like the engine
+  // hint toggles; the feedback itself is transient per position and
+  // refetched once the opponent has replied.
+  readonly showFeedback: boolean;
+  readonly feedbackText: string | null;
+  readonly feedbackFen: string | null;
+  readonly feedbackIsDemo: boolean;
+  readonly feedbackDebug: CoachDebug | null;
   readonly coachAdvice: string | null;
   readonly coachFen: string | null;
   readonly coachIsDemo: boolean;
@@ -157,7 +162,11 @@ export function createGame(): GameState {
     maiaHint: null,
     hintFen: null,
     hintEval: null,
-    showCoachHints: false,
+    showFeedback: false,
+    feedbackText: null,
+    feedbackFen: null,
+    feedbackIsDemo: false,
+    feedbackDebug: null,
     coachAdvice: null,
     coachFen: null,
     coachIsDemo: false,
@@ -206,7 +215,7 @@ export function startNewGame(state: GameState, picks: NewGamePicks): GameState {
     showPreview: state.showPreview,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
-    showCoachHints: state.showCoachHints,
+    showFeedback: state.showFeedback,
     opponent: picks.opponent,
     maiaRating: picks.maiaRating,
   };
@@ -324,7 +333,11 @@ export function advanceAfterMove(
     maiaRating: state.maiaRating,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
-    showCoachHints: state.showCoachHints,
+    showFeedback: state.showFeedback,
+    feedbackText: null,
+    feedbackFen: null,
+    feedbackIsDemo: false,
+    feedbackDebug: null,
     stockfishHint: null,
     maiaHint: null,
     hintFen: null,
@@ -372,8 +385,12 @@ export function undoMove(state: GameState): GameState {
     past: state.past.slice(0, -1),
     future: [snapshotOf(state), ...state.future],
     animation: reverseMoves(state.lastMove),
-    // REQ: coach_teacher - advice belongs to the undone position; the new
-    // position refetches through the normal hint refresh.
+    // REQ: coach_feedback - feedback belongs to the undone position; the
+    // new position refetches through the normal feedback refresh.
+    feedbackText: null,
+    feedbackFen: null,
+    feedbackIsDemo: false,
+    feedbackDebug: null,
     coachAdvice: null,
     coachFen: null,
     coachIsDemo: false,
@@ -390,8 +407,12 @@ export function redoMove(state: GameState): GameState {
     past: [...state.past, snapshotOf(state)],
     future: rest,
     animation: next.lastMove,
-    // REQ: coach_teacher - advice belongs to the redone position; the new
-    // position refetches through the normal hint refresh.
+    // REQ: coach_feedback - feedback belongs to the redone position; the
+    // new position refetches through the normal feedback refresh.
+    feedbackText: null,
+    feedbackFen: null,
+    feedbackIsDemo: false,
+    feedbackDebug: null,
     coachAdvice: null,
     coachFen: null,
     coachIsDemo: false,
@@ -614,7 +635,7 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         maiaRating: state.maiaRating,
         showStockfishHints: state.showStockfishHints,
         showMaiaHints: state.showMaiaHints,
-        showCoachHints: state.showCoachHints,
+        showFeedback: state.showFeedback,
         stockfishHint: state.stockfishHint,
         maiaHint: state.maiaHint,
         hintFen: state.hintFen,
@@ -797,7 +818,10 @@ export function loadGame(storage: StorageLike): GameState | null {
     const maiaRating = parseMaiaRating(save.maiaRating);
     const showStockfishHints = save.showStockfishHints === true;
     const showMaiaHints = save.showMaiaHints === true;
-    const showCoachHints = save.showCoachHints === true;
+    // REQ: coach_feedback - old saves with the coach toggle on get
+    // feedback on; a missing field stays off like other new toggles.
+    const showFeedback =
+      save.showFeedback === true || (save.showFeedback === undefined && save.showCoachHints === true);
     const lastMove =
       Array.isArray(save.lastMove) && save.lastMove.every(isValidMove)
         ? (save.lastMove as Move[])
@@ -837,7 +861,11 @@ export function loadGame(storage: StorageLike): GameState | null {
       maiaRating,
       showStockfishHints,
       showMaiaHints,
-      showCoachHints,
+      showFeedback,
+      feedbackText: null,
+      feedbackFen: null,
+      feedbackIsDemo: false,
+      feedbackDebug: null,
       coachAdvice: null,
       coachFen: null,
       coachIsDemo: false,
@@ -889,7 +917,7 @@ function rawControlCounts(
 
 export interface StartGameOptions {
   readonly storage?: StorageLike | null;
-  // REQ: coach_teacher - the session id the teacher endpoint answers for.
+  // REQ: coach_feedback - the session id the teacher endpoint answers for.
   // Without one the coach row names the missing session instead.
   readonly coachSessionId?: string | null;
   // REQ: server_sessions - when set, game-changing actions are sent to the
@@ -918,7 +946,7 @@ export interface StartGameOptions {
   readonly ratingElement?: ElementLike | null;
   readonly sfHintsElement?: ElementLike | null;
   readonly maiaHintsElement?: ElementLike | null;
-  readonly coachHintsElement?: ElementLike | null;
+  readonly feedbackHintsElement?: ElementLike | null;
   readonly engineHintsElement?: ElementLike | null;
   readonly engineGraphElement?: ElementLike | null;
   readonly menuScreenElement?: ElementLike | null;
@@ -1131,44 +1159,45 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       }
     }
   };
-  // REQ: coach_teacher - fetch the teacher answer for the live position
-  // through the session endpoint: the prompt never contains client text.
-  // Stale answers are dropped by fen comparison; failures keep previous
-  // advice. Without a session id there is nothing to ask: the row names
-  // the missing session instead.
-  let coachFlight: string | null = null;
-  const refreshCoach = (): void => {
-    if (!state.showCoachHints || state.status !== "playing") return;
+  // REQ: coach_feedback - fetch post-move feedback once the opponent
+  // has replied: the prompt never contains client text and never any
+  // facts about the current position. Stale answers are dropped by fen
+  // comparison; failures keep previous feedback, which never marks the
+  // move as helped. Without a session id there is nothing to ask: the
+  // row names the missing session instead.
+  let feedbackFlight: string | null = null;
+  const refreshFeedback = (): void => {
+    if (!state.showFeedback || !feedbackTarget(state)) return;
     const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-    if (state.coachFen === fen && state.coachAdvice !== null) return;
-    if (coachFlight === fen) return;
-    coachFlight = fen;
+    if (state.feedbackFen === fen && state.feedbackText !== null) return;
+    if (feedbackFlight === fen) return;
+    feedbackFlight = fen;
     const sessionId = options?.coachSessionId ?? null;
     if (sessionId === null) {
-      coachFlight = null;
+      feedbackFlight = null;
       state = {
         ...state,
-        coachAdvice: "Coach needs a server session.",
-        coachFen: fen,
-        coachIsDemo: false,
-        coachDebug: null,
+        feedbackText: "Feedback needs a server session.",
+        feedbackFen: fen,
+        feedbackIsDemo: false,
+        feedbackDebug: null,
         animation: null,
       };
       render();
       return;
     }
-    void fetchSessionCoach(fetch, sessionId).then((answer) => {
-      if (coachFlight === fen) coachFlight = null;
+    void fetchSessionFeedback(fetch, sessionId).then((answer) => {
+      if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
         return;
       }
       state = {
         ...state,
-        coachAdvice: answer.text,
-        coachFen: fen,
-        coachIsDemo: answer.fake,
-        coachDebug: answer.debug,
+        feedbackText: answer.text,
+        feedbackFen: fen,
+        feedbackIsDemo: answer.fake,
+        feedbackDebug: answer.debug,
         animation: null,
       };
       render();
@@ -1180,8 +1209,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   // concurrent refreshes for the same spot share one engine call. Late
   // answers for a previous position are dropped by fen comparison.
   const refreshHints = (): void => {
+    refreshFeedback();
     if (!state.showStockfishHints && !state.showMaiaHints) {
-      refreshCoach();
       return;
     }
     if (state.status !== "playing") return;
@@ -1206,7 +1235,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       };
       persist();
       render();
-      refreshCoach();
+      refreshFeedback();
       return;
     }
     let deps: { stockfish: Engine | null; maia: Engine | null };
@@ -1220,7 +1249,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       state = markEnginesUnavailable(state);
       persist();
       render();
-      refreshCoach();
+      refreshFeedback();
       return;
     }
     if (deps.stockfish === null && deps.maia === null) return;
@@ -1299,7 +1328,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         }
         persist();
         render();
-        refreshCoach();
+        refreshFeedback();
       },
       (error: unknown) => {
         console.error("engine hint refresh failed", error);
@@ -1309,7 +1338,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         state = markEnginesUnavailable(state);
         persist();
         render();
-        refreshCoach();
+        refreshFeedback();
       },
     );
   };
@@ -1477,17 +1506,20 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       // REQ: robustness - reserve hint-row space while any hint row is on
       // so rows arriving after each move never move the board.
       options.engineHintsElement.className =
-        state.showStockfishHints || state.showMaiaHints || state.showCoachHints ? "hints-on" : "";
+        state.showStockfishHints || state.showMaiaHints || state.showFeedback ? "hints-on" : "";
       renderEngineHints(
         options.engineHintsElement,
         doc,
-        state.showStockfishHints || state.showMaiaHints || state.showCoachHints
+        state.showStockfishHints || state.showMaiaHints || state.showFeedback
           ? {
               stockfish: state.showStockfishHints ? state.stockfishHint : null,
               maia: state.showMaiaHints ? state.maiaHint : null,
-              coach: state.showCoachHints ? coachRowText(state.coachAdvice, state.coachIsDemo) : null,
+              coach: coachRowText(state.coachAdvice, state.coachIsDemo),
+              feedback: state.showFeedback
+                ? coachRowText(state.feedbackText, state.feedbackIsDemo)
+                : null,
             }
-          : { stockfish: null, maia: null, coach: null },
+          : { stockfish: null, maia: null, coach: null, feedback: null },
       );
     }
     if (options?.autoFlipElement) {
@@ -1544,8 +1576,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.maiaHintsElement) {
       options.maiaHintsElement.checked = state.showMaiaHints;
     }
-    if (options?.coachHintsElement) {
-      options.coachHintsElement.checked = state.showCoachHints;
+    if (options?.feedbackHintsElement) {
+      options.feedbackHintsElement.checked = state.showFeedback;
     }
   };
   // REQ: control_hints
@@ -1858,23 +1890,24 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       refreshHints();
     });
   }
-  // REQ: coach_teacher - the teacher toggle only gates its own row: other
-  // hint rows keep their strings, and the advice refetches per position.
-  if (options?.coachHintsElement) {
-    const checkbox = options.coachHintsElement;
+  // REQ: coach_feedback - the feedback toggle only gates its own row:
+  // other hint rows keep their strings, and feedback refetches once the
+  // opponent has replied.
+  if (options?.feedbackHintsElement) {
+    const checkbox = options.feedbackHintsElement;
     checkbox.addEventListener("change", () => {
       const on = checkbox.checked === true;
       state = {
         ...state,
-        showCoachHints: on,
-        coachAdvice: on ? state.coachAdvice : null,
-        coachFen: on ? state.coachFen : null,
-        coachIsDemo: on ? state.coachIsDemo : false,
-        coachDebug: on ? state.coachDebug : null,
+        showFeedback: on,
+        feedbackText: on ? state.feedbackText : null,
+        feedbackFen: on ? state.feedbackFen : null,
+        feedbackIsDemo: on ? state.feedbackIsDemo : false,
+        feedbackDebug: on ? state.feedbackDebug : null,
       };
       persist();
       render();
-      refreshCoach();
+      refreshFeedback();
     });
   }
   scheduleComputerMove();

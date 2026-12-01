@@ -1,10 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fetchSessionCoach } from "../src/coach.ts";
+import { fetchSessionFeedback } from "../src/coach.ts";
 
-// REQ: coach_teacher - the client only asks for advice on a session id and
-// tolerates every server failure as "no advice".
-describe("fetchSessionCoach", () => {
+// REQ: coach_feedback - the client only asks for feedback on a session id
+// and tolerates every server failure as "no feedback".
+describe("fetchSessionFeedback", () => {
   it("posts an empty body and returns text, fake flag, and debug", async () => {
     let seenUrl = "";
     let seenOptions: { method?: string; body?: string } = {};
@@ -20,8 +20,8 @@ describe("fetchSessionCoach", () => {
         }),
       };
     };
-    const answer = await fetchSessionCoach(stub as typeof fetch, "session-id");
-    assert.equal(seenUrl, "/api/sessions/session-id/coach");
+    const answer = await fetchSessionFeedback(stub as typeof fetch, "session-id");
+    assert.equal(seenUrl, "/api/sessions/session-id/feedback");
     assert.equal(seenOptions.method, "POST");
     assert.deepEqual(JSON.parse(seenOptions.body ?? ""), {});
     assert.equal(answer?.text, "Bra spelat!");
@@ -32,13 +32,13 @@ describe("fetchSessionCoach", () => {
 
   it("answers null when the server cannot help", async () => {
     const failing = async () => ({ ok: false, json: async () => ({}) });
-    assert.equal(await fetchSessionCoach(failing as unknown as typeof fetch, "id"), null);
+    assert.equal(await fetchSessionFeedback(failing as unknown as typeof fetch, "id"), null);
     const malformed = async () => ({ ok: true, json: async () => ({}) });
-    assert.equal(await fetchSessionCoach(malformed as unknown as typeof fetch, "id"), null);
+    assert.equal(await fetchSessionFeedback(malformed as unknown as typeof fetch, "id"), null);
     const throwing = async () => {
       throw new Error("down");
     };
-    assert.equal(await fetchSessionCoach(throwing as unknown as typeof fetch, "id"), null);
+    assert.equal(await fetchSessionFeedback(throwing as unknown as typeof fetch, "id"), null);
   });
 
   it("aborts a hanging server instead of blocking the UI", async () => {
@@ -52,7 +52,7 @@ describe("fetchSessionCoach", () => {
           reject(new Error("aborted"));
         });
       });
-    assert.equal(await fetchSessionCoach(hanging as unknown as typeof fetch, "id", "", 10), null);
+    assert.equal(await fetchSessionFeedback(hanging as unknown as typeof fetch, "id", "", 10), null);
     assert.equal(aborted, true);
   });
 });

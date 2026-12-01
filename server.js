@@ -74,9 +74,8 @@ function computeVersion() {
   return hash.digest("hex").slice(0, 16);
 }
 
-// REQ: coach_teacher - the teacher endpoint. Reads a JSON CoachRequest,
-// validates its shape, builds the real prompt (kept for the future model
-// call), and answers with the fake while no model key is configured.
+// REQ: server_sessions - reads a bounded JSON action body for the
+// session endpoints.
 function readJsonBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -129,9 +128,9 @@ function sessionRoute(url, method) {
   if (analysis !== null) {
     return method === "POST" ? { kind: "engineAnalysis", id: analysis[1] } : null;
   }
-  const coach = /^\/api\/sessions\/([^/]+)\/coach$/.exec(url);
-  if (coach !== null) {
-    return method === "POST" ? { kind: "coach", id: coach[1] } : null;
+  const feedback = /^\/api\/sessions\/([^/]+)\/feedback$/.exec(url);
+  if (feedback !== null) {
+    return method === "POST" ? { kind: "feedback", id: feedback[1] } : null;
   }
   const action = /^\/api\/sessions\/([^/]+)\/actions$/.exec(url);
   if (action !== null) {
@@ -185,17 +184,19 @@ function handleSessionRoute(route, req, res, store) {
     );
     return;
   }
-  if (route.kind === "coach") {
-    // REQ: coach_teacher - advice with full session context. The client
-    // only asks; the prompt never contains client text.
+  if (route.kind === "feedback") {
+    // REQ: coach_feedback - feedback on the player's last move. The
+    // client only asks; the prompt never contains client text and never
+    // any facts about the current position.
     readJsonBody(req, 64 * 1024).then(
       () =>
-        store.coachAdvice(route.id).then(
+        store.feedbackAdvice(route.id).then(
           (answer) => sessionJson(res, 200, answer),
           (error) => {
             if (error?.code === "NOT_FOUND") sessionJson(res, 404, { error: "unknown session" });
+            else if (error?.code === "INVALID") sessionJson(res, 400, { error: "no player move to comment" });
             else if (error?.code === "SUPERSEDED") sessionJson(res, 409, { error: "position changed during analysis" });
-            else sessionJson(res, 500, { error: "could not advise" });
+            else sessionJson(res, 500, { error: "could not comment" });
           },
         ),
       () => sessionJson(res, 400, { error: "invalid JSON body" }),
@@ -235,14 +236,6 @@ function requestHandler(req, res, store, limiter) {
       return;
     }
     handleSessionRoute(route, req, res, store ?? sessionStore());
-    return;
-  }
-  // REQ: coach_teacher - the legacy client-pick endpoint is gone: advice
-  // is served per session at /api/sessions/:id/coach, and the client
-  // never contributes prompt text.
-  if (req.url === "/api/coach") {
-    res.writeHead(410, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: "use POST /api/sessions/:id/coach" }));
     return;
   }
   if (req.method !== "GET") {

@@ -1,5 +1,26 @@
 # Commit report
 
+## Fas 3 A: återkoppling efter draget (i arbete)
+
+- Coachens automatiska råd per ställning är ersatt av återkoppling efter
+  draget: när spelarens drag har besvarats och det är spelarens tur igen
+  visar klienten 1–3 svenska meningar om draget (motorns förstaval,
+  hängande/sämre skyddat, vad det tillät, om svaret utnyttjade det).
+- Läckskydd på servern: återkopplingsprompten byggs bara av ställningen
+  före draget, draget och svaret; ett filter (`filterFeedbackFacts`)
+  tar bort följder som fortfarande gäller nu, och instruktionen förbjuder
+  antydningar om nästa drag. Instruktion, cache (`kind: "feedback"`)
+  och loggpost delas inte med tips.
+- Återkoppling sätter aldrig `coachShown`: drag förblir rena. Toggeln
+  heter nu "Återkoppling efter draget" (`showFeedback`, migrerar gammal
+  coach-toggle; saknat fält = av).
+- `POST /api/sessions/:id/feedback` (400 utan drag att kommentera, 409
+  vid omsprungen analys); gamla `/coach` och `/api/coach` är borttagna.
+- Tester: prompt utan läckor (inkl. vinnande slag nu), filterenhetstester,
+  endpoint/cache/logg/400/404, klient: rad efter svar, dolt vid fel,
+  nästa drag rent, debugvy, migrering. Sviten grön (se testrapporten).
+- Återstår i fas 3: B (tipsknapp), C/D (krav, skärmbilder, slutrapport).
+
 ## Black-start screenshot captured; TMPDIR entry removed
 
 - `.trumpet/open-issues.md` no longer lists the TMPDIR note: nothing in

@@ -1,4 +1,4 @@
-// REQ: coach_teacher - model calls behind a provider interface. Without a
+// REQ: coach_feedback - model calls behind a provider interface. Without a
 // key the answer is a flagged fake; with LLM_API_KEY set the prompt goes
 // to an OpenAI-compatible chat endpoint. The key never reaches logs or
 // the client: only the provider name is reported.

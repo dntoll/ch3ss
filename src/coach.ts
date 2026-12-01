@@ -1,7 +1,7 @@
-// REQ: coach_teacher - the client half of the teacher: it only asks for
-// advice on a session. The prompt is built entirely on the server from
+// REQ: coach_feedback - the client half of the teacher: it only asks for
+// feedback on a session. The prompt is built entirely on the server from
 // session data, so no client text ever reaches the model. Every failure
-// answers null: the UI keeps the previous advice instead of hanging.
+// answers null: the UI keeps the previous feedback instead of hanging.
 export interface CoachDebug {
   readonly prompt: string;
   readonly answer: string;
@@ -9,7 +9,7 @@ export interface CoachDebug {
   readonly cached: boolean;
 }
 
-// REQ: coach_teacher - fake answers are visibly marked in the UI.
+// REQ: coach_feedback - fake answers are visibly marked in the UI.
 export function coachRowText(advice: string | null, isDemo: boolean): string | null {
   if (advice === null) return null;
   return isDemo ? `${advice} (demo – no AI key)` : advice;
@@ -21,7 +21,7 @@ export interface CoachAnswer {
   readonly debug: CoachDebug | null;
 }
 
-export async function fetchSessionCoach(
+export async function fetchSessionFeedback(
   fetchFn: typeof fetch,
   sessionId: string,
   base = "",
@@ -30,7 +30,7 @@ export async function fetchSessionCoach(
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeoutMs);
   try {
-    const response = await fetchFn(`${base}/api/sessions/${sessionId}/coach`, {
+    const response = await fetchFn(`${base}/api/sessions/${sessionId}/feedback`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",

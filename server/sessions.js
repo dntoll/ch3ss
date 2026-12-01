@@ -598,57 +598,146 @@ function createStore(dbPath, overrides = {}) {
     }
   }
 
-  // REQ: coach_teacher - advice for the live position with full context:
-  // move history, current and recent engine analysis, position facts, best
-  // move with what it attacks and protects, level and color. The prompt
-  // never contains client text; superseded work resolves to a 409 instead
-  // of stale advice.
-  async function coachAdvice(id) {
+
+  // REQ: coach_feedback - locate the player's move to comment: two plies
+  // ago by the player, answered by the opponent (null when the reply is
+  // still pending, the game just started, or the position moved on). The
+  // mover check matters: without it the shape also matches the
+  // opponent's move answered by the player. A game ended by the last move
+  // comments that move instead.
+  function feedbackWindow(state) {
+    const past = state.past ?? [];
+    if (past.length >= 2 && state.lastMoveSan !== null && state.lastMoveSan !== undefined) {
+      const preMove = past[past.length - 2];
+      const preReply = past[past.length - 1];
+      const mover = preMove.turn;
+      if (
+        preReply.turn !== mover &&
+        state.turn === mover &&
+        (state.mode !== "vs-computer" || mover === state.humanColor)
+      ) {
+        return { preMove, preReply, ended: state.status !== "playing" };
+      }
+    }
+    if (state.status !== "playing" && past.length >= 1 && state.lastMoveSan) {
+      return { preMove: past[past.length - 1], preReply: null, ended: true };
+    }
+    return null;
+  }
+
+  // REQ: coach_feedback - facts for the feedback prompt, built from the
+  // position before the player's move, the move, and the opponent's
+  // reply. Current-position facts (chances, threats, hanging pieces,
+  // evaluations, Maia) are used ONLY to filter the move's consequences
+  // (see filterFeedbackFacts) and never reach the prompt.
+  async function feedbackFacts(modules, state, window, controller) {
+    const { preMove, preReply } = window;
+    const mover = preMove.turn;
+    const fenBefore = modules.model.toFen(
+      preMove.board,
+      preMove.turn,
+      preMove.castlingRights,
+      preMove.enPassantTarget,
+    );
+    const midBoard = preReply !== null ? preReply.board : state.board;
+    const midTurn = preReply !== null ? preReply.turn : state.turn;
+    const midRights = preReply !== null ? preReply.castlingRights : state.castlingRights;
+    const midTarget = preReply !== null ? preReply.enPassantTarget : state.enPassantTarget;
+    const fenMid = modules.model.toFen(midBoard, midTurn, midRights, midTarget);
+    const fenNow = modules.model.toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    const [beforeAnalysis, midAnalysis] = await Promise.all([
+      analyseFen(fenBefore, { multipv: 3, depth: 10 }, state.maiaRating, controller.signal),
+      analyseFen(fenMid, { multipv: 3, depth: 10 }, state.maiaRating, controller.signal),
+    ]);
+    const pseudo = {
+      board: midBoard,
+      turn: midTurn,
+      castlingRights: midRights,
+      enPassantTarget: midTarget,
+      // With a reply the window ends at the pre-move snapshot; without one
+      // (game over) the pre-move snapshot itself is the last past entry.
+      past: preReply !== null ? state.past.slice(0, -1) : state.past,
+      lastMoveSan: preReply !== null ? preReply.lastMoveSan : state.lastMoveSan,
+      lastMove: preReply !== null ? preReply.lastMove : state.lastMove,
+    };
+    const playerFacts = coachFacts.describeLastMove(modules, pseudo, [beforeAnalysis], midAnalysis);
+    if (playerFacts === null) fail("INVALID", "no player move to comment");
+    let reply = null;
+    if (preReply !== null) {
+      const replyFacts = coachFacts.describeLastMove(modules, state, [midAnalysis], midAnalysis);
+      if (replyFacts !== null) {
+        const allowedTos = new Set((playerFacts.allowed?.captures ?? []).map((capture) => capture.to));
+        const leftNow = new Set(playerFacts.leftHanging ?? []);
+        const exploited =
+          replyFacts.captured !== null &&
+          replyFacts.captured !== undefined &&
+          (allowedTos.has(replyFacts.to) || leftNow.has(replyFacts.to));
+        reply = {
+          san: replyFacts.san,
+          from: replyFacts.from,
+          to: replyFacts.to,
+          piece: replyFacts.piece,
+          captured: replyFacts.captured,
+          mover: replyFacts.mover,
+          gained: replyFacts.gained,
+          exploited,
+          exploitedSquare: exploited ? replyFacts.to : null,
+          exploitedPiece: exploited ? replyFacts.captured : null,
+        };
+      }
+    }
+    // Current-position facts for the leak filter only.
+    const nowPosition = coachFacts.describePosition(modules, state, fenNow);
+    const hangingNow = cachedPayload(modules, state).hanging?.[mover] ?? [];
+    const squaresOf = (moves) => (moves ?? []).map((move) => move?.to).filter(Boolean);
+    const move = coachModule.filterFeedbackFacts(playerFacts, {
+      chanceSquares: [
+        ...squaresOf(nowPosition.chances?.captures),
+        ...squaresOf(nowPosition.chances?.mateIn1),
+        ...squaresOf(nowPosition.chances?.mateIn2),
+      ],
+      oppThreatSquares: [
+        ...squaresOf(nowPosition.opponentThreats?.captures),
+        ...squaresOf(nowPosition.opponentThreats?.mateIn1),
+        ...squaresOf(nowPosition.opponentThreats?.mateIn2),
+      ],
+      hangingSquares: hangingNow,
+      oppMateNow:
+        (nowPosition.opponentThreats?.mateIn1 ?? []).length > 0 ||
+        (nowPosition.opponentThreats?.mateIn2 ?? []).length > 0,
+    });
+    return {
+      sessionId: null,
+      fenBefore,
+      fenNow,
+      history: coachFacts.describeHistory(state),
+      move,
+      reply,
+      ended: window.ended,
+      profile: profiler.getProfile(),
+      level: state.aiLevel,
+      humanColor: state.humanColor,
+      opponent: state.opponent,
+      maiaRating: state.maiaRating,
+      mode: state.mode,
+    };
+  }
+
+  // REQ: coach_feedback - feedback on the player's last move once the
+  // opponent has replied. Never contains client text; superseded work
+  // resolves to a 409 instead of stale feedback.
+  async function feedbackAdvice(id) {
     const modules = await loadGameModules();
     const session = checkFound(read(id));
     const gen = generationOf(id);
     const state = session.state;
-    const fen = modules.model.toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    const window = feedbackWindow(state);
+    if (window === null) fail("INVALID", "no player move to comment");
     const controller = trackController(id);
     try {
-      const past = state.past.slice(-3).map((snapshot) => ({
-        san: snapshot.lastMoveSan,
-        fen: modules.model.toFen(
-          snapshot.board,
-          snapshot.turn,
-          snapshot.castlingRights,
-          snapshot.enPassantTarget,
-        ),
-      }));
-      const [current, ...recentAnalyses] = await Promise.all([
-        analyseFen(fen, { multipv: 3, depth: 10 }, state.maiaRating, controller.signal),
-        ...past.map((entry) =>
-          analyseFen(entry.fen, { multipv: 3, depth: 10 }, state.maiaRating, controller.signal),
-        ),
-      ]);
+      const facts = await feedbackFacts(modules, state, window, controller);
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
-      const payload = cachedPayload(modules, state);
-      const facts = coachFacts.buildCoachFacts(modules, state, payload, current, past, recentAnalyses);
-      const advice = await coach.advise({
-        sessionId: id,
-        fen,
-        history: facts.history,
-        stockfish: facts.stockfish,
-        position: facts.position,
-        lastMove: facts.lastMove,
-        bestMove: facts.bestMove,
-        bestLine: facts.bestLine,
-        bestDetail: facts.bestDetail,
-        maia: { probs: facts.maiaMoves },
-        recents: facts.recents,
-        facts: facts.facts,
-        level: state.aiLevel,
-        humanColor: state.humanColor,
-        opponent: state.opponent,
-        maiaRating: state.maiaRating,
-        mode: state.mode,
-        profile: profiler.getProfile(),
-      });
+      const advice = await coach.feedback({ ...facts, sessionId: id });
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
       return advice;
     } catch (error) {
@@ -657,7 +746,7 @@ function createStore(dbPath, overrides = {}) {
       }
       throw error;
     } finally {
-      untrackController(id, controller);
+      untrackController(controller, id);
     }
   }
 
@@ -797,8 +886,9 @@ function createStore(dbPath, overrides = {}) {
       return profiler.retagAll(playerId);
     },
 
-    coachAdvice(id) {
-      return coachAdvice(id);
+    // REQ: coach_feedback - feedback on the player's last move.
+    feedbackAdvice(id) {
+      return feedbackAdvice(id);
     },
 
     sweep(now = Date.now()) {

@@ -242,8 +242,8 @@ Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test
 The server serves the client bundle (one `main.js`, see server_analysis),
 the page, and styles, plus a `/version` endpoint reporting the current
 client version, the game session API (see server_sessions), the
-engine analysis endpoint (see stockfish_engine), and the session coach
-endpoint (see coach_teacher). Apart from the session
+engine analysis endpoint (see stockfish_engine), and the session
+feedback endpoint (see coach_feedback). Apart from the session
 game logic, analysis, and engines it holds no game logic. Browser engine
 assets (`/stockfish`, `/maia`) are no longer served since phase 3. All
 responses are served uncached so a reloaded client always shows the
@@ -548,80 +548,87 @@ isolation, window rollover; HTTP: 429 with body), tests/reconnect.test.ts
 success recovery), tests/client_bundle.test.js (no engine code paths
 that could stall the client).
 
-## coach_teacher
+## coach_feedback
 
-A toggleable teacher row below the engine hints. When enabled, the
-client only asks for advice (`POST /api/sessions/:id/coach` with an
-empty body) and the server builds the whole prompt from session data:
-full move history in SAN, the current position with its Stockfish score,
-best line, and the three most human-like Maia moves, the same for up
-to three recent positions, plus the player's level, color, opponent,
-and Maia rating.
-The prompt never contains client text. The model call sits behind a
-provider interface: a flagged fake answer until `LLM_API_KEY` is set,
-otherwise an OpenAI-compatible HTTP call. Fake answers are visibly
-marked in the UI (`(demo – no AI key)`). Every request and answer is
-appended to `logs/coach.jsonl` (prompt, answer, provider, latency —
-never the key), and answers are cached per position plus history plus
-level. A debug view (toggle in Settings, panel in the game view) shows
-exactly what the model got and answered. The toggle persists across
-games and reloads; the advice itself is transient per position and
-refetched after every move, undo, and redo. Stale answers for old
-positions are discarded by FEN comparison, superseded searches resolve
-to 409, failures keep the previous advice, and a hanging call is aborted
-so the UI never blocks. The legacy `/api/coach` pick endpoint answers
-410 pointing at the session endpoint. The offline-capable reference
-client needs a session id for coaching and otherwise names the missing
-session.
+A toggleable feedback row below the engine hints ("Återkoppling efter
+draget"). After the player's move, once the opponent has replied and it
+is the player's turn again, the client asks for feedback
+(`POST /api/sessions/:id/feedback` with an empty body) and the server
+comments only the player's latest move in 1-3 Swedish sentences: how
+good it was compared with the engine's first choice, what it left
+hanging or less defended, what it allowed the opponent, and whether the
+reply exploited it. The player's better alternative in the position
+before the move may be named, for that is history. The answer never
+hints at the next move.
+The server builds the whole prompt from session data: the position
+before the move, the move with its verdict and consequences, the
+opponent's reply with its material gain and whether it exploited the
+move, the full move history, and the player's weak skills from the
+profile (only skills with at least 10 occasions, never live occasion
+notes, which describe the current position). The prompt never contains
+client text and never any facts about the current position: no best
+move, Maia moves, threats, winning captures, check, mate, hanging
+pieces, or current evaluation. A server-side filter drops the move's
+consequences that are still true now (naming them would hint at the
+next move); only settled consequences reach the model, and the
+instructions repeat the ban so a future facts change stays caught.
+The model call sits behind a provider interface: a flagged fake answer
+until `LLM_API_KEY` is set, otherwise an OpenAI-compatible HTTP call.
+Fake answers are visibly marked in the UI (`(demo – no AI key)`).
+Every request and answer is appended to `logs/coach.jsonl` with
+`kind: "feedback"` (prompt, answer, provider, latency — never the key),
+and answers are cached per post-reply position plus history plus level
+with the kind in the key, apart from hint answers. A debug view (toggle
+in Settings, panel in the game view) shows exactly what the model got
+and answered. The toggle persists across games and reloads; old saves
+with the coach toggle on get feedback on, and a missing flag stays off
+like other new toggles. The feedback itself is transient per position
+and refetched once the opponent has replied; it clears on move, undo,
+redo, and new game. Shown feedback never marks the move as helped: the
+move's `coachShown` flag is set only by a shown hint. Stale answers for
+old positions are discarded by FEN comparison, superseded searches
+resolve to 409, a position with no player move to comment resolves to
+400, failures keep the previous feedback, and a hanging call is aborted
+so the UI never blocks. The offline-capable reference client needs a
+session id for feedback and otherwise names the missing session.
+The prompt states every fact in plain, unambiguous words: evaluations
+are normalized to White's perspective and described in words
+("liten fördel för svart"), never "the mover", and the side to move
+always comes from the FEN. Every move is Swedish SAN with piece name
+and squares ("Dh7 (dam d3→h7)"), never LAN. Internal labels never leak:
+levels become difficulty words ("svårighetsgrad: lätt"), opponents
+become plain text ("klassisk dator", "Stockfish", "Maia (mänsklig
+stil)"), and the player's approximate rating is stated outright
+("Din ungefärliga rating: 1500"). Engine scores arrive from the side to
+move (UCI) and are flipped to White's perspective before they reach the
+prompt. The last-move verdict uses the same win-chance classes as the
+profile precision tag, so the two always agree. The analysis module is
+only read while deriving these facts, never changed.
 
-The prompt states every fact in plain, unambiguous words: all
-evaluations (current and recent) are normalized to White's perspective
-and described in words ("vit vinner stort", "liten fördel för svart",
-"vit sätter matt i 3"), never "the mover", and the side to move always
-comes from the FEN. Every move is Swedish SAN with piece name and
-squares ("Dh7 (dam d3→h7)"), never LAN. The prompt also carries
-position facts for the live position and the best move: hanging pieces,
-unprotected pieces (no effective defender, e.g. "torn g8 (saknar
-skydd)"), pins, threats, overloaded defenders, and what the best move
-attacks and protects. Internal labels never leak: levels become
-difficulty words ("svårighetsgrad: lätt"), opponents become plain text
-("klassisk dator", "Stockfish", "Maia (mänsklig stil)"), and the
-player's approximate rating is stated outright ("Din ungefärliga
-rating: 1500"). The analysis module is only read while deriving these
-facts, never changed.
-
-Engine scores arrive from the side to move (UCI) and are flipped to
-White's perspective before they reach the prompt, for the current and
-the recent positions. The prompt is grouped for the model (player,
-position, last move, chances for the side to move, threats from the
-opponent, piece safety, recent positions) and also carries: check, mate
-or stalemate; material in pawn units with the pieces left; the side to
-move's mates, winning captures (with the exchange gain) and checks; the
-opponent's mate threats and winning captures; x-rays onto enemy pieces;
-and the last move with who played it, the evaluation before and after,
-how it compares with the engine's first choice (good move, inaccuracy,
-mistake, blunder), and what it left hanging, left less defended, pinned
-or unpinned and allowed the opponent. The best move also states material
-won, pins it creates, pieces it leaves hanging and what it allows. The
-instructions tell the model to use only these facts, answer in 2-4
-Swedish sentences to the player, adapt to the rating, prioritize game
-over, the player's mistake, direct tactics and then a plan, prefer hints
-over answers, and never name engines, numbers or FEN.
-
-Covered by: tests/server_coach.test.js (prompt content from session
-data, no client text, fake flag, caching with the queue settled so the
-profile-fed key is stable, JSONL log without secrets,
-404), tests/server_llm.test.js (fake vs OpenAI-compatible provider,
-request shape, failure), tests/coach.test.js (prompt unit, legacy 410,
-white-perspective words, FEN side to move, SAN with piece names, facts,
-plain-text labels, and the rnb1k1r1/pp3pp1/3pp3/1P5p/2P4P/P1BQ1N2/5PP1/3RK2R
+Covered by: tests/coach_feedback.test.js (prompt contents, no
+current-position facts, weak skills only with data and never as live
+occasions, leak filter keeps settled consequences and drops live ones,
+no internal keys), tests/server_feedback.test.js (endpoint from session
+data through stub engines: Swedish verdict and reply, current winning
+capture absent from the prompt, cache, kind-tagged log without secrets,
+400 with no move to comment or reply pending, 404),
+tests/server_llm.test.js (fake vs OpenAI-compatible provider, request
+shape, failure), tests/coach.test.js (prompt unit: white-perspective
+words, FEN side to move, SAN with piece names, facts, plain-text
+labels, and the rnb1k1r1/pp3pp1/3pp3/1P5p/2P4P/P1BQ1N2/5PP1/3RK2R
 w K - 0 1 regression: white to move, d3 is a queen, Rg8 unprotected;
 Black-to-move score flip; status, material, chances and opponent
 threats; a blundered queen as the last move),
-tests/coach.test.ts (session fetch, null tolerance, abort),
+tests/coach.test.ts (session feedback fetch, null tolerance, abort),
+tests/coach_profile.test.js (feedback cache key changes with the
+profile, kind-tagged log, no internal keys),
 tests/hints.test.ts (teacher row rendering), tests/opponent.test.ts
-(toggle fetches and shows the flagged answer),
-tests/thin_client.test.ts (demo marking, debug view).
+(feedback toggle fetches and shows the flagged answer),
+tests/thin_client.test.ts (feedback row after the reply, next move
+stays clean, failed fetch leaves no row, demo marking, debug view),
+tests/view.test.ts (settings group), tests/view_prefs.test.ts
+(feedback toggle persists, old coach toggle migrates on, missing
+stays off, non-boolean rejected).
 
 ## last_move_highlight
 

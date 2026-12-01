@@ -583,7 +583,7 @@ describe("setup grouping", () => {
     assert.ok(
       advice !== -1 &&
         advice === groupFor("maia-hints") &&
-        advice === groupFor("coach-hints") &&
+        advice === groupFor("feedback-hints") &&
         advice === groupFor("coach-debug"),
     );
     assert.ok(new Set([groupFor("hints"), layers, advice]).size === 3, "distinct groups");

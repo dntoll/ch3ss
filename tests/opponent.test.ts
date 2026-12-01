@@ -107,10 +107,11 @@ interface FakeNode {
   checked: boolean;
   value: string;
   children: FakeNode[];
+  attrs: Record<string, string>;
   listeners: Record<string, (() => void)[]>;
   style?: { setProperty(name: string, value: string): void };
   appendChild(child: FakeNode): void;
-  setAttribute(): void;
+  setAttribute(name: string, value: string): void;
   addEventListener(type: string, listener: () => void): void;
   animate?(): void;
   getBoundingClientRect?(): { left: number; top: number; width: number; height: number };
@@ -134,6 +135,7 @@ function makeNode(): FakeNode {
     checked: false,
     value: "",
     children: [],
+    attrs: {},
     listeners,
     style: {
       setProperty(): void {},
@@ -141,7 +143,9 @@ function makeNode(): FakeNode {
     appendChild(child: FakeNode): void {
       el.children.push(child);
     },
-    setAttribute(): void {},
+    setAttribute(name: string, value: string): void {
+      el.attrs[name] = value;
+    },
     addEventListener(type: string, listener: () => void): void {
       (listeners[type] ??= []).push(listener);
     },
@@ -609,12 +613,12 @@ describe("engine game flow", () => {
   });
 });
 
-// REQ: coach_teacher
-describe("coach teacher row", () => {
-  it("fetches and shows the teacher answer when enabled", async () => {
+// REQ: coach_feedback
+describe("feedback row", () => {
+  it("fetches and shows post-move feedback when enabled", async () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string) => {
-      assert.match(url, /\/api\/sessions\/test-session\/coach/);
+      assert.match(url, /\/api\/sessions\/test-session\/feedback/);
       return {
         ok: true,
         json: async () => ({
@@ -631,19 +635,28 @@ describe("coach teacher row", () => {
       const container = makeNode();
       const status = makeNode();
       const newGameButton = makeNode();
-      const coachHints = makeNode();
+      const feedbackHints = makeNode();
       const engineHints = makeNode();
       const stop = startGame(container, doc, {
         statusElement: status,
         newGameElement: newGameButton,
-        coachHintsElement: coachHints,
+        feedbackHintsElement: feedbackHints,
         engineHintsElement: engineHints,
         coachSessionId: "test-session",
         computerDelayMs: 5,
       });
+      const squareByName = (name: string): FakeNode => {
+        const found = container.children.find((sq) => sq.attrs["data-square"] === name);
+        assert.ok(found, `square ${name} rendered`);
+        return found;
+      };
       try {
         newGameButton.click();
-        coachHints.setChecked(true);
+        feedbackHints.setChecked(true);
+        squareByName("e2").click();
+        squareByName("e4").click();
+        squareByName("e7").click();
+        squareByName("e5").click();
         await new Promise((resolve) => setTimeout(resolve, 60));
         const texts = engineHints.children.map((child) => child.textContent ?? "");
         assert.ok(texts.some((text) => text.includes("Bra spelat!")));
