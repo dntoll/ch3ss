@@ -744,6 +744,13 @@ and the estimate is the level with the highest mean log-likelihood, with
 posterior uncertainty and move count; no rating under 20 clean moves
 with Maia data. Rebuilds reuse the stored probabilities, never new
 engine calls. GET /api/profile returns the profile as JSON.
+A profile page (menu button Spelarprofil) renders the payload read-only:
+clean move count, the Maia rating with uncertainty and move count (or
+"too little data" under 20 moves), and per skill the Swedish name, a
+short explanation, the overall and last-50 shares with occasion counts,
+and the latest failures as small read-only boards with the played and
+better moves in Swedish SAN with piece names. Skills with fewer than 10
+occasions show as "too little data".
 
 Covered by: tests/player_profile.test.js (one constructed-FEN test per
 skill, success and failure: hanging a piece, ignoring vs parrying a
@@ -756,6 +763,9 @@ loss floor, class boundaries),
 tests/profile_rating.test.js (Maia estimate from constructed
 probabilities: argmax, 20-move floor, smoothing, flat-posterior
 uncertainty, per-move storage through the background queue),
+tests/profile_page.test.ts (rendering: rating, skills, read-only example
+boards, too-little-data states; navigation from the menu and back, load
+on open),
 tests/server_profile.test.js (integration: clean moves stored and
 analysed with multipv 1 depth 10 off the critical path, visible layer
 and undone move not clean, undo during analysis stays unclean, aborted

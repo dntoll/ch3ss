@@ -1,0 +1,187 @@
+// REQ: player_profile - the profile page: reached from the menu, it shows
+// clean moves, the Maia rating, per-skill rates and the latest failures as
+// small read-only boards; sparse skills say "för lite data".
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { startGame } from "../src/controller.ts";
+import type { ProfilePayload } from "../src/controller.ts";
+import { createInitialBoard } from "../src/model.ts";
+import type { Board } from "../src/model.ts";
+import type { DocumentLike, ElementLike } from "../src/view.ts";
+import { renderProfile } from "../src/view.ts";
+import type { ProfileView } from "../src/view.ts";
+
+interface Fake extends ElementLike {
+  tag: string;
+  display: string;
+  children: Fake[];
+  listeners: Record<string, (() => void)[]>;
+  click(): void;
+}
+
+function makeEl(tag: string): Fake {
+  const el = {
+    tag,
+    className: "",
+    textContent: null as string | null,
+    children: [] as Fake[],
+    listeners: {} as Record<string, (() => void)[]>,
+    innerHTML: "",
+    checked: false,
+    value: "",
+    display: "",
+    style: {
+      setProperty(name: string, value: string): void {
+        if (name === "display") el.display = value;
+      },
+    },
+    appendChild(child: unknown): void {
+      el.children.push(child as Fake);
+    },
+    setAttribute(): void {},
+    addEventListener(type: string, listener: () => void): void {
+      (el.listeners[type] ??= []).push(listener);
+    },
+    click(): void {
+      for (const listener of el.listeners.click ?? []) listener();
+    },
+  };
+  return el as Fake;
+}
+
+function text(el: Fake): string {
+  const own = el.textContent ?? "";
+  return own + el.children.map(text).join(" ");
+}
+
+function countClass(el: Fake, name: string): number {
+  const self = el.className.split(" ").includes(name) ? 1 : 0;
+  return self + el.children.reduce((sum, child) => sum + countClass(child, name), 0);
+}
+
+const doc: DocumentLike = { createElement: (tag: string) => makeEl(tag) };
+
+function skillView(overrides: Partial<ProfileView["skills"][number]> = {}): ProfileView["skills"][number] {
+  return {
+    key: "pjassakerhet",
+    name: "Pjässäkerhet",
+    blurb: "Ställer du pjäserna säkert?",
+    occasions: 12,
+    rate: 0.75,
+    recentRate: 0.8,
+    recentN: 10,
+    examples: [],
+    ...overrides,
+  };
+}
+
+function profileView(): ProfileView {
+  const board: Board = createInitialBoard();
+  return {
+    cleanMoves: 25,
+    rating: 1600,
+    uncertainty: 120,
+    ratingMoves: 25,
+    skills: [
+      skillView({
+        examples: [{ board, played: "Sxd4 (springare c6 slår springare d4)", best: "e5 (bonde e7→e5)" }],
+      }),
+      skillView({ key: "se_hot", name: "Se hot", occasions: 3, rate: 1, recentRate: null, recentN: 3 }),
+    ],
+  };
+}
+
+describe("profile page rendering", () => {
+  it("shows rating, skills and read-only example boards", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, profileView());
+    const dump = text(container);
+    assert.ok(dump.includes("Spelarprofil"), "page heading");
+    assert.ok(dump.includes("25"), "clean move count");
+    assert.ok(dump.includes("1600"), "rating estimate");
+    assert.ok(dump.includes("Pjässäkerhet"), "skill name");
+    assert.ok(dump.includes("75"), "overall rate as percent");
+    assert.ok(
+      dump.includes("Sxd4 (springare c6 slår springare d4)"),
+      "played move in Swedish SAN",
+    );
+    assert.ok(dump.includes("För lite data"), "sparse skill says too little data");
+    assert.equal(countClass(container, "square"), 64, "one small board with 64 squares");
+    assert.equal(countClass(container, "profile-example"), 1, "one example");
+  });
+
+  it("says too little data without a rating and explains a load failure", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, { ...profileView(), rating: null, uncertainty: null, ratingMoves: 4 });
+    assert.ok(text(container).includes("För lite data ännu"), "no rating yet");
+    const failed = makeEl("div");
+    renderProfile(failed, doc, null);
+    assert.ok(text(failed).includes("Kunde inte ladda profilen"), "load failure explained");
+  });
+});
+
+describe("profile page navigation", () => {
+  function rig(getProfile: () => Promise<ProfilePayload | null>) {
+    const screens = { menu: makeEl("section"), profile: makeEl("section") };
+    const profileButton = makeEl("button");
+    const backButton = makeEl("button");
+    const board = makeEl("div");
+    const profileContainer = makeEl("div");
+    const stop = startGame(board, doc, {
+      menuScreenElement: screens.menu,
+      profileScreenElement: screens.profile,
+      profileButtonElement: profileButton,
+      backToMenuElements: [backButton],
+      profileElement: profileContainer,
+      getProfile,
+    });
+    return { stop, screens, profileButton, backButton, profileContainer };
+  }
+
+  it("opens the profile screen from the menu and back again", async () => {
+    const { stop, screens, profileButton, backButton, profileContainer } = rig(async () => null);
+    try {
+      assert.equal(screens.menu.display, "block");
+      profileButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(screens.profile.display, "block");
+      assert.equal(screens.menu.display, "none");
+      assert.ok(text(profileContainer).includes("Kunde inte ladda profilen"));
+      backButton.click();
+      assert.equal(screens.menu.display, "block");
+      assert.equal(screens.profile.display, "none");
+    } finally {
+      stop();
+    }
+  });
+
+  it("loads the profile when the page opens", async () => {
+    let calls = 0;
+    const { stop, profileContainer } = rig(async () => {
+      calls += 1;
+      return {
+        cleanMoves: 25,
+        ratingEstimate: { rating: 1600, uncertainty: 120, moves: 25 },
+        skills: {},
+      };
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(calls, 0, "nothing loads before the page opens");
+    } finally {
+      stop();
+    }
+    const opened = rig(async () => ({
+      cleanMoves: 25,
+      ratingEstimate: { rating: 1600, uncertainty: 120, moves: 25 },
+      skills: {},
+    }));
+    try {
+      opened.profileButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.ok(text(opened.profileContainer).includes("1600"), "rating renders");
+    } finally {
+      opened.stop();
+    }
+  });
+});

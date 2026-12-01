@@ -443,3 +443,122 @@ function centerPercent(file: number, row: number, flipped: boolean): [number, nu
   const displayRow = flipped ? BOARD_SIZE - 1 - row : row;
   return [((displayFile + 0.5) / BOARD_SIZE) * 100, ((displayRow + 0.5) / BOARD_SIZE) * 100];
 }
+
+// REQ: player_profile - the profile page view: clean moves, the Maia
+// rating, per-skill rates, and the latest failures as small read-only
+// boards with the played and better moves. Rendering only; the
+// controller fetches the payload and parses the example positions.
+export interface ProfileExampleView {
+  readonly board: Board | null;
+  readonly played: string | null;
+  readonly best: string | null;
+}
+
+export interface ProfileSkillView {
+  readonly key: string;
+  readonly name: string;
+  readonly blurb: string;
+  readonly occasions: number;
+  readonly rate: number | null;
+  readonly recentRate: number | null;
+  readonly recentN: number;
+  readonly examples: readonly ProfileExampleView[];
+}
+
+export interface ProfileView {
+  readonly cleanMoves: number;
+  readonly rating: number | null;
+  readonly uncertainty: number | null;
+  readonly ratingMoves: number;
+  readonly skills: readonly ProfileSkillView[];
+}
+
+const PROFILE_SKILLS: Record<string, { name: string; blurb: string }> = {
+  pjassakerhet: {
+    name: "Pjässäkerhet",
+    blurb: "Ställer du pjäserna så att motståndaren inte vinner material på dem?",
+  },
+  se_hot: {
+    name: "Se hot",
+    blurb: "Ser du när motståndaren hotar vinna material eller sätta matt?",
+  },
+  se_materialvinst: {
+    name: "Se materialvinster",
+    blurb: "Tar du motståndarens hängande pjäser?",
+  },
+  se_matt: { name: "Se matt", blurb: "Hittar du matt i ett och två drag?" },
+  precision: {
+    name: "Precision",
+    blurb: "Behåller dina drag vinstchansen, eller tappar du poäng i onödan?",
+  },
+};
+
+export function profileSkillMeta(key: string): { name: string; blurb: string } {
+  return PROFILE_SKILLS[key] ?? { name: key, blurb: "" };
+}
+
+function profilePercent(rate: number | null): string {
+  return rate === null || rate === undefined ? "–" : `${Math.round(rate * 100)} %`;
+}
+
+export function renderProfile(container: ElementLike, doc: DocumentLike, profile: ProfileView | null): void {
+  container.innerHTML = "";
+  const title = doc.createElement("h2");
+  title.textContent = "Spelarprofil";
+  container.appendChild(title);
+  if (profile === null) {
+    const missing = doc.createElement("p");
+    missing.textContent = "Kunde inte ladda profilen.";
+    container.appendChild(missing);
+    return;
+  }
+  const summary = doc.createElement("p");
+  summary.textContent = `Rena drag: ${profile.cleanMoves}.`;
+  container.appendChild(summary);
+  const ratingLine = doc.createElement("p");
+  ratingLine.textContent =
+    profile.rating === null || profile.rating === undefined
+      ? "Rating: För lite data ännu."
+      : `Rating: ~${profile.rating} ±${profile.uncertainty} (${profile.ratingMoves} drag).`;
+  container.appendChild(ratingLine);
+  for (const skill of profile.skills) {
+    const section = doc.createElement("section");
+    section.className = "profile-skill";
+    const heading = doc.createElement("h3");
+    heading.textContent = skill.name;
+    section.appendChild(heading);
+    const blurb = doc.createElement("p");
+    blurb.className = "profile-blurb";
+    blurb.textContent = skill.blurb;
+    section.appendChild(blurb);
+    if (skill.occasions < 10) {
+      const sparse = doc.createElement("p");
+      sparse.textContent = `För lite data (${skill.occasions} tillfällen).`;
+      section.appendChild(sparse);
+    } else {
+      const total = doc.createElement("p");
+      total.textContent = `Andel totalt: ${profilePercent(skill.rate)} (${skill.occasions} tillfällen).`;
+      section.appendChild(total);
+      const recent = doc.createElement("p");
+      recent.textContent = `Senaste 50: ${profilePercent(skill.recentRate)} (${skill.recentN}).`;
+      section.appendChild(recent);
+      for (const example of skill.examples) {
+        const figure = doc.createElement("div");
+        figure.className = "profile-example";
+        if (example.board !== null) {
+          const boardEl = doc.createElement("div");
+          boardEl.className = "profile-board";
+          renderBoard(example.board, boardEl, doc);
+          figure.appendChild(boardEl);
+        }
+        const caption = doc.createElement("p");
+        const played = example.played ?? "–";
+        const best = example.best ?? "–";
+        caption.textContent = `Spelat: ${played} Bättre: ${best}`;
+        figure.appendChild(caption);
+        section.appendChild(figure);
+      }
+    }
+    container.appendChild(section);
+  }
+}

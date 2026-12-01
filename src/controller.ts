@@ -46,8 +46,9 @@ import { algebraic } from "./analysis/squares.ts";
 import type { ServerAction } from "./session_client.ts";
 import { findThreats } from "./analysis/threats.ts";
 import { viewPrefsOf } from "./view_prefs.ts";
-import { renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderStatus, renderVersion, statusText } from "./view.ts";
-import type { BoardArrow, DocumentLike, ElementLike } from "./view.ts";
+import { profileSkillMeta, renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderProfile, renderStatus, renderVersion, statusText } from "./view.ts";
+import type { BoardArrow, DocumentLike, ElementLike, ProfileView } from "./view.ts";
+import { parseFen } from "./analysis/fen.ts";
 
 export type GameMode = "two-player" | "vs-computer";
 
@@ -914,10 +915,14 @@ export interface StartGameOptions {
   readonly settingsScreenElement?: ElementLike | null;
   readonly aboutScreenElement?: ElementLike | null;
   readonly gameScreenElement?: ElementLike | null;
+  readonly profileScreenElement?: ElementLike | null;
   readonly setupButtonElement?: ElementLike | null;
   readonly continueButtonElement?: ElementLike | null;
   readonly settingsButtonElement?: ElementLike | null;
   readonly aboutButtonElement?: ElementLike | null;
+  readonly profileButtonElement?: ElementLike | null;
+  readonly profileElement?: ElementLike | null;
+  readonly getProfile?: () => Promise<ProfilePayload | null>;
   readonly backToMenuElements?: readonly ElementLike[] | null;
   readonly undoElement?: ElementLike | null;
   readonly redoElement?: ElementLike | null;
@@ -933,7 +938,77 @@ export interface StartGameOptions {
 // REQ: menu_screens - one visible screen at a time; every screen except
 // the main menu can go back to it. Continue is hidden without a running
 // (saved) game.
-export type ScreenName = "menu" | "setup" | "settings" | "about" | "game";
+export type ScreenName = "menu" | "setup" | "settings" | "about" | "game" | "profile";
+
+// REQ: player_profile - the profile page payload: the /api/profile JSON
+// plus the parsed example boards for the view.
+export interface ProfileExamplePayload {
+  readonly fen: string;
+  readonly played: string | null;
+  readonly best: string | null;
+}
+
+export interface ProfileSkillPayload {
+  readonly occasions: number;
+  readonly successes: number;
+  readonly rate: number | null;
+  readonly recentRate: number | null;
+  readonly recentN: number;
+  readonly examples: readonly ProfileExamplePayload[];
+}
+
+export interface ProfilePayload {
+  readonly cleanMoves: number;
+  readonly ratingEstimate: {
+    readonly rating: number | null;
+    readonly uncertainty: number | null;
+    readonly moves: number;
+  };
+  readonly skills: Record<string, ProfileSkillPayload>;
+}
+
+const PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
+
+function profileViewOf(payload: ProfilePayload): ProfileView {
+  return {
+    cleanMoves: payload.cleanMoves,
+    rating: payload.ratingEstimate.rating,
+    uncertainty: payload.ratingEstimate.uncertainty,
+    ratingMoves: payload.ratingEstimate.moves,
+    skills: PROFILE_SKILL_ORDER.map((key) => {
+      const meta = profileSkillMeta(key);
+      const skill = payload.skills[key];
+      return {
+        key,
+        name: meta.name,
+        blurb: meta.blurb,
+        occasions: skill?.occasions ?? 0,
+        rate: skill?.rate ?? null,
+        recentRate: skill?.recentRate ?? null,
+        recentN: skill?.recentN ?? 0,
+        examples: (skill?.examples ?? []).map((example) => {
+          let board = null;
+          try {
+            board = parseFen(example.fen).board;
+          } catch {
+            board = null;
+          }
+          return { board, played: example.played, best: example.best };
+        }),
+      };
+    }),
+  };
+}
+
+async function fetchProfilePayload(): Promise<ProfilePayload | null> {
+  try {
+    const response = await fetch("/api/profile", { cache: "no-store" });
+    if (!response.ok) return null;
+    return (await response.json()) as ProfilePayload;
+  } catch {
+    return null;
+  }
+}
 
 // REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, control_hints, computer_opponent
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
@@ -951,6 +1026,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     settings: options?.settingsScreenElement,
     about: options?.aboutScreenElement,
     game: options?.gameScreenElement,
+    profile: options?.profileScreenElement,
   };
   const hasScreens = Object.values(screens).some((el) => el !== null && el !== undefined);
   const updateContinueButton = (): void => {
@@ -1582,6 +1658,22 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   if (options?.aboutButtonElement) {
     const button = options.aboutButtonElement;
     button.addEventListener("click", () => showScreen("about"));
+  }
+  // REQ: player_profile - the menu opens the profile page, which loads
+  // /api/profile and renders it read-only.
+  if (options?.profileButtonElement) {
+    const button = options.profileButtonElement;
+    const loadProfile = options.getProfile ?? fetchProfilePayload;
+    button.addEventListener("click", () => {
+      showScreen("profile");
+      if (options?.profileElement) {
+        const target = options.profileElement;
+        void loadProfile().then(
+          (payload) => renderProfile(target, doc, payload === null ? null : profileViewOf(payload)),
+          () => renderProfile(target, doc, null),
+        );
+      }
+    });
   }
   for (const button of options?.backToMenuElements ?? []) {
     button.addEventListener("click", () => showScreen("menu"));

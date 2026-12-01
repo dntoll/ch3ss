@@ -384,6 +384,17 @@ section#screen-menu {
   text-align: center;
 }
 
+/* REQ: player_profile - small read-only example boards on the profile page. */
+.profile-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: min(60vmin, 240px);
+}
+
+.profile-example {
+  margin: 8px 0 16px;
+}
+
 /* REQ: menu_screens */
 .menu-row button {
   padding: 8px 20px;
