@@ -1,5 +1,14 @@
 # Commit report
 
+## Flipped-board move animation mirrored
+
+- Move glides went the wrong way when the board was flipped (black's
+  point of view): the translate offset ignored the mirrored display
+  coordinates. Fixed by negating dx/dy when flipped; covered by a new
+  view test asserting exact keyframes, plus a real-Chromium check
+  playing Black with a manually flipped board (e7-e5 glides +128px,
+  the reply mirrors correctly).
+
 ## Old view saves keep their values without showPreview
 
 - `loadViewPrefs` treated a missing `showPreview` as corrupt and threw
