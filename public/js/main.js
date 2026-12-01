@@ -963,11 +963,11 @@ function loadViewPrefs(storage) {
       "showOverload",
       "showStockfishHints",
       "showMaiaHints",
-      "showCoachHints",
-      "showPreview"
+      "showCoachHints"
     ]) {
       if (!isBool(data[key])) return null;
     }
+    if (data.showPreview !== void 0 && !isBool(data.showPreview)) return null;
     return {
       orientation: data.orientation,
       autoFlip: data.autoFlip,
@@ -980,7 +980,7 @@ function loadViewPrefs(storage) {
       showStockfishHints: data.showStockfishHints,
       showMaiaHints: data.showMaiaHints,
       showCoachHints: data.showCoachHints,
-      showPreview: data.showPreview
+      showPreview: data.showPreview === true
     };
   } catch {
     return null;

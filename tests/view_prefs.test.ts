@@ -80,6 +80,33 @@ describe("view preferences", () => {
     assert.equal(loadViewPrefs(storage), null);
   });
 
+  it("keeps old saves missing the preview flag and defaults it to off", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    delete raw.showPreview;
+    raw.hints = false;
+    raw.showPins = false;
+    raw.showThreats = false;
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.deepEqual(loadViewPrefs(storage), {
+      ...PREFS,
+      hints: false,
+      showPins: false,
+      showThreats: false,
+      showPreview: false,
+    });
+  });
+
+  it("returns null when the preview flag is not a boolean", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    raw.showPreview = "yes";
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.equal(loadViewPrefs(storage), null);
+  });
+
   it("survives throwing storage", () => {
     const storage = throwingStorage();
     assert.equal(loadViewPrefs(storage), null);

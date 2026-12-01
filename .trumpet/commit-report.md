@@ -1,5 +1,16 @@
 # Commit report
 
+## Old view saves keep their values without showPreview
+
+- `loadViewPrefs` treated a missing `showPreview` as corrupt and threw
+  away the whole setup, re-enabling Pins, Hanging and Smart against the
+  user's choice. Missing now means off; the other fields are kept, and
+  only a non-boolean value discards the setup. `loadGame` in
+  controller.ts already defaulted missing flags to false (confirmed).
+- Verified in the real app: an old-format `chess-view-prefs-v1` with
+  all tips off survives reload with everything still off and Preview
+  unchecked.
+
 ## Move animation replays and hover preview borders
 
 - The opponent's last-move glide replayed on every later selection and

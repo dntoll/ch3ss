@@ -203,13 +203,16 @@ squares losing a defender (or flipping away) in red, newly threatened
 squares glow, and opened/closed lines draw as green/red arrows. Moving to
 another square updates the preview, and any click clears it. The preview
 is a Settings toggle ("Preview"), off by default and persisted like the
-other view settings; with it off no preview is shown (selection and
-legal-move dots are unaffected). A move played after the preview was
-shown counts as helped and is not clean for the profile.
+other view settings; saves from before the setting existed keep their
+values with the preview off (a non-boolean value still discards the
+setup). With it off no preview is shown (selection and legal-move dots
+are unaffected). A move played after the preview was shown counts as
+helped and is not clean for the profile.
 
 Covered by: tests/view.test.ts, tests/controller.test.ts (preview on/off,
-switch persistence), tests/thin_client.test.ts (flags only when the
-setting is on), tests/view_prefs.test.ts (setting round-trips).
+switch persistence, old saves default it off), tests/thin_client.test.ts
+(flags only when the setting is on), tests/view_prefs.test.ts (setting
+round-trips, old saves keep their values).
 
 ## move_animation
 

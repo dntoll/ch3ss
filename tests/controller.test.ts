@@ -1350,6 +1350,7 @@ describe("smart hints", () => {
     });
     assert.equal(loadGame(legacy)?.smartHints, true);
     assert.equal(loadGame(legacy)?.showThreats, false);
+    assert.equal(loadGame(legacy)?.showPreview, false);
   });
 });
 

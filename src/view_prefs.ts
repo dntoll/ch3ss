@@ -69,10 +69,13 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
       "showStockfishHints",
       "showMaiaHints",
       "showCoachHints",
-      "showPreview"
     ] as const) {
       if (!isBool(data[key])) return null;
     }
+    // REQ: diff_preview - the preview toggle defaults to off: saves from
+    // before the setting existed have no value and keep the rest, while
+    // a non-boolean value still invalidates the setup.
+    if (data.showPreview !== undefined && !isBool(data.showPreview)) return null;
     return {
       orientation: data.orientation,
       autoFlip: data.autoFlip as boolean,
@@ -85,7 +88,7 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
       showStockfishHints: data.showStockfishHints as boolean,
       showMaiaHints: data.showMaiaHints as boolean,
       showCoachHints: data.showCoachHints as boolean,
-      showPreview: data.showPreview as boolean,
+      showPreview: data.showPreview === true,
     };
   } catch {
     return null;
