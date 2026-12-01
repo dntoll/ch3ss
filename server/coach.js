@@ -684,10 +684,129 @@ const HINT_INSTRUCTIONS = {
   ],
 };
 
-// REQ: coach_hint - the full hint prompt: level instructions, then the
-// shared facts. Level 1 and 2 share everything below the instructions.
-function buildHintPrompt(input, hintLevel) {
-  return [...(HINT_INSTRUCTIONS[hintLevel] ?? HINT_INSTRUCTIONS[1]), "", ...coachFactsLines(input)].join("\n");
+// REQ: coach_hint - level 1 shows only themes: whether a winning
+// capture, a mate threat, or an opponent threat exists, plus side to
+// move, status, material, evaluation words, and the move count. No SAN,
+// squares, FEN, best line, Maia moves, recents, or piece-square facts.
+function hintThemeLines(position) {
+  const has = (list) => (list ?? []).length > 0;
+  const chances = position?.chances ?? null;
+  const opp = position?.opponentThreats ?? null;
+  return [
+    `- Lönsamt slag: ${has(chances?.captures) ? "finns" : "finns inte"}.`,
+    `- Matthot: ${has(chances?.mateIn1) || has(chances?.mateIn2) ? "finns" : "finns inte"}.`,
+    `- Hot från motståndaren: ${has(opp?.captures) || has(opp?.mateIn1) || has(opp?.mateIn2) ? "finns" : "finns inte"}.`,
+  ];
+}
+
+// REQ: coach_hint - the full hint prompt with redacted facts. The level
+// instructions come first; below them only what the level may reveal.
+// Level 1 is themes only (no moves, squares, or FEN anywhere). Level 2
+// names threats and hanging pieces but never the best move: no best
+// move, best line, best detail, Maia moves, engine PVs, or FEN line.
+// The same input shape as the old per-position prompt feeds both; the
+// redaction below decides what each level sees.
+function buildHintPrompt(input, hintLevel, extraInstructions = null) {
+  const level = hintLevel === 2 ? 2 : 1;
+  const pieces = fenPieces(input.fen);
+  const side = sideToMoveSv(input.fen);
+  const position = input.position ?? null;
+  const toMoveIsPlayer =
+    (input.mode === undefined || input.mode === "vs-computer") &&
+    (input.humanColor === "black" ? "svart" : "vit") === side;
+  const turnLine = `${side === "vit" ? "Vit drar" : "Svart drar"}${
+    input.mode === undefined || input.mode === "vs-computer" ? (toMoveIsPlayer ? " (din tur)." : " (motståndarens tur).") : "."
+  }`;
+  const lines = [
+    ...(HINT_INSTRUCTIONS[level] ?? HINT_INSTRUCTIONS[1]),
+    ...(extraInstructions ?? []),
+    "",
+    "# Spelaren",
+    playerText(input),
+    "",
+    "# Spelarprofil",
+    ...profileSection(input.profile, toMoveIsPlayer, position),
+    "",
+    "# Ställningen",
+    turnLine,
+  ];
+  const status = statusText(position, side);
+  if (status !== null) lines.push(status);
+  const material = materialText(position?.material ?? null);
+  if (material !== null) lines.push(material);
+  lines.push(`Aktuell Stockfish-utvärdering (ur vits perspektiv): ${evaluationText(input.stockfish?.score ?? null)}.`);
+  if (level === 1) {
+    lines.push(`Drag spelade: ${(input.history ?? []).length}.`, "", "# Teman", ...hintThemeLines(position));
+    return lines.join("\n");
+  }
+  lines.push(`Drag spelade: ${historyText(input.history, pieces)}`);
+  if (input.lastMove !== undefined) {
+    lines.push("", "# Senaste draget", ...lastMoveLines(input.lastMove, pieces, input));
+  }
+  lines.push("", `# Möjligheter för ${side} (som drar)`);
+  if (position?.chances) {
+    const chances = tacticsLines(position.chances, pieces);
+    lines.push(...(chances.length > 0 ? chances : ["- Inga matter, schackar eller lönsamma slag just nu."]));
+  }
+  if (position?.opponentThreats) {
+    const opponent = side === "vit" ? "svart" : "vit";
+    const threats = tacticsLines(position.opponentThreats, pieces, { includeChecks: false });
+    lines.push(
+      "",
+      `# Hot från ${opponent} (om ${opponent} fick dra nu)`,
+      ...(threats.length > 0 ? threats : ["- Inga matthot eller lönsamma slag."]),
+    );
+  }
+  lines.push("", "# Pjässäkerhet");
+  const facts = factsText(input.facts ?? null, pieces);
+  if (position) lines.push(...facts.filter((fact) => !fact.startsWith("Hot:")));
+  else lines.push(...facts);
+  if (position) lines.push(`Röntgenangrepp: ${xrayText(position.xrays, pieces)}.`);
+  return lines.join("\n");
+}
+
+// Fallback answers when even the sharpened retry leaks: fixed, general,
+// and passing the level's own check.
+const HINT_FALLBACK = {
+  1: "Titta på vilka pjäser som står dåligt och vilka fält som är svaga. Förbättra din sämsta pjäs.",
+  2: "En av dina pjäser kan bli mer aktiv närmare centrum, och motståndaren har en svag punkt att sikta på.",
+};
+
+const HINT_RETRY_SUFFIX = {
+  1: [
+    "",
+    "VIKTIGT: ditt förra svar avvisades eftersom det nämnde en pjäs, en ruta eller ett drag. Ge ledtråden igen – helt utan pjäser, rutor och drag.",
+  ],
+  2: [
+    "",
+    "VIKTIGT: ditt förra svar avvisades eftersom det avslöjade hela draget. Ge ledtråden igen utan att nämna något specifikt drag eller någon målruta.",
+  ],
+};
+
+const SQUARE_RE = /[a-h][1-8]/;
+const CASTLE_RE = /O-O/;
+
+// REQ: coach_hint - the server-side answer check. Level 1 must name no
+// square (which also covers pawn moves) and no castling. Level 2 must
+// not name the best move's target square or its SAN in Swedish or
+// English spelling; anything else with squares, like another capture,
+// is the concrete hint level 2 is for.
+function hintAnswerLeaks(answer, hintLevel, bestMove) {
+  const text = typeof answer === "string" ? answer : "";
+  if (hintLevel !== 2) return SQUARE_RE.test(text) || CASTLE_RE.test(text);
+  if (CASTLE_RE.test(text)) return true;
+  if (bestMove !== null && bestMove !== undefined) {
+    const sans = new Set(
+      [bestMove.san, swedishSan(bestMove.san)].map((san) => String(san).replace(/[+#?!]+$/, "")),
+    );
+    const tokens = text.split(/[^A-Za-zÅÄÖåäö0-9+#-]+/).map((token) => token.replace(/[+#?!.,;:]+$/, ""));
+    if (tokens.some((token) => sans.has(token))) return true;
+    if (bestMove.to !== null && bestMove.to !== undefined) {
+      const squares = text.match(/[a-h][1-8]/g) ?? [];
+      if (squares.includes(bestMove.to)) return true;
+    }
+  }
+  return false;
 }
 
 // REQ: coach_feedback - instructions for the post-move feedback. The
@@ -939,9 +1058,14 @@ function createCoach({ provider = null, logPath = null } = {}) {
 
   // REQ: coach_hint - hint answers share the cache and log shape with
   // their own kind tag plus the hint level, so level 1 and 2 never share
-  // entries with each other or with feedback answers.
+  // entries with each other or with feedback answers. Rejected answers
+  // are never cached and never shown: a rejection retries once with a
+  // sharpened instruction, and a second rejection falls back to a fixed
+  // general text for the level.
   async function hint(input, hintLevel) {
+    const level = hintLevel === 2 ? 2 : 1;
     const providerName = resolvedProvider.name;
+    const started = Date.now();
     const key = crypto
       .createHash("sha256")
       .update(
@@ -954,7 +1078,7 @@ function createCoach({ provider = null, logPath = null } = {}) {
           humanColor: input.humanColor,
           opponent: input.opponent,
           mode: input.mode,
-          hintLevel,
+          hintLevel: level,
           score: input.stockfish?.score,
           best: input.bestMove,
           profile: profileKeyOf(input.profile),
@@ -962,7 +1086,65 @@ function createCoach({ provider = null, logPath = null } = {}) {
         }),
       )
       .digest("hex");
-    return runKind("hint", input, key, buildHintPrompt(input, hintLevel), input.fen);
+    const cached = cache.get(key);
+    if (cached !== undefined) {
+      const hit = { ...cached, debug: { ...cached.debug, cached: true } };
+      await appendLog(resolvedLogPath(), {
+        ts: new Date().toISOString(),
+        kind: "hint",
+        hintLevel: level,
+        sessionId: input.sessionId,
+        fen: input.fen,
+        moves: input.history.length,
+        aiLevel: input.level,
+        humanColor: input.humanColor,
+        provider: providerName,
+        cached: true,
+        attempts: 0,
+        latencyMs: Date.now() - started,
+        prompt: hit.debug.prompt,
+        answer: hit.debug.answer,
+      });
+      return hit;
+    }
+    const prompt = buildHintPrompt(input, level);
+    let answer = await resolvedProvider.complete(prompt);
+    let usedPrompt = prompt;
+    let attempts = 1;
+    if (hintAnswerLeaks(answer, level, input.bestMove)) {
+      usedPrompt = buildHintPrompt(input, level, HINT_RETRY_SUFFIX[level]);
+      answer = await resolvedProvider.complete(usedPrompt);
+      attempts = 2;
+    }
+    const accepted = !hintAnswerLeaks(answer, level, input.bestMove);
+    const text = accepted ? answer : HINT_FALLBACK[level];
+    const result = {
+      text,
+      fake: providerName === "fake",
+      debug: { prompt: usedPrompt, answer: text, provider: providerName, cached: false },
+    };
+    if (accepted) {
+      if (cache.size >= 200) cache.clear();
+      cache.set(key, result);
+    }
+    await appendLog(resolvedLogPath(), {
+      ts: new Date().toISOString(),
+      kind: "hint",
+      hintLevel: level,
+      sessionId: input.sessionId,
+      fen: input.fen,
+      moves: input.history.length,
+      aiLevel: input.level,
+      humanColor: input.humanColor,
+      provider: providerName,
+      cached: false,
+      attempts,
+      accepted,
+      latencyMs: Date.now() - started,
+      prompt: usedPrompt,
+      answer: text,
+    });
+    return result;
   }
 
   return { feedback, hint, buildCoachPrompt, buildFeedbackPrompt, buildHintPrompt, filterFeedbackFacts };

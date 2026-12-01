@@ -70,19 +70,35 @@ Coachen som gav automatiska råd per ställning är delad i två delar.
 
 ### Verifierat
 
-- Sviten grön: 583 tester, 0 fel (se testrapporten), `tsc --noEmit`
+- Sviten grön: 588 tester, 0 fel (se testrapporten), `tsc --noEmit`
   ren. Nya tester: prompt utan läckor (vinnande slag nu syns inte),
   filterenhetstester, endpoint/cache/logg/400/404 för båda sorterna,
   klient: rader efter svar, nivå 1→2 med egna anrop, visat tips
   smutsar, misslyckat/avbrutet smutsar inte, debugvy, migrering;
-  server: visat tips orent (isCleanMove via endpointflagg).
+  server: visat tips orent (isCleanMove via endpointflagg); tips:
+  redigerade prompter utan läckor per nivå, avvisning med nytt försök
+  och fallback utan cachning, målruts-/SAN-avvisning, annan ruta ok.
 - Riktiga appen (Playwright, Chromium): återkoppling på, e4 spelat,
   svar emottaget, återkopplingsrad visad, Tips tryckt två gånger
   (nivå 1 allmän, nivå 2 konkret), knappen "Tips visat", dragen
   ångrade efteråt. Skärmbilder: `game-feedback.png` (återkoppling om
   e4 mot Sf6), `game-hint.png` (nivå-2-tips + återkoppling),
-  registrerade i `views.json`. Pjäsglyfer renderas som lådor i denna
-  headless-miljö (känd begränsning, även i äldre skärmbilder).
+  registrerade i `views.json`.
+- Rättning: nivå-2-tipset avslöjade hela draget ("Flytta bonden framåt
+  till e5"). Skyddet är nu strukturellt på servern, som för
+  återkoppling: nivå 1 får bara teman (lönsamt slag/matthot/hot från
+  motståndaren som ja/nej, plus sida, status, material, värderingsord
+  och dragantal) utan SAN, rutor, FEN, bästa linjen, Maia-drag,
+  recents eller pjäs-fakta; nivå 2 behåller hot och hängande pjäser
+  men aldrig bästa draget (ingen bestMove/bestLine/bestDetail, inga
+  Maia-drag, engine-PV eller FEN-rad). Svaret kontrolleras också:
+  nivå 1 avvisas vid ruta (a1–h8) eller rockad, nivå 2 vid bästa
+  dragets målruta eller SAN (svensk/engelsk stavning). Vid avvisning
+  ett nytt försök med skärpt instruktion som inte nämner något nytt;
+  vid andra avvisningen en fast allmän text. Avvisade svar cachas
+  aldrig och räknas aldrig som visade. Omverifierat i riktiga appen
+  med nya prompter: nivå 1 utan rutor, nivå 2 konkret utan draget,
+  nya skärmbilder tagna (denna gång med riktiga pjäsglyfer).
 - Tunna klientens testsvit var tidvis flakig under utveckling (timer-
   och adoptionsrace i testharnesk); testerna skriver nu servern direkt
   och vakar på adopterade tillstånd i stället för anrop, och är gröna

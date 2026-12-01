@@ -641,25 +641,39 @@ then reads "Mer tips"; pressing it fetches the concrete hint
 threatened but never reveals the whole move. After level 2 the button
 reads "Tips visat" and disables. Each level is its own call with its own
 cache entry (position plus history plus level plus hint level) and its
-own `kind: "hint"` post in `logs/coach.jsonl`; both share the same
-computed facts as the old per-position advice. The server validates the
+own `kind: "hint"` post in `logs/coach.jsonl`. The server validates the
 level (1 or 2) and requires a live game, otherwise 400; the prompt never
 contains client text, only the named level. The hint row renders like
 before; the button, label, and disabled state resync on every render.
-A shown hint marks the move as helped: the next move carries
-`coachShown: true` and the profiler stores it unclean, so it feeds no
-skill. A requested-but-never-shown hint (failure, abort, or a position
-change mid-flight) sets nothing and stays clean. The hint clears after
-every move, undo, redo, and new game, like the old transient advice.
+Leak protection is structural, like feedback: the prompt facts are
+redacted per level before the model sees them. Level 1 gets themes
+only (whether a winning capture, mate threat, or opponent threat
+exists, plus side to move, status, material, evaluation words, and
+the move count) with no SAN, squares, FEN, best line, Maia moves,
+recents, or piece-square facts. Level 2 keeps named threats and
+hanging pieces but never the best move: no best move, best line,
+best detail, Maia moves, engine PVs, or FEN line. The server also
+checks the answer: level 1 is rejected on any square (a1–h8) or
+castling, level 2 on the best move's target square or SAN in Swedish
+or English spelling. A rejection retries once with a sharpened
+instruction that names nothing new; a second rejection shows a fixed
+general text for the level. Rejected answers are never cached and
+never count as shown. A shown hint marks the move as helped: the next
+move carries `coachShown: true` and the profiler stores it unclean, so
+it feeds no skill. A requested-but-never-shown hint (failure, abort, or
+a position change mid-flight) sets nothing and stays clean. The hint
+clears after every move, undo, redo, and new game, like the old
+transient advice.
 Fake answers carry the same demo marking as before
 (`(demo – no AI key)`), and the debug view shows prompt and answer for
 both feedback and hints. Internal labels never leak: levels become
-difficulty words, opponents plain text, the rating stated outright, LAN
-never outside the FEN line.
+difficulty words, opponents plain text, the rating stated outright.
 
-Covered by: tests/coach_hint.test.js (level 1 vs 2 prompts and cache
-separation, level-1 ban on piece/square/move, concrete-but-incomplete
-level 2, shared conventions, no internal keys),
+Covered by: tests/coach_hint.test.js (level 1 without moves, squares,
+or FEN; level 2 without best move, target, FEN, best line, or Maia;
+rejection with retry, fallback without caching, best-SAN and
+target-square rejection, other squares accepted; shared conventions,
+no internal keys),
 tests/server_hint.test.js (levels through the session with stub
 engines, per-level cache, kind-tagged log without secrets, bad level
 and finished game rejected, 404),
