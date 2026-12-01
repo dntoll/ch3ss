@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Continue with TRUMPET.md for the shared requirements, testing, reporting, and documentation instructions.
+
 Project: chess app.
 
 ## Stack and architecture
