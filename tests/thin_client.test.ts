@@ -216,6 +216,40 @@ describe("thin client", () => {
     }
   });
 
+  it("reports a shown preview in the move flags only when the setting is on", async () => {
+    const off = await boot();
+    try {
+      squareByName(off.container, "e2").click();
+      squareByName(off.container, "e4").hover();
+      await tick();
+      squareByName(off.container, "e4").click();
+      await tick();
+      assert.equal(calls[calls.length - 1].type, "move");
+      assert.equal((calls[calls.length - 1] as { flags?: { hoverShown?: boolean } }).flags?.hoverShown, false);
+    } finally {
+      off.stop();
+    }
+    const preview = makeSquare();
+    (preview as unknown as { setChecked(v: boolean): void }).setChecked = (value: boolean) => {
+      preview.checked = value;
+      for (const listener of preview.listeners.change ?? []) listener();
+    };
+    const on = await boot({ previewElement: preview });
+    try {
+      (preview as unknown as { setChecked(v: boolean): void }).setChecked(true);
+      squareByName(on.container, "e7").click(); // black to move after the first part
+      squareByName(on.container, "e5").hover();
+      await tick();
+      squareByName(on.container, "e5").click();
+      await tick();
+      assert.equal(calls[calls.length - 1].type, "move");
+      assert.equal((calls[calls.length - 1] as { flags?: { hoverShown?: boolean } }).flags?.hoverShown, true);
+      assert.equal((calls[calls.length - 1] as { from?: string }).from, "e7");
+    } finally {
+      on.stop();
+    }
+  });
+
   it("hovers from the payload with no network calls", async () => {
     const { container, stop } = await boot();
     try {

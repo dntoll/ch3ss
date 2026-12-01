@@ -10,7 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { createStore } = require("../server/sessions.js");
-const { createProfiler } = require("../server/profile.js");
+const { createProfiler, migrateHoverShown } = require("../server/profile.js");
 const { handle } = require("./server_helper.js");
 
 const CLEAN_FLAGS = {
@@ -129,6 +129,14 @@ describe("server player profile", () => {
     assert.equal(profile.cleanMoves, 1);
   });
 
+  it("treats a shown hover preview as not clean", async () => {
+    await move(store, id, "e2", "e4");
+    await handle({ method: "POST", url }, store, { type: "computerMove" });
+    await move(store, id, "a2", "a3", { ...CLEAN_FLAGS, hoverShown: true });
+    await store.waitForProfile();
+    assert.equal((await store.getProfile()).cleanMoves, 1);
+  });
+
   it("rejects malformed move flags and records nothing for the computer's moves", async () => {
     const bad = await handle({ method: "POST", url }, store, {
       type: "move",
@@ -224,6 +232,37 @@ describe("server player profile", () => {
       console.warn = originalWarn;
       if (profiler !== null) profiler.close();
       if (sql !== null) sql.close();
+      fs.rmSync(dir2, { recursive: true, force: true });
+    }
+  });
+
+  it("migrates old clean moves with a shown preview to unclean, once", async () => {
+    const { DatabaseSync } = require("node:sqlite");
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "chess-profile-migrate-"));
+    const dbPath = path.join(dir2, "profile.db");
+    const seed = createProfiler({ dbPath, engines: scriptedEngines([]) });
+    seed.close();
+    const setup = new DatabaseSync(dbPath);
+    const insert = setup.prepare(
+      "INSERT INTO profile_moves (player_id, session_id, game_index, halfmove, color, " +
+        "fen_before, fen_after, from_sq, to_sq, san, opponent, ai_level, maia_rating, " +
+        "created_at, think_ms, flags, coach_shown, undone, clean, status) VALUES " +
+        "('default', 's', 0, 1, 'white', 'f', 'f', 'e2', 'e4', 'e4', 'classic', 1, 1500, " +
+        "0, 0, ?, 0, 0, 1, 'pending')",
+    );
+    insert.run(JSON.stringify({ ...CLEAN_FLAGS, hoverShown: true }));
+    insert.run(JSON.stringify({ ...CLEAN_FLAGS, hoverShown: false }));
+    setup.close();
+    assert.equal(migrateHoverShown(dbPath), 1);
+    assert.equal(migrateHoverShown(dbPath), 0);
+    const verify = new DatabaseSync(dbPath);
+    try {
+      assert.deepEqual(
+        verify.prepare("SELECT clean FROM profile_moves ORDER BY id").all().map((row) => row.clean),
+        [0, 1],
+      );
+    } finally {
+      verify.close();
       fs.rmSync(dir2, { recursive: true, force: true });
     }
   });

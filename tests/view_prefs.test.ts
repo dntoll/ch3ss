@@ -40,10 +40,11 @@ const PREFS: ViewPrefs = {
   showStockfishHints: true,
   showMaiaHints: false,
   showCoachHints: true,
+  showPreview: true,
 };
 
 describe("view preferences", () => {
-  it("extracts the eleven view fields from the state", () => {
+  it("extracts the twelve view fields from the state", () => {
     assert.deepEqual(viewPrefsOf({ ...createGame(), ...PREFS }), PREFS);
   });
 

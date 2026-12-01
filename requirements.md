@@ -201,9 +201,15 @@ Hovering a legal target while a piece is selected previews that candidate
 move: squares flipping control toward the mover are outlined green,
 squares losing a defender (or flipping away) in red, newly threatened
 squares glow, and opened/closed lines draw as green/red arrows. Moving to
-another square updates the preview, and any click clears it.
+another square updates the preview, and any click clears it. The preview
+is a Settings toggle ("Preview"), off by default and persisted like the
+other view settings; with it off no preview is shown (selection and
+legal-move dots are unaffected). A move played after the preview was
+shown counts as helped and is not clean for the profile.
 
-Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
+Covered by: tests/view.test.ts, tests/controller.test.ts (preview on/off,
+switch persistence), tests/thin_client.test.ts (flags only when the
+setting is on), tests/view_prefs.test.ts (setting round-trips).
 
 ## move_animation
 
@@ -683,17 +689,20 @@ when the position became the human's turn), and flags for which help
 layers and tips were visible in the position, whether coach advice had
 been shown before the move, and whether the move was later undone.
 
-A move is clean when no tips or help layers were visible, no coach advice
-had been shown before the move, and the move was not undone. All moves
-are stored; only clean moves feed the profile. Aborted games count: every
-clean move is a datapoint. Storage is SQLite in data/player_profile.db,
+A move is clean when no tips or help layers were visible, no hover
+preview had been shown, no coach advice had been shown before the move,
+and the move was not undone. All moves are stored; only clean moves feed
+the profile. Aborted games count: every clean move is a datapoint.
+Storage is SQLite in data/player_profile.db,
 same style as the sessions, surviving restarts.
 
 Tips that dirty a move: Hints (control tints plus attacker counts, with
 Smart as its variant), the Pins, Hanging, Threats and Overload layers,
-the Stockfish and Maia hint rows, and shown coach advice. The hover
-preview is recorded but stays clean: it is transient interaction, not a
-visible aid layer. Smart alone (Hints off) shows nothing and stays clean.
+the Stockfish and Maia hint rows, a shown hover preview, and shown coach
+advice. Only a preview that was actually shown counts: the Preview
+setting being on without any hover stays clean. Rows stored before this
+rule are fixed by an idempotent migration at profiler startup. Smart
+alone (Hints off) shows nothing and stays clean.
 
 After every clean move the move is queued for background analysis (never
 blocking the game): Stockfish before and after (multipv 1, depth 10),
@@ -785,9 +794,10 @@ material skill plus a winning capture, instruction wording, no internal
 keys, cache key changes with the profile),
 tests/server_profile.test.js (integration: clean moves stored and
 analysed with multipv 1 depth 10 off the critical path, visible layer
-and undone move not clean, undo during analysis stays unclean, aborted
-games count, malformed flags rejected, computer moves never recorded,
-rebuild determinism, memory fallback with warning and storage field,
+and undone move not clean, shown hover preview not clean, undo during
+analysis stays unclean, aborted games count, malformed flags rejected,
+computer moves never recorded, rebuild determinism, memory fallback with
+warning and storage field, hover migration idempotent,
 GET /api/profile).
 
 ## coverage_report

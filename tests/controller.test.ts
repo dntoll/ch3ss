@@ -1150,6 +1150,7 @@ describe("smart hints", () => {
       orientation: "white",
       autoFlip: false,
       hints: true,
+      showPreview: true,
       mode: "two-player",
       humanColor: "white",
       aiLevel: 3,
@@ -1361,6 +1362,45 @@ describe("independent hint layers", () => {
       kind: a.className,
     }));
   }
+
+  it("shows no hover preview when the preview setting is off", () => {
+    const container = makeContainer();
+    const stop = startGame(container, makeDoc(), { storage: storageWith(MANDATORY, { hints: true }) });
+    try {
+      squareByName(container, "f3").click(); // select the knight
+      assert.match(squareByName(container, "g5").className, /legal-move/);
+      squareByName(container, "g5").hover(); // hover Ng5
+      assert.doesNotMatch(squareByName(container, "d4").className, /diff-/);
+      assert.deepEqual(
+        arrowsOf(container).filter((arrow) => arrow.kind.includes("line-")),
+        [],
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it("persists the preview switch and reads it back", () => {
+    const storage = memoryStorage();
+    const container = makeContainer();
+    const preview = makeCheckbox();
+    const stop = startGame(container, makeDoc(), { storage, previewElement: preview });
+    try {
+      assert.equal(preview.checked, false);
+      preview.setChecked(true);
+    } finally {
+      stop();
+    }
+    assert.equal(JSON.parse(storage.store["chess-game-v2"]).showPreview, true);
+    const fresh = makeContainer();
+    const freshPreview = makeCheckbox();
+    const stop2 = startGame(fresh, makeDoc(), { storage, previewElement: freshPreview });
+    try {
+      assert.equal(freshPreview.checked, true);
+    } finally {
+      stop2();
+    }
+  });
 
   it("draws pin arrows while Hints is off", () => {
     const container = makeContainer();

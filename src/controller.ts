@@ -95,6 +95,7 @@ export interface GameState {
   readonly showHanging: boolean;
   readonly showThreats: boolean;
   readonly showOverload: boolean;
+  readonly showPreview: boolean;
   readonly hoverDiff: HoverDiff | null;
   readonly mode: GameMode;
   readonly humanColor: Color;
@@ -143,6 +144,7 @@ export function createGame(): GameState {
     showHanging: true,
     showThreats: false,
     showOverload: false,
+    showPreview: false,
     hoverDiff: null,
     mode: "two-player",
     humanColor: "white",
@@ -197,6 +199,7 @@ export function startNewGame(state: GameState, picks: NewGamePicks): GameState {
     showHanging: state.showHanging,
     showThreats: state.showThreats,
     showOverload: state.showOverload,
+    showPreview: state.showPreview,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
     showCoachHints: state.showCoachHints,
@@ -308,6 +311,7 @@ export function advanceAfterMove(
     showHanging: state.showHanging,
     showThreats: state.showThreats,
     showOverload: state.showOverload,
+    showPreview: state.showPreview,
     hoverDiff: null,
     mode: state.mode,
     humanColor: state.humanColor,
@@ -598,6 +602,7 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         showHanging: state.showHanging,
         showThreats: state.showThreats,
         showOverload: state.showOverload,
+        showPreview: state.showPreview,
         mode: state.mode,
         humanColor: state.humanColor,
         aiLevel: state.aiLevel,
@@ -780,6 +785,7 @@ export function loadGame(storage: StorageLike): GameState | null {
     const showHanging = save.showHanging !== false;
     const showThreats = save.showThreats === true;
     const showOverload = save.showOverload === true;
+    const showPreview = save.showPreview === true;
     const mode = save.mode === "vs-computer" ? "vs-computer" : "two-player";
     const humanColor = save.humanColor === "black" ? "black" : "white";
     const aiLevel = parseEngineLevel(save.aiLevel);
@@ -818,6 +824,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       showHanging,
       showThreats,
       showOverload,
+      showPreview,
       hoverDiff: null,
       mode,
       humanColor,
@@ -895,6 +902,7 @@ export interface StartGameOptions {
   readonly flipElement?: ElementLike | null;
   readonly autoFlipElement?: ElementLike | null;
   readonly hintsElement?: ElementLike | null;
+  readonly previewElement?: ElementLike | null;
   readonly smartHintsElement?: ElementLike | null;
   readonly pinsElement?: ElementLike | null;
   readonly hangingElement?: ElementLike | null;
@@ -1405,6 +1413,15 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         refreshHints();
       },
       onSquareHover(file, row) {
+        // REQ: diff_preview - with the preview setting off, hovering never
+        // previews; selection and legal-target dots are unaffected.
+        if (!state.showPreview) {
+          if (state.hoverDiff !== null) {
+            state = { ...state, hoverDiff: null };
+            render();
+          }
+          return;
+        }
         const next = hoverCandidate(state, file, row);
         if (next !== state) {
           state = next;
@@ -1471,6 +1488,10 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.hintsElement) {
       options.hintsElement.checked = state.hints;
     }
+    // REQ: diff_preview - the preview toggle mirrors the setting.
+    if (options?.previewElement) {
+      options.previewElement.checked = state.showPreview;
+    }
     if (options?.smartHintsElement) {
       options.smartHintsElement.checked = state.smartHints;
     }
@@ -1524,6 +1545,15 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     const checkbox = options.hintsElement;
     checkbox.addEventListener("change", () => {
       state = { ...state, hints: checkbox.checked === true };
+      persist();
+      render();
+    });
+  }
+  // REQ: diff_preview - the preview is a setting, off by default.
+  if (options?.previewElement) {
+    const checkbox = options.previewElement;
+    checkbox.addEventListener("change", () => {
+      state = { ...state, showPreview: checkbox.checked === true, hoverDiff: null };
       persist();
       render();
     });

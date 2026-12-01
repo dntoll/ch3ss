@@ -116,6 +116,7 @@ async function boot(): Promise<void> {
     redoElement: document.getElementById("redo"),
     autoFlipElement: document.getElementById("auto-flip"),
     hintsElement: document.getElementById("hints"),
+    previewElement: document.getElementById("preview"),
     smartHintsElement: document.getElementById("smart-hints"),
     pinsElement: document.getElementById("pins"),
     hangingElement: document.getElementById("hanging"),

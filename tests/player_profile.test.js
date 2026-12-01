@@ -35,6 +35,8 @@ function score(cp) {
 
 // REQ: player_profile - A1 positions: Scotch even exchange, queen takes a
 // defended pawn, an exchange answering a threat, and a move giving mate.
+// B positions: Kxh7 takes a bishop while Rxd8 already threatened it, and
+// d2-d3 removes the only defender so dxc3 wins more than before.
 const SCOTCH = "r1bqkbnr/pppp1ppp/2n5/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 0 4";
 const SCOTCH_AFTER = "r1bqkbnr/pppp1ppp/8/8/3nP3/8/PPP2PPP/RNBQKB1R w KQkq - 0 4";
 const QH5 = "rnbqkbnr/pppppp1p/6p1/7p/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1";
@@ -223,6 +225,42 @@ describe("player_profile skill tags", () => {
     assert.equal(blunder.tags.pjassakerhet.success, false);
     assert.deepEqual(blunder.tags.pjassakerhet.details.newMates, ["Qh4#"]);
     assert.equal(blunder.tags.pjassakerhet.played, "g4 (bonde g2\u2192g4)");
+  });
+
+  it("pjassakerhet succeeds when the reply already threatened the same square", async () => {
+    const take = await tagMove({
+      fenBefore: "r1bqr1k1/p1p2ppB/2p2n2/8/1b6/1PN1Q3/PBP2PPP/2KR2NR b - - 0 1",
+      fenAfter: "r1bqr3/p1p2ppk/2p2n2/8/1b6/1PN1Q3/PBP2PPP/2KR2NR w - - 0 1",
+      from: "g8",
+      to: "h7",
+      stockfishBefore: { score: score(0), best: { from: "g8", to: "h7" } },
+      stockfishAfter: { score: score(0) },
+    });
+    assert.equal(take.tags.pjassakerhet.occasion, true);
+    assert.equal(take.tags.pjassakerhet.success, true);
+    assert.equal(take.tags.pjassakerhet.details.gained, 3);
+    assert.equal(take.tags.pjassakerhet.details.bestNew, 0);
+    assert.deepEqual(take.tags.pjassakerhet.details.counted, []);
+    assert.equal(take.tags.se_hot.occasion, true);
+  });
+
+  it("pjassakerhet fails when the move raises the win of an existing threat", async () => {
+    const removed = await tagMove({
+      fenBefore: "rn1qkbnr/pppppppp/8/8/3p4/2N5/P1PPPPPP/R1BQKBNR w KQkq - 0 1",
+      fenAfter: "rn1qkbnr/pppppppp/8/8/3p4/2NP4/P1P1PPPP/R1BQKBNR b KQkq - 0 1",
+      from: "d2",
+      to: "d3",
+      stockfishBefore: { score: score(0), best: { from: "d2", to: "d3" } },
+      stockfishAfter: { score: score(0) },
+    });
+    assert.equal(removed.tags.pjassakerhet.occasion, true);
+    assert.equal(removed.tags.pjassakerhet.success, false);
+    assert.equal(removed.tags.pjassakerhet.details.gained, 0);
+    assert.equal(removed.tags.pjassakerhet.details.bestNew, 3);
+    assert.ok(
+      removed.tags.pjassakerhet.details.counted.some((capture) => capture.san === "dxc3"),
+      "dxc3 counts because its win grew from 2 to 3",
+    );
   });
 
   it("se_hot succeeds on an exchange answering the threat", async () => {

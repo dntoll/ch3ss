@@ -19,6 +19,7 @@ export interface ViewPrefs {
   readonly showStockfishHints: boolean;
   readonly showMaiaHints: boolean;
   readonly showCoachHints: boolean;
+  readonly showPreview: boolean;
 }
 
 export function viewPrefsOf(state: GameState): ViewPrefs {
@@ -34,6 +35,7 @@ export function viewPrefsOf(state: GameState): ViewPrefs {
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
     showCoachHints: state.showCoachHints,
+    showPreview: state.showPreview,
   };
 }
 
@@ -67,6 +69,7 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
       "showStockfishHints",
       "showMaiaHints",
       "showCoachHints",
+      "showPreview"
     ] as const) {
       if (!isBool(data[key])) return null;
     }
@@ -82,6 +85,7 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
       showStockfishHints: data.showStockfishHints as boolean,
       showMaiaHints: data.showMaiaHints as boolean,
       showCoachHints: data.showCoachHints as boolean,
+      showPreview: data.showPreview as boolean,
     };
   } catch {
     return null;

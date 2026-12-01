@@ -26,9 +26,10 @@ const PLAYER_ID = "default";
 // REQ: player_profile - settings that count as tips. Hints (with Smart as
 // its variant: control tints plus attacker counts), the Pins, Hanging,
 // Threats and Overload layers, the Stockfish and Maia hint rows, and shown
-// coach advice. hoverShown (the hover preview) is recorded for later use
-// but does not dirty a move: it is transient interaction, not a visible
-// aid layer. Smart alone (Hints off) shows nothing and stays clean.
+// coach advice. The hover preview counts too, but only when it was
+// actually shown (hoverShown): merely having the Preview setting on
+// without hovering stays clean. Smart alone (Hints off) shows nothing and
+// stays clean.
 const TIP_KEYS = [
   "hints",
   "showPins",
@@ -120,12 +121,13 @@ function playedUci(posBefore, posAfter, from, to) {
   return `${from}${to}`;
 }
 
-// REQ: player_profile - clean means no tip visible, no coach shown, and
-// the move was never undone.
+// REQ: player_profile - clean means no tip visible, no shown hover
+// preview, no coach shown, and the move was never undone.
 function isCleanMove(flags, coachShown, undone) {
   if (undone) return false;
   if (coachShown === true) return false;
   const seen = flags ?? {};
+  if (seen.hoverShown === true) return false;
   return !TIP_KEYS.some((key) => seen[key] === true);
 }
 
@@ -210,6 +212,17 @@ function formatMoveSv(entry, pieces) {
   const captured = entry.captured ?? null;
   if (captured) return `${san} (${name} ${entry.from} sl\u00e5r ${PIECE_SV[captured.type] ?? "pj\u00e4s"} ${entry.to})`;
   return `${san} (${name} ${entry.from}\u2192${entry.to})`;
+}
+
+// SAN -> square for every legal capture of `color`, so threats before and
+// after the move can be matched by the square they hit.
+function captureSquares(modules, board, color, enPassant, rights) {
+  const { index } = moveIndex(modules, board, color, enPassant, rights);
+  const squares = new Map();
+  for (const [san, entry] of index) {
+    if (!squares.has(san)) squares.set(san, entry.to);
+  }
+  return squares;
 }
 
 // SAN -> { san, from, to, piece, captured } for every legal move of
@@ -340,20 +353,43 @@ function computeTags(modules, input) {
   // REQ: player_profile - pjassakerhet: every move; success means the
   // opponent cannot win more material after the move than the move itself
   // won (best new SEE minus gained below one pawn), and the move hands the
-  // opponent no mate in 1 or 2. Even exchanges and winning captures
-  // succeed; a hanging piece alone never fails the move.
+  // opponent no mate in 1 or 2. Only captures the move created or made
+  // worse count: a capture on a square the opponent already threatened
+  // does not count unless its SEE grew (such positions belong to se_hot).
+  // Even exchanges and winning captures succeed; a hanging piece alone
+  // never fails the move.
   {
     const tag = tags.pjassakerhet;
     tag.occasion = true;
     const newCaps = facts.newThreats.captures ?? [];
-    const bestNew = newCaps.reduce((max, capture) => Math.max(max, capture.see ?? 0), 0);
     const newMates = [...(facts.newThreats.mateIn1 ?? []), ...(facts.newThreats.mateIn2 ?? [])];
+    const beforeSquares = captureSquares(modules, posBefore.board, victim, posBefore.enPassantTarget, posBefore.castlingRights);
+    const afterSquares = captureSquares(modules, posAfter.board, victim, posAfter.enPassantTarget, posAfter.castlingRights);
+    const beforeBest = new Map();
+    for (const capture of oppBefore.captures ?? []) {
+      const square = beforeSquares.get(capture.san);
+      if (square === undefined) continue;
+      beforeBest.set(square, Math.max(beforeBest.get(square) ?? -Infinity, capture.see ?? 0));
+    }
+    const counted = [];
+    for (const capture of oppAfter.captures ?? []) {
+      const square = afterSquares.get(capture.san);
+      if (square === undefined) {
+        counted.push(capture);
+        continue;
+      }
+      const was = beforeBest.get(square);
+      if (was !== undefined && (capture.see ?? 0) <= was) continue;
+      counted.push(capture);
+    }
+    const bestNew = counted.reduce((max, capture) => Math.max(max, capture.see ?? 0), 0);
     tag.details = {
       becameHanging: [...facts.becameHanging],
       newCaptures: newCaps.map((capture) => capture.san),
       newMates,
       gained,
       bestNew,
+      counted: counted.map((capture) => ({ san: capture.san, gain: capture.see ?? 0 })),
     };
     tag.success = !(bestNew - gained >= 1 || newMates.length > 0);
   }
@@ -521,6 +557,29 @@ function buildProfile(playerId, rows) {
   };
 }
 
+// REQ: player_profile - one-off migration: rows recorded before a shown
+// hover preview counted as a tip still carry clean=1 with hoverShown set.
+// Idempotent: only still-clean hover rows change, so reruns change nothing.
+function migrateHoverShownDb(db) {
+  const result = db
+    .prepare(
+      "UPDATE profile_moves SET clean = 0 WHERE clean = 1 AND json_valid(flags) AND json_extract(flags, '$.hoverShown') = 1",
+    )
+    .run();
+  return Number(result.changes ?? 0);
+}
+
+function migrateHoverShown(dbPath) {
+  if (!fs.existsSync(dbPath)) return 0;
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  try {
+    return migrateHoverShownDb(db);
+  } finally {
+    db.close();
+  }
+}
+
 function sqliteBackend(dbPath) {
   const dir = path.dirname(dbPath);
   fs.mkdirSync(dir, { recursive: true });
@@ -547,6 +606,10 @@ function sqliteBackend(dbPath) {
   );
   if (!columns.has("loss_wp")) db.exec("ALTER TABLE profile_moves ADD COLUMN loss_wp REAL");
   if (!columns.has("maia_probs")) db.exec("ALTER TABLE profile_moves ADD COLUMN maia_probs TEXT");
+  const migratedHover = migrateHoverShownDb(db);
+  if (migratedHover > 0) {
+    console.info(`profile migration: ${migratedHover} shown-hover moves marked unclean`);
+  }
   const insertStmt = db.prepare(
     "INSERT INTO profile_moves (player_id, session_id, game_index, halfmove, color, fen_before, fen_after, " +
       "from_sq, to_sq, san, opponent, ai_level, maia_rating, created_at, think_ms, flags, coach_shown, " +
@@ -916,6 +979,7 @@ module.exports = {
   isCleanMove,
   moverLoss,
   estimateRating,
+  migrateHoverShown,
   computeTags,
   tagMove,
   buildProfile,

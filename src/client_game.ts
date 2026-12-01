@@ -430,6 +430,15 @@ export function startClientGame(
       onSquareHover(file, row) {
         // REQ: server_analysis - hover previews come from the payload, so
         // hovering stays instant with no network calls.
+        // REQ: diff_preview - with the preview setting off, hovering never
+        // previews; selection and legal-target dots are unaffected.
+        if (!game.showPreview) {
+          if (hoverKey !== null) {
+            hoverKey = null;
+            render();
+          }
+          return;
+        }
         if (selected === null || game.status !== "playing") {
           if (hoverKey !== null) {
             hoverKey = null;
@@ -507,6 +516,9 @@ export function startClientGame(
     }
     if (options?.hintsElement) {
       options.hintsElement.checked = game.hints;
+    }
+    if (options?.previewElement) {
+      options.previewElement.checked = game.showPreview === true;
     }
     if (options?.smartHintsElement) {
       options.smartHintsElement.checked = game.smartHints;
@@ -587,6 +599,15 @@ export function startClientGame(
     const checkbox = options.hintsElement;
     checkbox.addEventListener("change", () => {
       setToggle({ hints: checkbox.checked === true });
+    });
+  }
+  // REQ: diff_preview - the preview is a setting, off by default.
+  if (options?.previewElement) {
+    const checkbox = options.previewElement;
+    checkbox.addEventListener("change", () => {
+      setToggle({ showPreview: checkbox.checked === true });
+      hoverKey = null;
+      render();
     });
   }
   // REQ: smart_hints, hint_layers - one toggle per smart layer.
