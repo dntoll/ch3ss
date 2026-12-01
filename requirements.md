@@ -109,17 +109,22 @@ A New game button on its own row below the other buttons restarts with the
 initial position and white to move, using the mode dropdown
 (player-vs-player or which color the human plays against the computer),
 and clears the saved game so a reload starts fresh too. When the human
-plays Black, the computer opens.
+plays Black, the computer opens. Starting a game against the computer
+also turns the board to the human's side at once (Black from Black's
+point of view, White from White's); a two-player game keeps the current
+orientation. The starting orientation never enables or changes Auto turn.
 
-Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test.ts.
+Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test.ts, tests/screens.test.ts, tests/server_game.test.ts.
 
 ## flip_board
 
 A Turn board button flips the board between White's and Black's point of
 view. An Auto turn checkbox next to it re-orients to the side to move after
 every move. The orientation choice is saved and restored with the game.
+Starting a computer game sets the initial orientation from the human's
+side (see new_game); Auto turn still only re-orients after moves.
 
-Covered by: tests/controller.test.ts, tests/view.test.ts.
+Covered by: tests/controller.test.ts, tests/view.test.ts, tests/screens.test.ts, tests/thin_client.test.ts, tests/server_game.test.ts.
 
 ## computer_opponent
 

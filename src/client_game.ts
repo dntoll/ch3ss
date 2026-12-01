@@ -765,7 +765,14 @@ export function startClientGame(
           ? parseMaiaRating(options.ratingElement.value)
           : game.maiaRating,
       }).then((answer) => {
-        if (!adoptAnswer(answer)) return;
+        if (answer === null || !adoptAnswer(answer)) return;
+        // REQ: new_game, computer_opponent, flip_board - a new computer
+        // game opens from the human's side: the server owns the fresh
+        // orientation, not the stale client view. Auto turn is untouched.
+        if (answer.state.mode === "vs-computer") {
+          game = { ...game, orientation: answer.state.orientation };
+          persistPrefs();
+        }
         render();
         syncModeElement();
         syncLevelElement();

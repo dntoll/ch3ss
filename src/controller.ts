@@ -179,6 +179,10 @@ export function newGame(mode: GameMode, humanColor: Color, aiLevel: EngineLevel 
 
 // REQ: new_game, menu_screens - a new game resets the position but keeps
 // every UI preference: toggles, orientation, and the picked opponent.
+// REQ: new_game, computer_opponent, flip_board - a new computer game opens
+// from the human's side at once (Black from Black's view, White from
+// White's); two-player keeps the current orientation. Auto turn is
+// untouched: it only re-orients after moves.
 export interface NewGamePicks {
   readonly mode: GameMode;
   readonly humanColor: Color;
@@ -191,7 +195,7 @@ export function startNewGame(state: GameState, picks: NewGamePicks): GameState {
   const fresh = newGame(picks.mode, picks.humanColor, picks.aiLevel);
   return {
     ...fresh,
-    orientation: state.orientation,
+    orientation: picks.mode === "vs-computer" ? picks.humanColor : state.orientation,
     autoFlip: state.autoFlip,
     hints: state.hints,
     smartHints: state.smartHints,
@@ -1759,6 +1763,12 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           }
           options?.stopEngines?.();
           adoptServerState(next);
+          // REQ: new_game, computer_opponent, flip_board - a new computer
+          // game opens from the human's side: the server owns the fresh
+          // orientation, not the stale client view. Auto turn is untouched.
+          if (next.mode === "vs-computer") {
+            state = { ...state, orientation: next.orientation };
+          }
           persist();
           render();
           syncModeElement();

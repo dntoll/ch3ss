@@ -1,5 +1,38 @@
 # Commit report
 
+## New computer game opens from the human's side
+
+- `startNewGame` in `src/controller.ts` now sets the initial board
+  orientation to the human color for vs-computer games (Black sees
+  Black's point of view immediately, White sees White's) and keeps the
+  current orientation for two-player games. `autoFlip` is never enabled
+  or changed here; Auto turn still only re-orients after moves.
+- The server state already carried this via `startNewGame`, but both
+  clients discarded it: `adoptServerState` (reference client) and
+  `adoptAnswer` (thin client) reapply the stale local view over every
+  server answer. Both new-game handlers now take the server's fresh
+  orientation for vs-computer games (and the thin client persists it);
+  move/undo/redo adoption is untouched.
+- `requirements.md` (`new_game`, `flip_board`) describes the starting
+  orientation and keeps Auto turn behavior distinct; `REQ:` cites added
+  in implementation and tests.
+- New tests: unit coverage in `tests/screens.test.ts` (Black/White from
+  either prior view, two-player preserved both ways, `autoFlip` kept),
+  local UI in `tests/controller.test.ts`, server action in
+  `tests/server_game.test.ts`, server-driven UI in
+  `tests/thin_client.test.ts`. One test caught a real test bug during
+  development (mode select must be set after boot sync, mirroring the
+  existing pattern).
+- Verified: `npx tsc --noEmit` clean; full suite 563 passed, 0 failed
+  with coverage; `.trumpet/test-report.json` regenerated via
+  `npm run test:report` (TMPDIR=/tmp/chess-tmp per open-issues.md).
+  No new screen and no component change, so `architecture.json`,
+  `views.json` and screenshots are untouched (default game screenshot
+  still shows White to move from White's side).
+- Remaining: no real-browser screenshot re-capture for the Black
+  start view (behavior verified through DOM orientation asserts:
+  first square `h1` for Black, `a8` for White).
+
 ## Flipped-board move animation mirrored
 
 - Move glides went the wrong way when the board was flipped (black's

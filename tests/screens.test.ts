@@ -246,6 +246,33 @@ describe("menu screens", () => {
     assert.equal(next.hintFen, null);
   });
 
+  // REQ: new_game, computer_opponent, flip_board - a new computer game
+  // opens from the human's side at once; two-player keeps the current
+  // view. Auto turn is untouched: it only re-orients after moves.
+  it("starts computer games from the human side and keeps two-player orientation", () => {
+    const picks = (mode: GameState["mode"], humanColor: GameState["humanColor"]) => ({
+      mode,
+      humanColor,
+      aiLevel: 3 as EngineLevel,
+      opponent: "classic" as const,
+      maiaRating: 1500,
+    });
+    const fromWhite: GameState = { ...createGame(), orientation: "white", autoFlip: true };
+    const asBlack = startNewGame(fromWhite, picks("vs-computer", "black"));
+    assert.equal(asBlack.orientation, "black");
+    assert.equal(asBlack.autoFlip, true);
+    const fromBlack: GameState = { ...createGame(), orientation: "black", autoFlip: true };
+    const asWhite = startNewGame(fromBlack, picks("vs-computer", "white"));
+    assert.equal(asWhite.orientation, "white");
+    assert.equal(asWhite.autoFlip, true);
+    const pvpWhite: GameState = { ...createGame(), orientation: "white", autoFlip: false };
+    assert.equal(startNewGame(pvpWhite, picks("two-player", "white")).orientation, "white");
+    const pvpBlack: GameState = { ...createGame(), orientation: "black", autoFlip: false };
+    const kept = startNewGame(pvpBlack, picks("two-player", "white"));
+    assert.equal(kept.orientation, "black");
+    assert.equal(kept.autoFlip, false);
+  });
+
   it("reuses the cached start position after a new game instead of refetching", async () => {
     const analysed: string[] = [];
     const engine = {

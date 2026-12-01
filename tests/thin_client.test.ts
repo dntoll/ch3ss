@@ -377,6 +377,37 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: new_game, computer_opponent, flip_board - a new server game
+  // shows the board from the human's side at once; Auto turn stays as
+  // it was.
+  it("shows a new server game from the human side and leaves auto turn alone", async () => {
+    const newGameButton = makeSquare();
+    const mode = makeSquare();
+    mode.value = "two-player";
+    const autoFlip = makeCheckbox();
+    const { container, stop } = await boot({
+      newGameElement: newGameButton,
+      modeElement: mode,
+      autoFlipElement: autoFlip,
+    });
+    mode.value = "black";
+    try {
+      const firstSquare = (): string | undefined => container.squares[0]?.attrs["data-square"];
+      assert.equal(firstSquare(), "a8");
+      newGameButton.click();
+      await tick();
+      assert.equal(firstSquare(), "h1");
+      assert.equal(autoFlip.checked, false);
+      mode.value = "white";
+      newGameButton.click();
+      await tick();
+      assert.equal(firstSquare(), "a8");
+      assert.equal(autoFlip.checked, false);
+    } finally {
+      stop();
+    }
+  });
+
   it("opens the profile page from the menu and renders it read-only", async () => {
     const menu = makeSquare();
     const profile = makeSquare();

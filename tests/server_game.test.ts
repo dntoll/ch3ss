@@ -253,6 +253,31 @@ describe("server-driven game", () => {
     }
   });
 
+  // REQ: new_game, computer_opponent, flip_board - a new server game
+  // opens from the human's side at once; two-player keeps the current
+  // view. Auto turn stays as it was.
+  it("starts a new server game from the human side and leaves auto turn alone", async () => {
+    const asBlack = await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "black",
+    });
+    assert.equal(asBlack.state.orientation, "black");
+    assert.equal(asBlack.state.autoFlip, false);
+    const asWhite = await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+    });
+    assert.equal(asWhite.state.orientation, "white");
+    assert.equal(asWhite.state.autoFlip, false);
+    // Two-player keeps the view the last game left behind.
+    await store.applyAction(id, { type: "newGame", mode: "vs-computer", humanColor: "black" });
+    const pvp = await store.applyAction(id, { type: "newGame", mode: "two-player" });
+    assert.equal(pvp.state.orientation, "black");
+    assert.equal(pvp.state.autoFlip, false);
+  });
+
   it("boots from the server truth with local view preferences on top", async () => {
     await store.applyAction(id, { type: "move", from: "e2", to: "e4" });
     const serverState = (await store.get(id))?.state;

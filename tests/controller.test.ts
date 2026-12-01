@@ -653,6 +653,44 @@ describe("starting a new game", () => {
     assert.equal(status.textContent, "White to move.");
     assert.equal(loadGame(storage), null);
   });
+
+  // REQ: new_game, computer_opponent, flip_board - a new computer game
+  // shows the board from the human's side at once; two-player keeps the
+  // manual view. Auto turn stays as it was.
+  it("shows a new computer game from the human side and leaves auto turn alone", () => {
+    const container = makeContainer();
+    const select = makeSelect("two-player");
+    const button = makeButton();
+    const flip = makeButton();
+    const autoFlip = makeCheckbox();
+    const firstSquare = (): string | undefined => container.squares[0]?.attrs["data-square"];
+    const stop = startGame(container, makeDoc(), {
+      newGameElement: button,
+      modeElement: select,
+      flipElement: flip,
+      autoFlipElement: autoFlip,
+      computerDelayMs: 5,
+    });
+    try {
+      assert.equal(firstSquare(), "a8");
+      select.value = "black";
+      button.click();
+      assert.equal(firstSquare(), "h1");
+      assert.equal(autoFlip.checked, false);
+      select.value = "white";
+      button.click();
+      assert.equal(firstSquare(), "a8");
+      assert.equal(autoFlip.checked, false);
+      flip.click();
+      assert.equal(firstSquare(), "h1");
+      select.value = "two-player";
+      button.click();
+      assert.equal(firstSquare(), "h1");
+      assert.equal(autoFlip.checked, false);
+    } finally {
+      stop();
+    }
+  });
 });
 
 // REQ: flip_board
