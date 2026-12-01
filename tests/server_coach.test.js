@@ -120,6 +120,9 @@ describe("server coach", () => {
   it("caches answers per position, history, and level", { timeout: 180000 }, async () => {
     if (needsBinary()) return;
     const id = await setupGame();
+    // The profile feeds the cache key: settle background analysis first so
+    // both calls below see the same profile.
+    await store.waitForProfile();
     const url = `/api/sessions/${id}/coach`;
     const first = JSON.parse((await handle({ method: "POST", url }, store, {})).body);
     assert.equal(first.debug.cached, false);

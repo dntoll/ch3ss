@@ -7,6 +7,9 @@
 import type { GameState } from "./controller.ts";
 import type { StorageLike } from "./controller.ts";
 import type { PositionPayload } from "./position_payload.ts";
+import { profileSkillMeta } from "./view.ts";
+import type { ProfileView } from "./view.ts";
+import { parseFen } from "./analysis/fen.ts";
 
 export const SESSION_ID_KEY = "chess-session-id";
 
@@ -291,6 +294,76 @@ export async function fetchSessionState(
 ): Promise<ServerSession | null> {
   try {
     return await readSession(await fetchFn(`${base}/api/sessions/${id}`));
+  } catch {
+    return null;
+  }
+}
+
+// REQ: player_profile - the profile page payload: the /api/profile JSON
+// plus the parsed example boards for the view.
+export interface ProfileExamplePayload {
+  readonly fen: string;
+  readonly played: string | null;
+  readonly best: string | null;
+}
+
+export interface ProfileSkillPayload {
+  readonly occasions: number;
+  readonly successes: number;
+  readonly rate: number | null;
+  readonly recentRate: number | null;
+  readonly recentN: number;
+  readonly examples: readonly ProfileExamplePayload[];
+}
+
+export interface ProfilePayload {
+  readonly cleanMoves: number;
+  readonly ratingEstimate: {
+    readonly rating: number | null;
+    readonly uncertainty: number | null;
+    readonly moves: number;
+  };
+  readonly skills: Record<string, ProfileSkillPayload>;
+}
+
+const PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
+
+export function profileViewOf(payload: ProfilePayload): ProfileView {
+  return {
+    cleanMoves: payload.cleanMoves,
+    rating: payload.ratingEstimate.rating,
+    uncertainty: payload.ratingEstimate.uncertainty,
+    ratingMoves: payload.ratingEstimate.moves,
+    skills: PROFILE_SKILL_ORDER.map((key) => {
+      const meta = profileSkillMeta(key);
+      const skill = payload.skills[key];
+      return {
+        key,
+        name: meta.name,
+        blurb: meta.blurb,
+        occasions: skill?.occasions ?? 0,
+        rate: skill?.rate ?? null,
+        recentRate: skill?.recentRate ?? null,
+        recentN: skill?.recentN ?? 0,
+        examples: (skill?.examples ?? []).map((example) => {
+          let board = null;
+          try {
+            board = parseFen(example.fen).board;
+          } catch {
+            board = null;
+          }
+          return { board, played: example.played, best: example.best };
+        }),
+      };
+    }),
+  };
+}
+
+export async function fetchProfilePayload(): Promise<ProfilePayload | null> {
+  try {
+    const response = await fetch("/api/profile", { cache: "no-store" });
+    if (!response.ok) return null;
+    return (await response.json()) as ProfilePayload;
   } catch {
     return null;
   }

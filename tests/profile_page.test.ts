@@ -4,7 +4,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { startGame } from "../src/controller.ts";
-import type { ProfilePayload } from "../src/controller.ts";
+import type { ProfilePayload } from "../src/session_client.ts";
 import { createInitialBoard } from "../src/model.ts";
 import type { Board } from "../src/model.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";

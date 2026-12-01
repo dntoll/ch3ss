@@ -8,6 +8,8 @@ import { algebraic, parseSquare } from "./analysis/squares.ts";
 import type { Color, Position } from "./model.ts";
 import { findKing } from "./model.ts";
 import type { GameState, StartGameOptions } from "./controller.ts";
+import { fetchProfilePayload, profileViewOf } from "./session_client.ts";
+import type { ProfilePayload } from "./session_client.ts";
 import {
   evalGraphPoints,
   loadEvalJournal,
@@ -30,6 +32,7 @@ import {
   renderCaptured,
   renderEngineHints,
   renderEvalGraph,
+  renderProfile,
   renderStatus,
   renderVersion,
   statusText,
@@ -55,7 +58,7 @@ export type ThinClientOptions = Omit<
 
 // REQ: menu_screens - one visible screen at a time; every screen except
 // the main menu can go back to it.
-export type ScreenName = "menu" | "setup" | "settings" | "about" | "game";
+export type ScreenName = "menu" | "setup" | "settings" | "about" | "game" | "profile";
 
 // REQ: server_analysis - the thin game client: server-owned positions,
 // payload-driven rendering, local selection and view state only.
@@ -563,6 +566,7 @@ export function startClientGame(
     settings: options?.settingsScreenElement,
     about: options?.aboutScreenElement,
     game: options?.gameScreenElement,
+    profile: options?.profileScreenElement,
   };
   const hasScreens = Object.values(screens).some((el) => el !== null && el !== undefined);
   const showScreen = (name: ScreenName): void => {
@@ -642,6 +646,22 @@ export function startClientGame(
   if (options?.aboutButtonElement) {
     const button = options.aboutButtonElement;
     button.addEventListener("click", () => showScreen("about"));
+  }
+  // REQ: player_profile - the menu opens the profile page, which loads
+  // /api/profile and renders it read-only.
+  if (options?.profileButtonElement) {
+    const button = options.profileButtonElement;
+    const loadProfile = options.getProfile ?? fetchProfilePayload;
+    button.addEventListener("click", () => {
+      showScreen("profile");
+      if (options?.profileElement) {
+        const target = options.profileElement;
+        void loadProfile().then(
+          (payload) => renderProfile(target, doc, payload === null ? null : profileViewOf(payload)),
+          () => renderProfile(target, doc, null),
+        );
+      }
+    });
   }
   for (const button of options?.backToMenuElements ?? []) {
     button.addEventListener("click", () => showScreen("menu"));

@@ -87,455 +87,6 @@ function parseSquare(name) {
   return { file, row };
 }
 
-// src/hints/engine_hints.ts
-function mateToCp(mate) {
-  const sign = mate > 0 ? 1 : mate < 0 ? -1 : 0;
-  return sign * (1e5 - 100 * Math.abs(mate));
-}
-function sideName(turn) {
-  return turn === "w" ? "White" : "Black";
-}
-function otherName(turn) {
-  return turn === "w" ? "Black" : "White";
-}
-function capitalize(word) {
-  return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
-}
-function describeEval(score, turn) {
-  if (score.mate !== null) {
-    return score.mate > 0 ? `${sideName(turn)} mates in ${score.mate}` : `${otherName(turn)} mates in ${-score.mate}`;
-  }
-  const edge = Math.abs(score.cp);
-  const better = score.cp >= 0 ? sideName(turn) : otherName(turn);
-  if (edge < 15) return `Level for ${sideName(turn)}`;
-  if (edge < 60) return `${better} is slightly better`;
-  if (edge < 150) return `${better} is better`;
-  if (edge < 300) return `${better} is clearly better`;
-  if (edge < 600) return `${better} is winning`;
-  return `${better} is completely winning`;
-}
-function scoreValue(score) {
-  return score.mate === null ? score.cp : mateToCp(score.mate);
-}
-function moveEvalLoss(before, after) {
-  if (before === null || after === null) return null;
-  return scoreValue(before) + scoreValue(after);
-}
-function moveVerdict(loss) {
-  if (loss === null) return null;
-  if (loss <= 5) return "best move";
-  if (loss <= 50) return "good move";
-  if (loss <= 100) return "inaccuracy";
-  if (loss <= 250) return "mistake";
-  return "blunder";
-}
-function maiaFrequencyWord(prob) {
-  if (prob >= 0.4) return "most";
-  if (prob >= 0.25) return "many";
-  if (prob >= 0.1) return "some";
-  return "few";
-}
-
-// src/engine_client.ts
-function snapshotOf(state) {
-  return {
-    board: state.board,
-    turn: state.turn,
-    selected: state.selected,
-    legalTargets: state.legalTargets,
-    enPassantTarget: state.enPassantTarget,
-    castlingRights: state.castlingRights,
-    status: state.status,
-    winner: state.winner,
-    inCheck: state.inCheck,
-    stockfishHint: state.stockfishHint,
-    maiaHint: state.maiaHint,
-    hintFen: state.hintFen,
-    hintEval: state.hintEval,
-    lastMove: state.lastMove,
-    lastMoveSan: state.lastMoveSan,
-    whiteVerdict: state.whiteVerdict,
-    blackVerdict: state.blackVerdict
-  };
-}
-function sanForMove(moves, from, to) {
-  return moves.find((move) => move.from === from && move.to === to)?.san ?? null;
-}
-function markEnginesUnavailable(state) {
-  return {
-    ...state,
-    stockfishHint: state.showStockfishHints && state.stockfishHint === null ? "Stockfish is unavailable right now" : state.stockfishHint,
-    maiaHint: state.showMaiaHints && state.maiaHint === null ? "Maia is unavailable right now" : state.maiaHint
-  };
-}
-function placeholderHints(state) {
-  return {
-    ...state,
-    stockfishHint: state.showStockfishHints && state.stockfishHint === null ? "Analyzing\u2026" : state.stockfishHint,
-    maiaHint: state.showMaiaHints && state.maiaHint === null ? "Analyzing\u2026" : state.maiaHint
-  };
-}
-function mergeHintAnalysis(state, moves, inputs, maiaRating) {
-  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
-  let { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict } = state;
-  let fetched = false;
-  if (state.showStockfishHints && inputs.stockfish !== null && inputs.stockfish.score !== null) {
-    const words = describeEval(inputs.stockfish.score, state.turn === "white" ? "w" : "b");
-    const previous = state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
-    const verdict = moveVerdict(moveEvalLoss(previous, inputs.stockfish.score));
-    if (verdict !== null && state.lastMoveSan !== null) {
-      const mover = state.turn === "white" ? "black" : "white";
-      const sentence = `${capitalize(mover)} ${state.lastMoveSan}: ${verdict}`;
-      if (mover === "white") whiteVerdict = sentence;
-      else blackVerdict = sentence;
-    }
-    const best = inputs.stockfish.best;
-    const bestSan = best === null ? null : sanForMove(moves, best.from, best.to) ?? `${best.from}${best.to}${best.promotion ?? ""}`;
-    const parts = [];
-    if (whiteVerdict !== null) parts.push(whiteVerdict);
-    if (blackVerdict !== null) parts.push(blackVerdict);
-    parts.push(words);
-    if (bestSan !== null) {
-      parts.push(`Best for ${state.turn === "white" ? "White" : "Black"}: ${bestSan}`);
-    }
-    stockfishHint = parts.join(". ") + ".";
-    hintEval = { fen, score: inputs.stockfish.score };
-    fetched = true;
-  }
-  if (state.showMaiaHints && inputs.maia !== null) {
-    const top = inputs.maia.probs[0];
-    if (top !== void 0) {
-      const san = sanForMove(moves, top.from, top.to) ?? top.move;
-      const percent = Math.round(top.probability * 100);
-      maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${maiaRating} play ${san} (${percent}%)`;
-      fetched = true;
-    }
-  }
-  return { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict, fetched };
-}
-var EVAL_GRAPH_CLAMP = 1e3;
-var EVAL_GRAPH_MATE = 1200;
-function graphValueForScore(score, turn) {
-  if (score === null) return null;
-  if (score.mate !== null) {
-    const sign = score.mate > 0 ? 1 : -1;
-    return (turn === "white" ? sign : -sign) * EVAL_GRAPH_MATE;
-  }
-  const value = turn === "white" ? score.cp : -score.cp;
-  return Math.min(EVAL_GRAPH_CLAMP, Math.max(-EVAL_GRAPH_CLAMP, value));
-}
-function evalGraphPoints(state) {
-  const perspective = state.mode === "vs-computer" ? state.humanColor : "white";
-  const snapshots = [...state.past, snapshotOf(state)];
-  return snapshots.map((snapshot) => {
-    if (snapshot.hintEval === null) return null;
-    const fen = toFen(snapshot.board, snapshot.turn, snapshot.castlingRights, snapshot.enPassantTarget);
-    if (snapshot.hintEval.fen !== fen || snapshot.hintEval.score === null) return null;
-    const value = graphValueForScore(snapshot.hintEval.score, snapshot.turn);
-    if (value === null) return null;
-    const oriented = perspective === "white" ? value : -value;
-    return oriented === 0 ? 0 : oriented;
-  });
-}
-var EVAL_JOURNAL_KEY = "chess-eval-journal-v1";
-var EVAL_JOURNAL_MAX = 200;
-function recordEval(journal, fen, score) {
-  if (score === null) return;
-  if (journal.size >= EVAL_JOURNAL_MAX) {
-    const oldest = journal.keys().next();
-    if (!oldest.done) journal.delete(oldest.value);
-  }
-  journal.set(fen, score);
-}
-function stateWithJournalEvals(state, journal) {
-  return {
-    ...state,
-    past: state.past.map((snapshot) => {
-      const fen = toFen(
-        snapshot.board,
-        snapshot.turn,
-        snapshot.castlingRights,
-        snapshot.enPassantTarget
-      );
-      const score = journal.get(fen);
-      if (score === void 0) return snapshot;
-      return { ...snapshot, hintEval: { fen, score } };
-    })
-  };
-}
-function readJournalEntries(storage) {
-  let raw;
-  try {
-    raw = storage.getItem(EVAL_JOURNAL_KEY);
-  } catch {
-    return [];
-  }
-  if (raw === null) return [];
-  try {
-    const data = JSON.parse(raw);
-    if (!Array.isArray(data)) return [];
-    const out = [];
-    for (const entry of data) {
-      if (!Array.isArray(entry) || typeof entry[0] !== "string" || typeof entry[1] !== "object" || entry[1] === null) {
-        continue;
-      }
-      const score = entry[1];
-      if (typeof score.cp !== "number") continue;
-      if (score.mate !== null && typeof score.mate !== "number") continue;
-      out.push([entry[0], { cp: score.cp, mate: score.mate }]);
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-function loadEvalJournal(storage) {
-  if (storage === null || storage === void 0) return /* @__PURE__ */ new Map();
-  return new Map(readJournalEntries(storage).slice(-EVAL_JOURNAL_MAX));
-}
-function saveEvalJournal(storage, journal) {
-  if (storage === null || storage === void 0) return;
-  try {
-    storage.setItem(EVAL_JOURNAL_KEY, JSON.stringify([...journal.entries()].slice(-EVAL_JOURNAL_MAX)));
-  } catch {
-  }
-}
-
-// src/coach.ts
-function coachRowText(advice, isDemo) {
-  if (advice === null) return null;
-  return isDemo ? `${advice} (demo \u2013 no AI key)` : advice;
-}
-async function fetchSessionCoach(fetchFn, sessionId, base = "", timeoutMs = 6e4) {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), timeoutMs);
-  try {
-    const response = await fetchFn(`${base}/api/sessions/${sessionId}/coach`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-      signal: stop.signal
-    });
-    if (!response.ok) return null;
-    const data = await response.json();
-    if (typeof data.text !== "string") return null;
-    const debug = data.debug;
-    return {
-      text: data.text,
-      fake: data.fake === true,
-      debug: debug !== null && debug !== void 0 && typeof debug.prompt === "string" && typeof debug.answer === "string" ? {
-        prompt: debug.prompt,
-        answer: debug.answer,
-        provider: typeof debug.provider === "string" ? debug.provider : "unknown",
-        cached: debug.cached === true
-      } : null
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// src/option_parsers.ts
-function parseEngineLevel(value) {
-  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
-}
-function parseOpponentKind(value) {
-  return value === "stockfish" || value === "maia" ? value : "classic";
-}
-function parseMaiaRating(value) {
-  const rating = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(rating)) return 1500;
-  return Math.min(2600, Math.max(600, Math.round(rating)));
-}
-
-// src/session_client.ts
-var SESSION_ID_KEY = "chess-session-id";
-var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-async function fetchEngineAnalysis(fetchFn, id, options = {}, base = "") {
-  try {
-    const response = await fetchFn(`${base}/api/sessions/${id}/engine-analysis`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(options)
-    });
-    if (!response.ok) return null;
-    const body = await response.json();
-    if (typeof body.fen !== "string") return null;
-    return body;
-  } catch {
-    return null;
-  }
-}
-async function readSession(response) {
-  if (!response.ok) return null;
-  try {
-    const body = await response.json();
-    if (typeof body.id !== "string" || typeof body.state !== "object" || body.state === null) {
-      return null;
-    }
-    return {
-      id: body.id,
-      state: body.state,
-      analysis: body.analysis ?? null
-    };
-  } catch {
-    return null;
-  }
-}
-async function startServerSession(fetchFn, base = "") {
-  try {
-    return await readSession(await fetchFn(`${base}/api/sessions`, { method: "POST" }));
-  } catch {
-    return null;
-  }
-}
-async function ensureServerSession(fetchFn, storage, base = "") {
-  let stored = null;
-  try {
-    stored = storage.getItem(SESSION_ID_KEY);
-  } catch {
-    stored = null;
-  }
-  if (typeof stored === "string" && UUID_RE.test(stored)) {
-    const existing = await fetchSessionState(fetchFn, stored, base);
-    if (existing !== null) return existing;
-  }
-  const created = await startServerSession(fetchFn, base);
-  if (created === null) return null;
-  try {
-    storage.setItem(SESSION_ID_KEY, created.id);
-  } catch {
-  }
-  return created;
-}
-async function fetchVersion(versionUrl = "/version", fetchFn = fetch) {
-  const response = await fetchFn(versionUrl, { cache: "no-store" });
-  const data = await response.json();
-  return data.version;
-}
-async function checkForUpdate(currentVersion, getVersion) {
-  try {
-    const latest = await getVersion();
-    return { changed: currentVersion !== null && latest !== currentVersion, latest };
-  } catch {
-    return { changed: false, latest: null };
-  }
-}
-function watchForUpdates(options) {
-  let currentVersion = null;
-  let active = true;
-  const poll = async () => {
-    if (!active) return;
-    const { changed, latest } = await checkForUpdate(currentVersion, options.getVersion);
-    if (!active) return;
-    if (latest !== null) {
-      currentVersion = latest;
-      options.onVersion?.(latest);
-    }
-    if (changed) {
-      active = false;
-      clearInterval(timer);
-      options.onNewVersion();
-    }
-  };
-  const timer = setInterval(poll, options.pollIntervalMs);
-  return () => {
-    active = false;
-    clearInterval(timer);
-  };
-}
-async function fetchSessionState(fetchFn, id, base = "") {
-  try {
-    return await readSession(await fetchFn(`${base}/api/sessions/${id}`));
-  } catch {
-    return null;
-  }
-}
-async function postSessionAction(fetchFn, id, action, base = "") {
-  try {
-    return await readSession(
-      await fetchFn(`${base}/api/sessions/${id}/actions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(action)
-      })
-    );
-  } catch {
-    return null;
-  }
-}
-
-// src/view_prefs.ts
-function viewPrefsOf(state) {
-  return {
-    orientation: state.orientation,
-    autoFlip: state.autoFlip,
-    hints: state.hints,
-    smartHints: state.smartHints,
-    showPins: state.showPins,
-    showHanging: state.showHanging,
-    showThreats: state.showThreats,
-    showOverload: state.showOverload,
-    showStockfishHints: state.showStockfishHints,
-    showMaiaHints: state.showMaiaHints,
-    showCoachHints: state.showCoachHints
-  };
-}
-var VIEW_PREFS_KEY = "chess-view-prefs-v1";
-function isBool(value) {
-  return value === true || value === false;
-}
-function loadViewPrefs(storage) {
-  let raw;
-  try {
-    raw = storage.getItem(VIEW_PREFS_KEY);
-  } catch {
-    return null;
-  }
-  if (raw === null) return null;
-  try {
-    const data = JSON.parse(raw);
-    if (data.orientation !== "white" && data.orientation !== "black") return null;
-    for (const key of [
-      "autoFlip",
-      "hints",
-      "smartHints",
-      "showPins",
-      "showHanging",
-      "showThreats",
-      "showOverload",
-      "showStockfishHints",
-      "showMaiaHints",
-      "showCoachHints"
-    ]) {
-      if (!isBool(data[key])) return null;
-    }
-    return {
-      orientation: data.orientation,
-      autoFlip: data.autoFlip,
-      hints: data.hints,
-      smartHints: data.smartHints,
-      showPins: data.showPins,
-      showHanging: data.showHanging,
-      showThreats: data.showThreats,
-      showOverload: data.showOverload,
-      showStockfishHints: data.showStockfishHints,
-      showMaiaHints: data.showMaiaHints,
-      showCoachHints: data.showCoachHints
-    };
-  } catch {
-    return null;
-  }
-}
-function saveViewPrefs(storage, prefs) {
-  try {
-    storage.setItem(VIEW_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-  }
-}
-
 // src/view.ts
 function parseSquareName(name) {
   if (name.length !== 2) return null;
@@ -813,6 +364,630 @@ function centerPercent(file, row, flipped) {
   const displayFile = flipped ? BOARD_SIZE - 1 - file : file;
   const displayRow = flipped ? BOARD_SIZE - 1 - row : row;
   return [(displayFile + 0.5) / BOARD_SIZE * 100, (displayRow + 0.5) / BOARD_SIZE * 100];
+}
+var PROFILE_SKILLS = {
+  pjassakerhet: {
+    name: "Pj\xE4ss\xE4kerhet",
+    blurb: "St\xE4ller du pj\xE4serna s\xE5 att motst\xE5ndaren inte vinner material p\xE5 dem?"
+  },
+  se_hot: {
+    name: "Se hot",
+    blurb: "Ser du n\xE4r motst\xE5ndaren hotar vinna material eller s\xE4tta matt?"
+  },
+  se_materialvinst: {
+    name: "Se materialvinster",
+    blurb: "Tar du motst\xE5ndarens h\xE4ngande pj\xE4ser?"
+  },
+  se_matt: { name: "Se matt", blurb: "Hittar du matt i ett och tv\xE5 drag?" },
+  precision: {
+    name: "Precision",
+    blurb: "Beh\xE5ller dina drag vinstchansen, eller tappar du po\xE4ng i on\xF6dan?"
+  }
+};
+function profileSkillMeta(key) {
+  return PROFILE_SKILLS[key] ?? { name: key, blurb: "" };
+}
+function profilePercent(rate) {
+  return rate === null || rate === void 0 ? "\u2013" : `${Math.round(rate * 100)} %`;
+}
+function renderProfile(container2, doc, profile) {
+  container2.innerHTML = "";
+  const title = doc.createElement("h2");
+  title.textContent = "Spelarprofil";
+  container2.appendChild(title);
+  if (profile === null) {
+    const missing = doc.createElement("p");
+    missing.textContent = "Kunde inte ladda profilen.";
+    container2.appendChild(missing);
+    return;
+  }
+  const summary = doc.createElement("p");
+  summary.textContent = `Rena drag: ${profile.cleanMoves}.`;
+  container2.appendChild(summary);
+  const ratingLine = doc.createElement("p");
+  ratingLine.textContent = profile.rating === null || profile.rating === void 0 ? "Rating: F\xF6r lite data \xE4nnu." : `Rating: ~${profile.rating} \xB1${profile.uncertainty} (${profile.ratingMoves} drag).`;
+  container2.appendChild(ratingLine);
+  for (const skill of profile.skills) {
+    const section = doc.createElement("section");
+    section.className = "profile-skill";
+    const heading = doc.createElement("h3");
+    heading.textContent = skill.name;
+    section.appendChild(heading);
+    const blurb = doc.createElement("p");
+    blurb.className = "profile-blurb";
+    blurb.textContent = skill.blurb;
+    section.appendChild(blurb);
+    if (skill.occasions < 10) {
+      const sparse = doc.createElement("p");
+      sparse.textContent = `F\xF6r lite data (${skill.occasions} tillf\xE4llen).`;
+      section.appendChild(sparse);
+    } else {
+      const total = doc.createElement("p");
+      total.textContent = `Andel totalt: ${profilePercent(skill.rate)} (${skill.occasions} tillf\xE4llen).`;
+      section.appendChild(total);
+      const recent = doc.createElement("p");
+      recent.textContent = `Senaste 50: ${profilePercent(skill.recentRate)} (${skill.recentN}).`;
+      section.appendChild(recent);
+      for (const example of skill.examples) {
+        const figure = doc.createElement("div");
+        figure.className = "profile-example";
+        if (example.board !== null) {
+          const boardEl = doc.createElement("div");
+          boardEl.className = "profile-board";
+          renderBoard(example.board, boardEl, doc);
+          figure.appendChild(boardEl);
+        }
+        const caption = doc.createElement("p");
+        const played = example.played ?? "\u2013";
+        const best = example.best ?? "\u2013";
+        caption.textContent = `Spelat: ${played} B\xE4ttre: ${best}`;
+        figure.appendChild(caption);
+        section.appendChild(figure);
+      }
+    }
+    container2.appendChild(section);
+  }
+}
+
+// src/analysis/fen.ts
+var FEN_PIECE = {
+  k: { type: "king", color: "black" },
+  q: { type: "queen", color: "black" },
+  r: { type: "rook", color: "black" },
+  b: { type: "bishop", color: "black" },
+  n: { type: "knight", color: "black" },
+  p: { type: "pawn", color: "black" },
+  K: { type: "king", color: "white" },
+  Q: { type: "queen", color: "white" },
+  R: { type: "rook", color: "white" },
+  B: { type: "bishop", color: "white" },
+  N: { type: "knight", color: "white" },
+  P: { type: "pawn", color: "white" }
+};
+function parseFen(fen) {
+  const parts = fen.trim().split(/\s+/);
+  if (parts.length < 4) throw new Error(`Invalid FEN: ${fen}`);
+  const [placement, active, castling, enPassant] = parts;
+  const ranks = placement.split("/");
+  if (ranks.length !== BOARD_SIZE) throw new Error(`Invalid FEN: ${fen}`);
+  const board = [];
+  for (const rank of ranks) {
+    const row = [];
+    for (const char of rank) {
+      if (char >= "1" && char <= "8") {
+        for (let i = 0; i < Number(char); i++) row.push(null);
+      } else {
+        const found = FEN_PIECE[char];
+        if (found === void 0) throw new Error(`Invalid FEN: ${fen}`);
+        row.push({ type: found.type, color: found.color });
+      }
+    }
+    if (row.length !== BOARD_SIZE) throw new Error(`Invalid FEN: ${fen}`);
+    board.push(row);
+  }
+  if (active !== "w" && active !== "b") throw new Error(`Invalid FEN: ${fen}`);
+  if (!/^(-|[KQkq]+)$/.test(castling)) throw new Error(`Invalid FEN: ${fen}`);
+  const castlingRights = {
+    whiteKingside: castling.includes("K"),
+    whiteQueenside: castling.includes("Q"),
+    blackKingside: castling.includes("k"),
+    blackQueenside: castling.includes("q")
+  };
+  return {
+    board,
+    turn: active === "w" ? "white" : "black",
+    castlingRights,
+    enPassantTarget: enPassant === "-" ? null : parseSquare(enPassant)
+  };
+}
+
+// src/session_client.ts
+var SESSION_ID_KEY = "chess-session-id";
+var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function fetchEngineAnalysis(fetchFn, id, options = {}, base = "") {
+  try {
+    const response = await fetchFn(`${base}/api/sessions/${id}/engine-analysis`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options)
+    });
+    if (!response.ok) return null;
+    const body = await response.json();
+    if (typeof body.fen !== "string") return null;
+    return body;
+  } catch {
+    return null;
+  }
+}
+async function readSession(response) {
+  if (!response.ok) return null;
+  try {
+    const body = await response.json();
+    if (typeof body.id !== "string" || typeof body.state !== "object" || body.state === null) {
+      return null;
+    }
+    return {
+      id: body.id,
+      state: body.state,
+      analysis: body.analysis ?? null
+    };
+  } catch {
+    return null;
+  }
+}
+async function startServerSession(fetchFn, base = "") {
+  try {
+    return await readSession(await fetchFn(`${base}/api/sessions`, { method: "POST" }));
+  } catch {
+    return null;
+  }
+}
+async function ensureServerSession(fetchFn, storage, base = "") {
+  let stored = null;
+  try {
+    stored = storage.getItem(SESSION_ID_KEY);
+  } catch {
+    stored = null;
+  }
+  if (typeof stored === "string" && UUID_RE.test(stored)) {
+    const existing = await fetchSessionState(fetchFn, stored, base);
+    if (existing !== null) return existing;
+  }
+  const created = await startServerSession(fetchFn, base);
+  if (created === null) return null;
+  try {
+    storage.setItem(SESSION_ID_KEY, created.id);
+  } catch {
+  }
+  return created;
+}
+async function fetchVersion(versionUrl = "/version", fetchFn = fetch) {
+  const response = await fetchFn(versionUrl, { cache: "no-store" });
+  const data = await response.json();
+  return data.version;
+}
+async function checkForUpdate(currentVersion, getVersion) {
+  try {
+    const latest = await getVersion();
+    return { changed: currentVersion !== null && latest !== currentVersion, latest };
+  } catch {
+    return { changed: false, latest: null };
+  }
+}
+function watchForUpdates(options) {
+  let currentVersion = null;
+  let active = true;
+  const poll = async () => {
+    if (!active) return;
+    const { changed, latest } = await checkForUpdate(currentVersion, options.getVersion);
+    if (!active) return;
+    if (latest !== null) {
+      currentVersion = latest;
+      options.onVersion?.(latest);
+    }
+    if (changed) {
+      active = false;
+      clearInterval(timer);
+      options.onNewVersion();
+    }
+  };
+  const timer = setInterval(poll, options.pollIntervalMs);
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
+}
+async function fetchSessionState(fetchFn, id, base = "") {
+  try {
+    return await readSession(await fetchFn(`${base}/api/sessions/${id}`));
+  } catch {
+    return null;
+  }
+}
+var PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
+function profileViewOf(payload) {
+  return {
+    cleanMoves: payload.cleanMoves,
+    rating: payload.ratingEstimate.rating,
+    uncertainty: payload.ratingEstimate.uncertainty,
+    ratingMoves: payload.ratingEstimate.moves,
+    skills: PROFILE_SKILL_ORDER.map((key) => {
+      const meta = profileSkillMeta(key);
+      const skill = payload.skills[key];
+      return {
+        key,
+        name: meta.name,
+        blurb: meta.blurb,
+        occasions: skill?.occasions ?? 0,
+        rate: skill?.rate ?? null,
+        recentRate: skill?.recentRate ?? null,
+        recentN: skill?.recentN ?? 0,
+        examples: (skill?.examples ?? []).map((example) => {
+          let board = null;
+          try {
+            board = parseFen(example.fen).board;
+          } catch {
+            board = null;
+          }
+          return { board, played: example.played, best: example.best };
+        })
+      };
+    })
+  };
+}
+async function fetchProfilePayload() {
+  try {
+    const response = await fetch("/api/profile", { cache: "no-store" });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+async function postSessionAction(fetchFn, id, action, base = "") {
+  try {
+    return await readSession(
+      await fetchFn(`${base}/api/sessions/${id}/actions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action)
+      })
+    );
+  } catch {
+    return null;
+  }
+}
+
+// src/hints/engine_hints.ts
+function mateToCp(mate) {
+  const sign = mate > 0 ? 1 : mate < 0 ? -1 : 0;
+  return sign * (1e5 - 100 * Math.abs(mate));
+}
+function sideName(turn) {
+  return turn === "w" ? "White" : "Black";
+}
+function otherName(turn) {
+  return turn === "w" ? "Black" : "White";
+}
+function capitalize(word) {
+  return word.length === 0 ? word : word[0].toUpperCase() + word.slice(1);
+}
+function describeEval(score, turn) {
+  if (score.mate !== null) {
+    return score.mate > 0 ? `${sideName(turn)} mates in ${score.mate}` : `${otherName(turn)} mates in ${-score.mate}`;
+  }
+  const edge = Math.abs(score.cp);
+  const better = score.cp >= 0 ? sideName(turn) : otherName(turn);
+  if (edge < 15) return `Level for ${sideName(turn)}`;
+  if (edge < 60) return `${better} is slightly better`;
+  if (edge < 150) return `${better} is better`;
+  if (edge < 300) return `${better} is clearly better`;
+  if (edge < 600) return `${better} is winning`;
+  return `${better} is completely winning`;
+}
+function scoreValue(score) {
+  return score.mate === null ? score.cp : mateToCp(score.mate);
+}
+function moveEvalLoss(before, after) {
+  if (before === null || after === null) return null;
+  return scoreValue(before) + scoreValue(after);
+}
+function moveVerdict(loss) {
+  if (loss === null) return null;
+  if (loss <= 5) return "best move";
+  if (loss <= 50) return "good move";
+  if (loss <= 100) return "inaccuracy";
+  if (loss <= 250) return "mistake";
+  return "blunder";
+}
+function maiaFrequencyWord(prob) {
+  if (prob >= 0.4) return "most";
+  if (prob >= 0.25) return "many";
+  if (prob >= 0.1) return "some";
+  return "few";
+}
+
+// src/engine_client.ts
+function snapshotOf(state) {
+  return {
+    board: state.board,
+    turn: state.turn,
+    selected: state.selected,
+    legalTargets: state.legalTargets,
+    enPassantTarget: state.enPassantTarget,
+    castlingRights: state.castlingRights,
+    status: state.status,
+    winner: state.winner,
+    inCheck: state.inCheck,
+    stockfishHint: state.stockfishHint,
+    maiaHint: state.maiaHint,
+    hintFen: state.hintFen,
+    hintEval: state.hintEval,
+    lastMove: state.lastMove,
+    lastMoveSan: state.lastMoveSan,
+    whiteVerdict: state.whiteVerdict,
+    blackVerdict: state.blackVerdict
+  };
+}
+function sanForMove(moves, from, to) {
+  return moves.find((move) => move.from === from && move.to === to)?.san ?? null;
+}
+function markEnginesUnavailable(state) {
+  return {
+    ...state,
+    stockfishHint: state.showStockfishHints && state.stockfishHint === null ? "Stockfish is unavailable right now" : state.stockfishHint,
+    maiaHint: state.showMaiaHints && state.maiaHint === null ? "Maia is unavailable right now" : state.maiaHint
+  };
+}
+function placeholderHints(state) {
+  return {
+    ...state,
+    stockfishHint: state.showStockfishHints && state.stockfishHint === null ? "Analyzing\u2026" : state.stockfishHint,
+    maiaHint: state.showMaiaHints && state.maiaHint === null ? "Analyzing\u2026" : state.maiaHint
+  };
+}
+function mergeHintAnalysis(state, moves, inputs, maiaRating) {
+  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+  let { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict } = state;
+  let fetched = false;
+  if (state.showStockfishHints && inputs.stockfish !== null && inputs.stockfish.score !== null) {
+    const words = describeEval(inputs.stockfish.score, state.turn === "white" ? "w" : "b");
+    const previous = state.hintEval !== null && state.hintEval.fen !== fen ? state.hintEval.score : null;
+    const verdict = moveVerdict(moveEvalLoss(previous, inputs.stockfish.score));
+    if (verdict !== null && state.lastMoveSan !== null) {
+      const mover = state.turn === "white" ? "black" : "white";
+      const sentence = `${capitalize(mover)} ${state.lastMoveSan}: ${verdict}`;
+      if (mover === "white") whiteVerdict = sentence;
+      else blackVerdict = sentence;
+    }
+    const best = inputs.stockfish.best;
+    const bestSan = best === null ? null : sanForMove(moves, best.from, best.to) ?? `${best.from}${best.to}${best.promotion ?? ""}`;
+    const parts = [];
+    if (whiteVerdict !== null) parts.push(whiteVerdict);
+    if (blackVerdict !== null) parts.push(blackVerdict);
+    parts.push(words);
+    if (bestSan !== null) {
+      parts.push(`Best for ${state.turn === "white" ? "White" : "Black"}: ${bestSan}`);
+    }
+    stockfishHint = parts.join(". ") + ".";
+    hintEval = { fen, score: inputs.stockfish.score };
+    fetched = true;
+  }
+  if (state.showMaiaHints && inputs.maia !== null) {
+    const top = inputs.maia.probs[0];
+    if (top !== void 0) {
+      const san = sanForMove(moves, top.from, top.to) ?? top.move;
+      const percent = Math.round(top.probability * 100);
+      maiaHint = `${capitalize(maiaFrequencyWord(top.probability))} players at ${maiaRating} play ${san} (${percent}%)`;
+      fetched = true;
+    }
+  }
+  return { stockfishHint, maiaHint, hintEval, whiteVerdict, blackVerdict, fetched };
+}
+var EVAL_GRAPH_CLAMP = 1e3;
+var EVAL_GRAPH_MATE = 1200;
+function graphValueForScore(score, turn) {
+  if (score === null) return null;
+  if (score.mate !== null) {
+    const sign = score.mate > 0 ? 1 : -1;
+    return (turn === "white" ? sign : -sign) * EVAL_GRAPH_MATE;
+  }
+  const value = turn === "white" ? score.cp : -score.cp;
+  return Math.min(EVAL_GRAPH_CLAMP, Math.max(-EVAL_GRAPH_CLAMP, value));
+}
+function evalGraphPoints(state) {
+  const perspective = state.mode === "vs-computer" ? state.humanColor : "white";
+  const snapshots = [...state.past, snapshotOf(state)];
+  return snapshots.map((snapshot) => {
+    if (snapshot.hintEval === null) return null;
+    const fen = toFen(snapshot.board, snapshot.turn, snapshot.castlingRights, snapshot.enPassantTarget);
+    if (snapshot.hintEval.fen !== fen || snapshot.hintEval.score === null) return null;
+    const value = graphValueForScore(snapshot.hintEval.score, snapshot.turn);
+    if (value === null) return null;
+    const oriented = perspective === "white" ? value : -value;
+    return oriented === 0 ? 0 : oriented;
+  });
+}
+var EVAL_JOURNAL_KEY = "chess-eval-journal-v1";
+var EVAL_JOURNAL_MAX = 200;
+function recordEval(journal, fen, score) {
+  if (score === null) return;
+  if (journal.size >= EVAL_JOURNAL_MAX) {
+    const oldest = journal.keys().next();
+    if (!oldest.done) journal.delete(oldest.value);
+  }
+  journal.set(fen, score);
+}
+function stateWithJournalEvals(state, journal) {
+  return {
+    ...state,
+    past: state.past.map((snapshot) => {
+      const fen = toFen(
+        snapshot.board,
+        snapshot.turn,
+        snapshot.castlingRights,
+        snapshot.enPassantTarget
+      );
+      const score = journal.get(fen);
+      if (score === void 0) return snapshot;
+      return { ...snapshot, hintEval: { fen, score } };
+    })
+  };
+}
+function readJournalEntries(storage) {
+  let raw;
+  try {
+    raw = storage.getItem(EVAL_JOURNAL_KEY);
+  } catch {
+    return [];
+  }
+  if (raw === null) return [];
+  try {
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data)) return [];
+    const out = [];
+    for (const entry of data) {
+      if (!Array.isArray(entry) || typeof entry[0] !== "string" || typeof entry[1] !== "object" || entry[1] === null) {
+        continue;
+      }
+      const score = entry[1];
+      if (typeof score.cp !== "number") continue;
+      if (score.mate !== null && typeof score.mate !== "number") continue;
+      out.push([entry[0], { cp: score.cp, mate: score.mate }]);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+function loadEvalJournal(storage) {
+  if (storage === null || storage === void 0) return /* @__PURE__ */ new Map();
+  return new Map(readJournalEntries(storage).slice(-EVAL_JOURNAL_MAX));
+}
+function saveEvalJournal(storage, journal) {
+  if (storage === null || storage === void 0) return;
+  try {
+    storage.setItem(EVAL_JOURNAL_KEY, JSON.stringify([...journal.entries()].slice(-EVAL_JOURNAL_MAX)));
+  } catch {
+  }
+}
+
+// src/coach.ts
+function coachRowText(advice, isDemo) {
+  if (advice === null) return null;
+  return isDemo ? `${advice} (demo \u2013 no AI key)` : advice;
+}
+async function fetchSessionCoach(fetchFn, sessionId, base = "", timeoutMs = 6e4) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), timeoutMs);
+  try {
+    const response = await fetchFn(`${base}/api/sessions/${sessionId}/coach`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      signal: stop.signal
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (typeof data.text !== "string") return null;
+    const debug = data.debug;
+    return {
+      text: data.text,
+      fake: data.fake === true,
+      debug: debug !== null && debug !== void 0 && typeof debug.prompt === "string" && typeof debug.answer === "string" ? {
+        prompt: debug.prompt,
+        answer: debug.answer,
+        provider: typeof debug.provider === "string" ? debug.provider : "unknown",
+        cached: debug.cached === true
+      } : null
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// src/option_parsers.ts
+function parseEngineLevel(value) {
+  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
+}
+function parseOpponentKind(value) {
+  return value === "stockfish" || value === "maia" ? value : "classic";
+}
+function parseMaiaRating(value) {
+  const rating = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(rating)) return 1500;
+  return Math.min(2600, Math.max(600, Math.round(rating)));
+}
+
+// src/view_prefs.ts
+function viewPrefsOf(state) {
+  return {
+    orientation: state.orientation,
+    autoFlip: state.autoFlip,
+    hints: state.hints,
+    smartHints: state.smartHints,
+    showPins: state.showPins,
+    showHanging: state.showHanging,
+    showThreats: state.showThreats,
+    showOverload: state.showOverload,
+    showStockfishHints: state.showStockfishHints,
+    showMaiaHints: state.showMaiaHints,
+    showCoachHints: state.showCoachHints
+  };
+}
+var VIEW_PREFS_KEY = "chess-view-prefs-v1";
+function isBool(value) {
+  return value === true || value === false;
+}
+function loadViewPrefs(storage) {
+  let raw;
+  try {
+    raw = storage.getItem(VIEW_PREFS_KEY);
+  } catch {
+    return null;
+  }
+  if (raw === null) return null;
+  try {
+    const data = JSON.parse(raw);
+    if (data.orientation !== "white" && data.orientation !== "black") return null;
+    for (const key of [
+      "autoFlip",
+      "hints",
+      "smartHints",
+      "showPins",
+      "showHanging",
+      "showThreats",
+      "showOverload",
+      "showStockfishHints",
+      "showMaiaHints",
+      "showCoachHints"
+    ]) {
+      if (!isBool(data[key])) return null;
+    }
+    return {
+      orientation: data.orientation,
+      autoFlip: data.autoFlip,
+      hints: data.hints,
+      smartHints: data.smartHints,
+      showPins: data.showPins,
+      showHanging: data.showHanging,
+      showThreats: data.showThreats,
+      showOverload: data.showOverload,
+      showStockfishHints: data.showStockfishHints,
+      showMaiaHints: data.showMaiaHints,
+      showCoachHints: data.showCoachHints
+    };
+  } catch {
+    return null;
+  }
+}
+function saveViewPrefs(storage, prefs) {
+  try {
+    storage.setItem(VIEW_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+  }
 }
 
 // src/client_game.ts
@@ -1232,7 +1407,8 @@ function startClientGame(container2, doc, options) {
     setup: options?.setupScreenElement,
     settings: options?.settingsScreenElement,
     about: options?.aboutScreenElement,
-    game: options?.gameScreenElement
+    game: options?.gameScreenElement,
+    profile: options?.profileScreenElement
   };
   const hasScreens = Object.values(screens).some((el) => el !== null && el !== void 0);
   const showScreen = (name) => {
@@ -1305,6 +1481,20 @@ function startClientGame(container2, doc, options) {
   if (options?.aboutButtonElement) {
     const button = options.aboutButtonElement;
     button.addEventListener("click", () => showScreen("about"));
+  }
+  if (options?.profileButtonElement) {
+    const button = options.profileButtonElement;
+    const loadProfile = options.getProfile ?? fetchProfilePayload;
+    button.addEventListener("click", () => {
+      showScreen("profile");
+      if (options?.profileElement) {
+        const target = options.profileElement;
+        void loadProfile().then(
+          (payload) => renderProfile(target, doc, payload === null ? null : profileViewOf(payload)),
+          () => renderProfile(target, doc, null)
+        );
+      }
+    });
   }
   for (const button of options?.backToMenuElements ?? []) {
     button.addEventListener("click", () => showScreen("menu"));

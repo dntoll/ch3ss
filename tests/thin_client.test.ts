@@ -148,7 +148,7 @@ describe("thin client", () => {
   }
 
   async function boot(
-    extra: Record<string, ElementLike> = {},
+    extra: Record<string, unknown> = {},
     fetchAnalysis: (fen: string) => Promise<ServerEngineAnalysis | null> = async () => null,
   ): Promise<{
     container: FakeContainer;
@@ -311,6 +311,38 @@ describe("thin client", () => {
       assert.equal(last?.type, "newGame");
       assert.equal(gameScreen.styles["display"], "block");
       assert.equal(pieceOn(container, "e2"), "white-pawn");
+    } finally {
+      stop();
+    }
+  });
+
+  it("opens the profile page from the menu and renders it read-only", async () => {
+    const menu = makeSquare();
+    const profile = makeSquare();
+    const profileButton = makeSquare();
+    const target = makeSquare();
+    const { stop } = await boot({
+      menuScreenElement: menu,
+      profileScreenElement: profile,
+      profileButtonElement: profileButton,
+      backToMenuElements: [],
+      profileElement: target,
+      getProfile: async () => ({
+        cleanMoves: 25,
+        ratingEstimate: { rating: 1600, uncertainty: 120, moves: 25 },
+        skills: {},
+      }),
+    });
+    try {
+      const dump = (el: FakeSquare): string =>
+        (el.textContent ?? "") + el.children.map(dump).join(" ");
+      profileButton.click();
+      await tick();
+      await tick();
+      assert.equal(profile.styles["display"], "block");
+      assert.equal(menu.styles["display"], "none");
+      assert.ok(dump(target).includes("Spelarprofil"), "profile heading renders");
+      assert.ok(dump(target).includes("1600"), "rating renders");
     } finally {
       stop();
     }

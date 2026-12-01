@@ -14,10 +14,19 @@ Project: chess app.
 
 ## How to work
 
+- Read `ENVIRONMENT.md` (the VM environment: sandbox, dev server, Playwright,
+  `/tmp` and memory limits) at the start of every session and before using
+  the dev server, a browser or large tools. It is not in git; follow it over
+  your own assumptions.
 - Clean code: small focused functions, descriptive names, no dead code,
   no duplication, no game logic in the View.
 - If a requested change does not make sense, ask the user before changing
   code.
+- Never download browsers or other large files; use the preinstalled
+  tooling (the Playwright browser in `/opt/playwright`, see
+  `ENVIRONMENT.md`). When something
+  blocks the work, record it in `.trumpet/open-issues.md` instead of
+  working around it with downloads.
 
 ## Commits
 
