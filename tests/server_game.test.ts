@@ -151,7 +151,28 @@ describe("server-driven game", () => {
     squareByName(container, "e2").click();
     squareByName(container, "e4").click();
     await tick();
-    assert.deepEqual(actions, [{ type: "move", from: "e2", to: "e4" }]);
+    // REQ: player_profile - the move carries which help layers and tips
+    // were visible (defaults: pins and hanging on) and whether a hint
+    // had been shown, so the server can mark it clean or not.
+    assert.deepEqual(actions, [
+      {
+        type: "move",
+        from: "e2",
+        to: "e4",
+        flags: {
+          hints: false,
+          smartHints: true,
+          showPins: true,
+          showHanging: true,
+          showThreats: false,
+          showOverload: false,
+          showStockfishHints: false,
+          showMaiaHints: false,
+          hoverShown: false,
+        },
+        coachShown: false,
+      },
+    ]);
     assert.equal(pieceOn(container, "e4"), "white-pawn");
     assert.equal(pieceOn(container, "e2"), null);
   });

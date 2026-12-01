@@ -1,25 +1,92 @@
 # Commit report
 
-## Fas 3 A: återkoppling efter draget (i arbete)
+## Fas 3: återkoppling efter draget (A) och tipsknapp (B)
 
-- Coachens automatiska råd per ställning är ersatt av återkoppling efter
-  draget: när spelarens drag har besvarats och det är spelarens tur igen
-  visar klienten 1–3 svenska meningar om draget (motorns förstaval,
-  hängande/sämre skyddat, vad det tillät, om svaret utnyttjade det).
-- Läckskydd på servern: återkopplingsprompten byggs bara av ställningen
-  före draget, draget och svaret; ett filter (`filterFeedbackFacts`)
-  tar bort följder som fortfarande gäller nu, och instruktionen förbjuder
-  antydningar om nästa drag. Instruktion, cache (`kind: "feedback"`)
-  och loggpost delas inte med tips.
+Coachen som gav automatiska råd per ställning är delad i två delar.
+
+### A. Återkoppling efter draget
+
+- När spelarens drag har besvarats och det är spelarens tur igen visar
+  klienten 1–3 svenska meningar om draget: hur bra det var jämfört med
+  motorns förstaval, vad det lämnade hängande eller sämre skyddat, vad
+  det tillät motståndaren och om svaret utnyttjade det. Spelarens bättre
+  alternativ före draget får nämnas (historia); svaga färdigheter ur
+  profilen kopplas bara vid minst 10 tillfällen, aldrig som
+  live-tillfällen.
+- Läckskydd byggt på servern, inte bara i instruktioner:
+  återkopplingspromptens indata har inga fält för den aktuella
+  ställningen (bara ställning före draget, draget, svaret, historik och
+  svaga färdigheter). Dessutom filtrerar `filterFeedbackFacts` bort
+  dragets följder som fortfarande gäller nu (vinnande slag, hot,
+  hängande pjäser, matt motståndaren ännu kan sätta): bara avgjorda
+  följder (utnyttjade eller upplösta av svaret) når modellen, och
+  instruktionen förbjuder antydningar om nästa drag. Egen cache
+  (`kind: "feedback"`) och egen `kind`-post i `logs/coach.jsonl`.
 - Återkoppling sätter aldrig `coachShown`: drag förblir rena. Toggeln
   heter nu "Återkoppling efter draget" (`showFeedback`, migrerar gammal
   coach-toggle; saknat fält = av).
-- `POST /api/sessions/:id/feedback` (400 utan drag att kommentera, 409
-  vid omsprungen analys); gamla `/coach` och `/api/coach` är borttagna.
-- Tester: prompt utan läckor (inkl. vinnande slag nu), filterenhetstester,
-  endpoint/cache/logg/400/404, klient: rad efter svar, dolt vid fel,
-  nästa drag rent, debugvy, migrering. Sviten grön (se testrapporten).
-- Återstår i fas 3: B (tipsknapp), C/D (krav, skärmbilder, slutrapport).
+- `POST /api/sessions/:id/feedback` (400 utan drag att kommentera eller
+  med obesvarat drag, 409 vid omsprungen analys); gamla `/coach` och
+  `/api/coach` är borttagna.
+- Exempelprompt (ur testerna): instruktion om att bara kommentera det
+  spelade draget och aldrig nästa drag, `# Spelarprofil` med
+  "Svaghet: Pjässäkerhet – missar i 15 av 20 fall den senaste tiden",
+  `# Ditt senaste drag` med "Bedömning för vit: Ett misstag (ungefär 12
+  procentenheter sämre än motorns förstaval d4...)", "Lämnade hängande:
+  g5", `# Motståndarens svar` med "svart svarade Hxg5...", "Svaret
+  utnyttjade ditt drag: slog springare på g5".
+
+### B. Tipsknapp med två nivåer
+
+- Knappen "Tips" i spelvyn (aktiverad på spelarens tur) hämtar nivå 1:
+  en allmän ledtråd om tema/område som ALDRIG nämner pjäs, ruta eller
+  drag. Knappen blir "Mer tips"; andra trycket hämtar nivå 2 som får
+  nämna pjäs eller hot, men aldrig hela draget. Därefter "Tips visat"
+  och inaktiverad. Varje nivå är ett eget anrop med egen cache
+  (`kind: "hint"` + nivå) och egen loggpost.
+- Exempel: nivå 1 svarade "Titta efter om du kan skapa plats och hålla
+  trycket i centrum..." (tema, inga pjäser/rutor/drag); nivå 2 svarade
+  "Springaren på f6 hotar din obevakade bonde på e4... Flytta bonden
+  framåt till e5 och vinn tempo..." (konkret men motorn föreslår, hela
+  draget avgörs av spelaren).
+- Ett visat tips sätter `coachShown` för draget: draget blir orent och
+  profilen påverkas inte. Begärt-men-aldrig-visat (fel, avbrott,
+  positionsbyte) sätter inget och lämnar ingen rad. Tipset rensas efter
+  drag, ångra, gör om och nytt spel, i båda klienterna. Både referens-
+  och tunnklienten skickar nu hjälpflaggor med draget (referensklienten
+  gjorde det inte förut).
+- Debugvyn visar prompt och svar för båda sorterna.
+
+### Definitionen av rent drag
+
+- Rent = inga tips/hjälplager synliga, ingen visad hover-preview,
+  inget visat tips (nivå 1 eller 2) och draget inte ångrat. Visad
+  återkoppling smutsar aldrig. `coachShown`-fältet/flaggan/kolumnen
+  behåller sitt namn (betyder nu "tips visat") så lagrade rader ändras
+  inte; `data/` är orörd förutom normalt spel (testdragen ångrades).
+- Krav: `coach_teacher` är ersatt av `coach_feedback` och `coach_hint`;
+  `player_profile` beskriver tips-smutsning och att återkoppling inte
+  smutsar. Delade promptbyggare citerar båda kraven.
+
+### Verifierat
+
+- Sviten grön: 583 tester, 0 fel (se testrapporten), `tsc --noEmit`
+  ren. Nya tester: prompt utan läckor (vinnande slag nu syns inte),
+  filterenhetstester, endpoint/cache/logg/400/404 för båda sorterna,
+  klient: rader efter svar, nivå 1→2 med egna anrop, visat tips
+  smutsar, misslyckat/avbrutet smutsar inte, debugvy, migrering;
+  server: visat tips orent (isCleanMove via endpointflagg).
+- Riktiga appen (Playwright, Chromium): återkoppling på, e4 spelat,
+  svar emottaget, återkopplingsrad visad, Tips tryckt två gånger
+  (nivå 1 allmän, nivå 2 konkret), knappen "Tips visat", dragen
+  ångrade efteråt. Skärmbilder: `game-feedback.png` (återkoppling om
+  e4 mot Sf6), `game-hint.png` (nivå-2-tips + återkoppling),
+  registrerade i `views.json`. Pjäsglyfer renderas som lådor i denna
+  headless-miljö (känd begränsning, även i äldre skärmbilder).
+- Tunna klientens testsvit var tidvis flakig under utveckling (timer-
+  och adoptionsrace i testharnesk); testerna skriver nu servern direkt
+  och vakar på adopterade tillstånd i stället för anrop, och är gröna
+  i upprepade helkörningar.
 
 ## Black-start screenshot captured; TMPDIR entry removed
 

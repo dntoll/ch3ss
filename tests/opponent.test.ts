@@ -106,6 +106,7 @@ interface FakeNode {
   innerHTML: string;
   checked: boolean;
   value: string;
+  disabled: boolean;
   children: FakeNode[];
   attrs: Record<string, string>;
   listeners: Record<string, (() => void)[]>;
@@ -134,6 +135,7 @@ function makeNode(): FakeNode {
     },
     checked: false,
     value: "",
+    disabled: false,
     children: [],
     attrs: {},
     listeners,
@@ -613,6 +615,84 @@ describe("engine game flow", () => {
   });
 });
 
+// REQ: coach_hint - the Tips button fetches level 1 then level 2, labels
+// itself along the way, and a shown hint marks the next move as helped.
+describe("tips button", () => {
+  it("fetches level 1 then level 2 and marks the next move as helped", async () => {
+    const realFetch = globalThis.fetch;
+    const seenBodies: unknown[] = [];
+    const calls: unknown[] = [];
+    globalThis.fetch = (async (_url: string, options: { body?: string }) => {
+      const body = JSON.parse(options.body ?? "{}") as { level?: unknown };
+      seenBodies.push(body.level);
+      const level = body.level === 2 ? 2 : 1;
+      return {
+        ok: true,
+        json: async () => ({
+          text: level === 2 ? "Konkret ledtråd!" : "Allmän ledtråd!",
+          fake: false,
+          debug: { prompt: `P${level}`, answer: "!", provider: "test", cached: false },
+        }),
+      };
+    }) as unknown as typeof fetch;
+    try {
+      const doc: DocumentLike = {
+        createElement: (): ElementLike => makeNode(),
+      };
+      const container = makeNode();
+      const status = makeNode();
+      const newGameButton = makeNode();
+      const tipButton = makeNode();
+      const engineHints = makeNode();
+      const stop = startGame(container, doc, {
+        statusElement: status,
+        newGameElement: newGameButton,
+        tipElement: tipButton,
+        engineHintsElement: engineHints,
+        teacherSessionId: "test-session",
+        serverSend: (async (action: unknown) => {
+          calls.push(action);
+          return null;
+        }) as never,
+        computerDelayMs: 5,
+      });
+      const squareByName = (name: string): FakeNode => {
+        const found = container.children.find((sq) => sq.attrs["data-square"] === name);
+        assert.ok(found, `square ${name} rendered`);
+        return found;
+      };
+      try {
+        newGameButton.click();
+        assert.equal(tipButton.textContent, "Tips");
+        assert.equal(tipButton.disabled, false);
+        tipButton.click();
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const texts = (): string[] => engineHints.children.map((child) => child.textContent ?? "");
+        assert.ok(texts().some((text) => text.includes("Allmän ledtråd!")), JSON.stringify(texts()));
+        assert.equal(tipButton.textContent, "Mer tips");
+        tipButton.click();
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        assert.ok(texts().some((text) => text.includes("Konkret ledtråd!")), JSON.stringify(texts()));
+        assert.deepEqual(seenBodies, [1, 2]);
+        assert.equal(tipButton.textContent, "Tips visat");
+        assert.equal(tipButton.disabled, true);
+        squareByName("e2").click();
+        squareByName("e4").click();
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const moves = calls.filter(
+          (call) => (call as { type?: string }).type === "move",
+        ) as { coachShown?: boolean }[];
+        assert.equal(moves.length, 1);
+        assert.equal(moves[0].coachShown, true, "a shown hint marks the move as helped");
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
+
 // REQ: coach_feedback
 describe("feedback row", () => {
   it("fetches and shows post-move feedback when enabled", async () => {
@@ -642,7 +722,7 @@ describe("feedback row", () => {
         newGameElement: newGameButton,
         feedbackHintsElement: feedbackHints,
         engineHintsElement: engineHints,
-        coachSessionId: "test-session",
+        teacherSessionId: "test-session",
         computerDelayMs: 5,
       });
       const squareByName = (name: string): FakeNode => {

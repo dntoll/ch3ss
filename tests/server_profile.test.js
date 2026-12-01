@@ -137,6 +137,14 @@ describe("server player profile", () => {
     assert.equal((await store.getProfile()).cleanMoves, 1);
   });
 
+  // REQ: coach_hint - a shown hint marks the move as helped: coachShown
+  // true stores the move unclean, out of the profile.
+  it("treats a shown hint as not clean", async () => {
+    await move(store, id, "e2", "e4", CLEAN_FLAGS, true);
+    await store.waitForProfile();
+    assert.equal((await store.getProfile()).cleanMoves, 0);
+  });
+
   it("rejects malformed move flags and records nothing for the computer's moves", async () => {
     const bad = await handle({ method: "POST", url }, store, {
       type: "move",

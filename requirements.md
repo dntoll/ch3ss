@@ -630,6 +630,46 @@ tests/view.test.ts (settings group), tests/view_prefs.test.ts
 (feedback toggle persists, old coach toggle migrates on, missing
 stays off, non-boolean rejected).
 
+## coach_hint
+
+A "Tips" button in the game view, enabled on the player's turn when a
+session can answer. One press fetches the general hint about the live
+position (`POST /api/sessions/:id/hint` with `{"level": 1}`): a theme
+or area to look at, never naming a piece, square, or move. The button
+then reads "Mer tips"; pressing it fetches the concrete hint
+(`{"level": 2}`), which may name which piece matters or what is
+threatened but never reveals the whole move. After level 2 the button
+reads "Tips visat" and disables. Each level is its own call with its own
+cache entry (position plus history plus level plus hint level) and its
+own `kind: "hint"` post in `logs/coach.jsonl`; both share the same
+computed facts as the old per-position advice. The server validates the
+level (1 or 2) and requires a live game, otherwise 400; the prompt never
+contains client text, only the named level. The hint row renders like
+before; the button, label, and disabled state resync on every render.
+A shown hint marks the move as helped: the next move carries
+`coachShown: true` and the profiler stores it unclean, so it feeds no
+skill. A requested-but-never-shown hint (failure, abort, or a position
+change mid-flight) sets nothing and stays clean. The hint clears after
+every move, undo, redo, and new game, like the old transient advice.
+Fake answers carry the same demo marking as before
+(`(demo – no AI key)`), and the debug view shows prompt and answer for
+both feedback and hints. Internal labels never leak: levels become
+difficulty words, opponents plain text, the rating stated outright, LAN
+never outside the FEN line.
+
+Covered by: tests/coach_hint.test.js (level 1 vs 2 prompts and cache
+separation, level-1 ban on piece/square/move, concrete-but-incomplete
+level 2, shared conventions, no internal keys),
+tests/server_hint.test.js (levels through the session with stub
+engines, per-level cache, kind-tagged log without secrets, bad level
+and finished game rejected, 404),
+tests/coach.test.ts (hint fetch posts the level, null tolerance),
+tests/opponent.test.ts (button labels, both levels, next move helped),
+tests/thin_client.test.ts (level 1 then 2 rows, failed and aborted
+tips stay clean and unshown, shown hint dirties the move),
+tests/hints.test.ts (hint row rendering), tests/server_game.test.ts
+(move carries flags and coachShown).
+
 ## last_move_highlight
 
 The from and to squares of the latest move keep a background tint until
@@ -702,11 +742,11 @@ plus a game index bumped on every new game), halfmove number, color, FEN
 before and after, the move (from/to squares plus SAN), opponent (type,
 level, Maia rating), timestamp, think time in ms (server-measured from
 when the position became the human's turn), and flags for which help
-layers and tips were visible in the position, whether coach advice had
-been shown before the move, and whether the move was later undone.
+layers and tips were visible in the position, whether a hint had been
+shown before the move, and whether the move was later undone.
 
 A move is clean when no tips or help layers were visible, no hover
-preview had been shown, no coach advice had been shown before the move,
+preview had been shown, no hint had been shown before the move,
 and the move was not undone. All moves are stored; only clean moves feed
 the profile. Aborted games count: every clean move is a datapoint.
 Storage is SQLite in data/player_profile.db,
@@ -714,8 +754,12 @@ same style as the sessions, surviving restarts.
 
 Tips that dirty a move: Hints (control tints plus attacker counts, with
 Smart as its variant), the Pins, Hanging, Threats and Overload layers,
-the Stockfish and Maia hint rows, a shown hover preview, and shown coach
-advice. Only a preview that was actually shown counts: the Preview
+the Stockfish and Maia hint rows, a shown hover preview, and a shown
+hint from the Tips button (level 1 or 2). A hint that was requested but
+never shown (failure, abort, or a position change mid-flight) keeps the
+move clean. Shown post-move feedback never dirties a move: it comments
+the move after the fact and sets nothing on it. Only a preview that was
+actually shown counts: the Preview
 setting being on without any hover stays clean. Rows stored before this
 rule are fixed by an idempotent migration at profiler startup. Smart
 alone (Hints off) shows nothing and stays clean.
@@ -817,7 +861,11 @@ and undone move not clean, shown hover preview not clean, undo during
 analysis stays unclean, aborted games count, malformed flags rejected,
 computer moves never recorded, rebuild determinism, memory fallback with
 warning and storage field, hover migration idempotent,
-GET /api/profile).
+GET /api/profile),
+tests/thin_client.test.ts (a shown hint marks the move helped via
+coachShown, failed/aborted hints keep it clean),
+tests/server_game.test.ts (a reference-client move carries the help
+flags and coachShown).
 
 ## coverage_report
 

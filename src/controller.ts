@@ -19,7 +19,7 @@ import type { EngineLevel } from "./option_parsers.ts";
 import { parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
 import type { AnalyseProgress, Engine } from "./engines/types.ts";
 import type { EngineScore } from "./engines/types.ts";
-import { coachRowText, fetchSessionFeedback } from "./coach.ts";
+import { coachRowText, fetchSessionFeedback, fetchSessionHint } from "./coach.ts";
 import {
   analyzingProgress,
   engineComputerMove,
@@ -120,6 +120,10 @@ export interface GameState {
   readonly coachFen: string | null;
   readonly coachIsDemo: boolean;
   readonly coachDebug: CoachDebug | null;
+  // REQ: coach_hint - which hint level is shown for the live position: 0
+  // for none, 1 for the general hint, 2 for the concrete one. Transient
+  // like the hint text itself: cleared on move, undo, redo, and new game.
+  readonly tipLevel: number;
   readonly animation: Move[] | null;
   readonly lastMove: Move[] | null;
   readonly lastMoveSan: string | null;
@@ -171,6 +175,7 @@ export function createGame(): GameState {
     coachFen: null,
     coachIsDemo: false,
     coachDebug: null,
+    tipLevel: 0,
     animation: null,
     lastMove: null,
     lastMoveSan: null,
@@ -346,6 +351,7 @@ export function advanceAfterMove(
     coachFen: null,
     coachIsDemo: false,
     coachDebug: null,
+    tipLevel: 0,
     animation,
     lastMove: animation,
     lastMoveSan: playedSan,
@@ -395,6 +401,7 @@ export function undoMove(state: GameState): GameState {
     coachFen: null,
     coachIsDemo: false,
     coachDebug: null,
+    tipLevel: 0,
   };
 }
 
@@ -417,6 +424,7 @@ export function redoMove(state: GameState): GameState {
     coachFen: null,
     coachIsDemo: false,
     coachDebug: null,
+    tipLevel: 0,
   };
 }
 
@@ -870,6 +878,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       coachFen: null,
       coachIsDemo: false,
       coachDebug: null,
+      tipLevel: 0,
       stockfishHint,
       maiaHint,
       hintFen,
@@ -917,9 +926,9 @@ function rawControlCounts(
 
 export interface StartGameOptions {
   readonly storage?: StorageLike | null;
-  // REQ: coach_feedback - the session id the teacher endpoint answers for.
-  // Without one the coach row names the missing session instead.
-  readonly coachSessionId?: string | null;
+  // REQ: coach_feedback - the session id the feedback and hint endpoints
+  // answer for. Without one the rows name the missing session instead.
+  readonly teacherSessionId?: string | null;
   // REQ: server_sessions - when set, game-changing actions are sent to the
   // server, which validates them and returns the complete new position to
   // render. A null answer means the server rejected the action or cannot
@@ -933,6 +942,8 @@ export interface StartGameOptions {
   readonly newGameElement?: ElementLike | null;
   readonly flipElement?: ElementLike | null;
   readonly autoFlipElement?: ElementLike | null;
+  // REQ: coach_hint - the Tips button in the game view.
+  readonly tipElement?: ElementLike | null;
   readonly hintsElement?: ElementLike | null;
   readonly previewElement?: ElementLike | null;
   readonly smartHintsElement?: ElementLike | null;
@@ -1172,7 +1183,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (state.feedbackFen === fen && state.feedbackText !== null) return;
     if (feedbackFlight === fen) return;
     feedbackFlight = fen;
-    const sessionId = options?.coachSessionId ?? null;
+    const sessionId = options?.teacherSessionId ?? null;
     if (sessionId === null) {
       feedbackFlight = null;
       state = {
@@ -1202,6 +1213,28 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       };
       render();
     });
+  };
+  // REQ: coach_hint - the Tips button: enabled on the player's turn when
+  // a session can answer. The label follows the shown hint level (Tips,
+  // then Mer tips, then Tips visat and disabled). A shown hint marks the
+  // move as helped; a requested-but-never-shown hint (failure, abort, or
+  // a position change mid-flight) sets nothing and stays clean.
+  let tipFlight: string | null = null;
+  const tipFen = (): string =>
+    toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+  const tipShownLevel = (): number =>
+    state.coachAdvice !== null && state.coachFen === tipFen() ? state.tipLevel : 0;
+  const tipAvailable = (): boolean =>
+    (options?.serverSend ?? null) !== null || (options?.teacherSessionId ?? null) !== null;
+  const syncTipButton = (): void => {
+    const button = options?.tipElement;
+    if (button === null || button === undefined) return;
+    const shown = tipShownLevel();
+    const playable =
+      state.status === "playing" &&
+      (state.mode === "two-player" || state.turn === state.humanColor);
+    button.textContent = shown >= 2 ? "Tips visat" : shown === 1 ? "Mer tips" : "Tips";
+    button.disabled = !(playable && tipAvailable() && shown < 2);
   };
   // REQ: engine_hints - refresh the hint rows after every position change.
   // Finished answers are cached by position so undo, redo and reload reuse
@@ -1423,10 +1456,30 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           from !== null &&
           state.legalTargets.some((move) => move.file === file && move.row === row)
         ) {
+          // REQ: player_profile - report which help layers and tips were
+          // visible in the position; a shown hint (never shown feedback)
+          // marks the move as helped so the server can mark it unclean.
+          const moveFlags = {
+            hints: state.hints,
+            smartHints: state.smartHints,
+            showPins: state.showPins,
+            showHanging: state.showHanging,
+            showThreats: state.showThreats,
+            showOverload: state.showOverload,
+            showStockfishHints: state.showStockfishHints,
+            showMaiaHints: state.showMaiaHints,
+            hoverShown: state.hoverDiff !== null,
+          };
+          const coachShown =
+            state.coachAdvice !== null &&
+            state.coachFen ===
+              toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
           const action: ServerAction = {
             type: "move",
             from: algebraic(from.file, from.row),
             to: algebraic(file, row),
+            flags: moveFlags,
+            coachShown,
           };
           void sender(action).then((next) => {
             if (next === null) {
@@ -1505,12 +1558,17 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.engineHintsElement) {
       // REQ: robustness - reserve hint-row space while any hint row is on
       // so rows arriving after each move never move the board.
+      // REQ: coach_hint - the box opens for a shown hint too: hints have
+      // no toggle of their own, so a visible level-1 or level-2 answer is
+      // what keeps the box (and its coach row) on screen.
       options.engineHintsElement.className =
-        state.showStockfishHints || state.showMaiaHints || state.showFeedback ? "hints-on" : "";
+        state.showStockfishHints || state.showMaiaHints || state.showFeedback || state.coachAdvice !== null
+          ? "hints-on"
+          : "";
       renderEngineHints(
         options.engineHintsElement,
         doc,
-        state.showStockfishHints || state.showMaiaHints || state.showFeedback
+        state.showStockfishHints || state.showMaiaHints || state.showFeedback || state.coachAdvice !== null
           ? {
               stockfish: state.showStockfishHints ? state.stockfishHint : null,
               maia: state.showMaiaHints ? state.maiaHint : null,
@@ -1525,6 +1583,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.autoFlipElement) {
       options.autoFlipElement.checked = state.autoFlip;
     }
+    syncTipButton();
     if (options?.hintsElement) {
       options.hintsElement.checked = state.hints;
     }
@@ -1638,6 +1697,38 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       };
       persist();
       render();
+    });
+  }
+  // REQ: coach_hint - one press fetches the general hint, the next press
+  // the concrete one, each its own cached call. The server owns the prompt;
+  // the client only names the level.
+  if (options?.tipElement) {
+    const button = options.tipElement;
+    button.addEventListener("click", () => {
+      const fen = tipFen();
+      const shown = tipShownLevel();
+      if (shown >= 2) return;
+      const level = shown + 1;
+      const sessionId = options?.teacherSessionId ?? null;
+      if (sessionId === null) return;
+      const flight = `${fen}|${level}`;
+      if (tipFlight === flight) return;
+      tipFlight = flight;
+      void fetchSessionHint(fetch, sessionId, level).then((answer) => {
+        if (tipFlight === flight) tipFlight = null;
+        if (answer === null) return;
+        if (tipFen() !== fen) return;
+        state = {
+          ...state,
+          coachAdvice: answer.text,
+          coachFen: fen,
+          coachIsDemo: answer.fake,
+          coachDebug: answer.debug,
+          tipLevel: level,
+          animation: null,
+        };
+        render();
+      });
     });
   }
   // REQ: menu_screens - navigation between menu, setup, settings, about,

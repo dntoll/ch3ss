@@ -90,6 +90,7 @@ export interface SessionStore {
   applyActionNow(id: string, action: unknown): Promise<SessionRecord>;
   engineAnalysis(id: string, options?: { multipv?: number; depth?: number }): Promise<SessionEngineAnalysis>;
   feedbackAdvice(id: string): Promise<SessionCoachAdvice>;
+  hintAdvice(id: string, hintLevel: number): Promise<SessionCoachAdvice>;
   getProfile(playerId?: string): Promise<Record<string, unknown>>;
   waitForProfile(): Promise<void>;
   retagProfile(playerId?: string): Promise<void>;

@@ -6,7 +6,7 @@
 // builds a deterministic profile from the analysed clean moves.
 //
 // A move is "clean" when no tips or help layers were visible in the
-// position, no coach advice had been shown before the move, and the move
+// position, no hint had been shown before the move, and the move
 // was not undone later. Only clean moves feed the profile; aborted games
 // count (every clean move is a datapoint). Storage lives in data/ in the
 // same style as the sessions (SQLite, surviving restarts).
@@ -25,8 +25,8 @@ const PLAYER_ID = "default";
 
 // REQ: player_profile - settings that count as tips. Hints (with Smart as
 // its variant: control tints plus attacker counts), the Pins, Hanging,
-// Threats and Overload layers, the Stockfish and Maia hint rows, and shown
-// coach advice. The hover preview counts too, but only when it was
+// Threats and Overload layers, the Stockfish and Maia hint rows, and a
+// shown hint. The hover preview counts too, but only when it was
 // actually shown (hoverShown): merely having the Preview setting on
 // without hovering stays clean. Smart alone (Hints off) shows nothing and
 // stays clean.
@@ -122,7 +122,8 @@ function playedUci(posBefore, posAfter, from, to) {
 }
 
 // REQ: player_profile - clean means no tip visible, no shown hover
-// preview, no coach shown, and the move was never undone.
+// preview, no shown hint (coachShown, kept as the stored name), and the
+// move was never undone. Shown feedback never sets the flag.
 function isCleanMove(flags, coachShown, undone) {
   if (undone) return false;
   if (coachShown === true) return false;

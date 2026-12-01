@@ -814,4 +814,155 @@ describe("thin client feedback", () => {
       globalThis.fetch = realFetch;
     }
   });
+  // REQ: coach_hint - two presses fetch level 1 then level 2, each its
+  // own cached call; a shown hint marks the next move as helped.
+  it("fetches level 1 then level 2 and marks the next move as helped", async () => {
+    const seenLevels: unknown[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, options: { body?: string }) => {
+      const body = JSON.parse(options.body ?? "{}") as { level?: unknown };
+      seenLevels.push(body.level);
+      const level = body.level === 2 ? 2 : 1;
+      return {
+        ok: true,
+        json: async () => ({
+          text: level === 2 ? "Konkret ledtråd!" : "Allmän ledtråd!",
+          fake: false,
+          debug: { prompt: `P${level}`, answer: "!", provider: "test", cached: false },
+        }),
+      };
+    }) as unknown as typeof fetch;
+    try {
+      await playOpening();
+      const tipButton = makeSquare();
+      const engineHints = makeSquare();
+      const { container, stop } = await bootFeedback({
+        tipElement: tipButton,
+        engineHintsElement: engineHints,
+      });
+      try {
+        assert.equal(tipButton.textContent, "Tips");
+        assert.equal(tipButton.disabled, false);
+        tipButton.click();
+        await waitFor("level 1 row", () =>
+          engineHints.children.some((row) => (row.textContent ?? "").includes("Allmän ledtråd!")),
+        );
+        assert.equal(tipButton.textContent, "Mer tips");
+        tipButton.click();
+        await waitFor("level 2 row", () =>
+          engineHints.children.some((row) => (row.textContent ?? "").includes("Konkret ledtråd!")),
+        );
+        assert.deepEqual(seenLevels, [1, 2]);
+        assert.equal(tipButton.textContent, "Tips visat");
+        assert.equal(tipButton.disabled, true);
+        squareByName(container, "g1").click();
+        squareByName(container, "f3").click();
+        await waitFor("test move", () => calls.some((call) => call.type === "move"));
+        const moves = calls.filter((call) => call.type === "move");
+        assert.equal(moves.length, 1);
+        assert.equal(
+          (moves[0] as { coachShown?: boolean }).coachShown,
+          true,
+          "a shown hint marks the move as helped",
+        );
+        await waitFor("quiet", () => adoptedPast.includes(4));
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  // REQ: coach_hint - a requested-but-never-shown hint (failure, or a
+  // move before the answer lands) sets nothing and stays clean.
+  it("leaves a failed tip behind as nothing and keeps the move clean", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => ({ ok: false, json: async () => ({}) })) as unknown as typeof fetch;
+    try {
+      await playOpening();
+      const tipButton = makeSquare();
+      const engineHints = makeSquare();
+      const { container, stop } = await bootFeedback({
+        tipElement: tipButton,
+        engineHintsElement: engineHints,
+      });
+      try {
+        tipButton.click();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const rows = engineHints.children.map((row) => row.textContent ?? "");
+        assert.ok(
+          rows.every((text) => !text.includes("ledtråd")),
+          `no hint row: ${JSON.stringify(rows)}`,
+        );
+        squareByName(container, "g1").click();
+        squareByName(container, "f3").click();
+        await waitFor("test move", () => calls.some((call) => call.type === "move"));
+        const moves = calls.filter((call) => call.type === "move");
+        assert.equal(
+          (moves[0] as { coachShown?: boolean }).coachShown,
+          false,
+          "a failed tip never marks a move as helped",
+        );
+        await waitFor("quiet", () => adoptedPast.includes(4));
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("drops a tip answer that lands after the position moved on", async () => {
+    let resolveFetch: ((value: unknown) => void) | null = null;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (() =>
+      new Promise((resolve) => {
+        resolveFetch = resolve;
+      }).then(() => ({
+        ok: true,
+        json: async () => ({
+          text: "För sent!",
+          fake: false,
+          debug: { prompt: "P", answer: "!", provider: "test", cached: false },
+        }),
+      }))) as unknown as typeof fetch;
+    try {
+      await playOpening();
+      const tipButton = makeSquare();
+      const engineHints = makeSquare();
+      const { container, stop } = await bootFeedback({
+        tipElement: tipButton,
+        engineHintsElement: engineHints,
+      });
+      try {
+        tipButton.click();
+        squareByName(container, "g1").click();
+        squareByName(container, "f3").click();
+        await waitFor("test move", () => calls.some((call) => call.type === "move"));
+        assert.equal(
+          (calls[0] as { coachShown?: boolean }).coachShown,
+          false,
+          "the move went out before the tip was shown",
+        );
+        await waitFor("test move adopted", () => adoptedPast.includes(3));
+        await tick();
+        assert.ok(resolveFetch !== null);
+        (resolveFetch as (value: unknown) => void)(null);
+        await tick();
+        await tick();
+        const rows = engineHints.children.map((row) => row.textContent ?? "");
+        assert.ok(
+          rows.every((text) => !text.includes("För sent!")),
+          `aborted tip never shows: ${JSON.stringify(rows)}`,
+        );
+        await waitFor("quiet", () => adoptedPast.includes(4));
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
 });

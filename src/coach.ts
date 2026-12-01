@@ -1,7 +1,8 @@
 // REQ: coach_feedback - the client half of the teacher: it only asks for
-// feedback on a session. The prompt is built entirely on the server from
-// session data, so no client text ever reaches the model. Every failure
-// answers null: the UI keeps the previous feedback instead of hanging.
+// feedback or hints on a session. The prompt is built entirely on the
+// server from session data, so no client text ever reaches the model.
+// Every failure answers null: the UI keeps the previous rows instead of
+// hanging, and a requested-but-never-shown answer never marks the move.
 export interface CoachDebug {
   readonly prompt: string;
   readonly answer: string;
@@ -21,19 +22,19 @@ export interface CoachAnswer {
   readonly debug: CoachDebug | null;
 }
 
-export async function fetchSessionFeedback(
+async function postSessionCoach(
   fetchFn: typeof fetch,
-  sessionId: string,
-  base = "",
-  timeoutMs = 60000,
+  url: string,
+  body: string,
+  timeoutMs: number,
 ): Promise<CoachAnswer | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeoutMs);
   try {
-    const response = await fetchFn(`${base}/api/sessions/${sessionId}/feedback`, {
+    const response = await fetchFn(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: "{}",
+      body,
       signal: stop.signal,
     });
     if (!response.ok) return null;
@@ -65,4 +66,29 @@ export async function fetchSessionFeedback(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function fetchSessionFeedback(
+  fetchFn: typeof fetch,
+  sessionId: string,
+  base = "",
+  timeoutMs = 60000,
+): Promise<CoachAnswer | null> {
+  return postSessionCoach(fetchFn, `${base}/api/sessions/${sessionId}/feedback`, "{}", timeoutMs);
+}
+
+// REQ: coach_hint - the client only names the hint level (1 or 2).
+export async function fetchSessionHint(
+  fetchFn: typeof fetch,
+  sessionId: string,
+  level: number,
+  base = "",
+  timeoutMs = 60000,
+): Promise<CoachAnswer | null> {
+  return postSessionCoach(
+    fetchFn,
+    `${base}/api/sessions/${sessionId}/hint`,
+    JSON.stringify({ level }),
+    timeoutMs,
+  );
 }

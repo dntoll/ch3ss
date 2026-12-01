@@ -132,6 +132,10 @@ function sessionRoute(url, method) {
   if (feedback !== null) {
     return method === "POST" ? { kind: "feedback", id: feedback[1] } : null;
   }
+  const hint = /^\/api\/sessions\/([^/]+)\/hint$/.exec(url);
+  if (hint !== null) {
+    return method === "POST" ? { kind: "hint", id: hint[1] } : null;
+  }
   const action = /^\/api\/sessions\/([^/]+)\/actions$/.exec(url);
   if (action !== null) {
     return method === "POST" ? { kind: "action", id: action[1] } : null;
@@ -178,6 +182,24 @@ function handleSessionRoute(route, req, res, store) {
             else if (error?.code === "INVALID") sessionJson(res, 400, { error: "invalid analysis request" });
             else if (error?.code === "SUPERSEDED") sessionJson(res, 409, { error: "position changed during analysis" });
             else sessionJson(res, 500, { error: "could not analyse position" });
+          },
+        ),
+      () => sessionJson(res, 400, { error: "invalid JSON body" }),
+    );
+    return;
+  }
+  if (route.kind === "hint") {
+    // REQ: coach_hint - one hint level about the live position. The
+    // client names only the level; the prompt never contains client text.
+    readJsonBody(req, 64 * 1024).then(
+      (body) =>
+        store.hintAdvice(route.id, body?.level).then(
+          (answer) => sessionJson(res, 200, answer),
+          (error) => {
+            if (error?.code === "NOT_FOUND") sessionJson(res, 404, { error: "unknown session" });
+            else if (error?.code === "INVALID") sessionJson(res, 400, { error: "invalid hint request" });
+            else if (error?.code === "SUPERSEDED") sessionJson(res, 409, { error: "position changed during analysis" });
+            else sessionJson(res, 500, { error: "could not hint" });
           },
         ),
       () => sessionJson(res, 400, { error: "invalid JSON body" }),

@@ -114,6 +114,7 @@ async function boot(): Promise<void> {
     flipElement: document.getElementById("flip-board"),
     undoElement: document.getElementById("undo"),
     redoElement: document.getElementById("redo"),
+    tipElement: document.getElementById("tip-button"),
     autoFlipElement: document.getElementById("auto-flip"),
     hintsElement: document.getElementById("hints"),
     previewElement: document.getElementById("preview"),

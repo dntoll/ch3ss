@@ -17,7 +17,7 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // REQ: player_profile - which help layers and tips were visible when the
-// move was played, plus whether coach advice had been shown for the
+// move was played, plus whether a hint had been shown for the
 // position. The server turns these into the clean flag; absent means
 // nothing was visible.
 export interface MoveHelpFlags {

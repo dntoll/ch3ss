@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fetchSessionFeedback } from "../src/coach.ts";
+import { fetchSessionFeedback, fetchSessionHint } from "../src/coach.ts";
 
 // REQ: coach_feedback - the client only asks for feedback on a session id
 // and tolerates every server failure as "no feedback".
@@ -54,5 +54,39 @@ describe("fetchSessionFeedback", () => {
       });
     assert.equal(await fetchSessionFeedback(hanging as unknown as typeof fetch, "id", "", 10), null);
     assert.equal(aborted, true);
+  });
+});
+
+// REQ: coach_hint - the client only names the hint level.
+describe("fetchSessionHint", () => {
+  it("posts the level and returns text, fake flag, and debug", async () => {
+    let seenUrl = "";
+    let seenOptions: { method?: string; body?: string } = {};
+    const stub = async (url: string, options: { method?: string; body?: string }) => {
+      seenUrl = url;
+      seenOptions = options;
+      return {
+        ok: true,
+        json: async () => ({
+          text: "Titta på springaren!",
+          fake: false,
+          debug: { prompt: "P", answer: "Titta!", provider: "openai-compatible", cached: false },
+        }),
+      };
+    };
+    const answer = await fetchSessionHint(stub as typeof fetch, "session-id", 2);
+    assert.equal(seenUrl, "/api/sessions/session-id/hint");
+    assert.equal(seenOptions.method, "POST");
+    assert.deepEqual(JSON.parse(seenOptions.body ?? ""), { level: 2 });
+    assert.equal(answer?.text, "Titta på springaren!");
+    assert.equal(answer?.fake, false);
+    assert.equal(answer?.debug?.provider, "openai-compatible");
+  });
+
+  it("answers null when the server cannot help", async () => {
+    const failing = async () => ({ ok: false, json: async () => ({}) });
+    assert.equal(await fetchSessionHint(failing as unknown as typeof fetch, "id", 1), null);
+    const malformed = async () => ({ ok: true, json: async () => ({}) });
+    assert.equal(await fetchSessionHint(malformed as unknown as typeof fetch, "id", 1), null);
   });
 });

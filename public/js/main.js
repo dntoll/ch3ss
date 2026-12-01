@@ -191,7 +191,8 @@ function renderEngineHints(element, doc, hints) {
   const rows = [
     ["engine-hint stockfish-hint", hints.stockfish],
     ["engine-hint maia-hint", hints.maia],
-    ["engine-hint coach-hint", hints.coach ?? null]
+    ["engine-hint coach-hint", hints.coach ?? null],
+    ["engine-hint feedback-hint", hints.feedback ?? null]
   ];
   for (const [className, text] of rows) {
     if (text === null) continue;
@@ -606,6 +607,16 @@ async function fetchSessionState(fetchFn, id, base = "") {
   }
 }
 var PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
+function feedbackTarget(state) {
+  const past = state.past;
+  if (past.length >= 2 && state.lastMoveSan !== null && state.lastMoveSan !== void 0) {
+    const mover = past[past.length - 2].turn;
+    if (past[past.length - 1].turn !== mover && state.turn === mover && (state.mode !== "vs-computer" || mover === state.humanColor)) {
+      return true;
+    }
+  }
+  return state.status !== "playing" && past.length >= 1 && state.lastMoveSan !== null && state.lastMoveSan !== void 0;
+}
 function profileViewOf(payload) {
   return {
     cleanMoves: payload.cleanMoves,
@@ -878,14 +889,14 @@ function coachRowText(advice, isDemo) {
   if (advice === null) return null;
   return isDemo ? `${advice} (demo \u2013 no AI key)` : advice;
 }
-async function fetchSessionCoach(fetchFn, sessionId, base = "", timeoutMs = 6e4) {
+async function postSessionCoach(fetchFn, url, body, timeoutMs) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeoutMs);
   try {
-    const response = await fetchFn(`${base}/api/sessions/${sessionId}/coach`, {
+    const response = await fetchFn(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: "{}",
+      body,
       signal: stop.signal
     });
     if (!response.ok) return null;
@@ -907,6 +918,17 @@ async function fetchSessionCoach(fetchFn, sessionId, base = "", timeoutMs = 6e4)
   } finally {
     clearTimeout(timer);
   }
+}
+async function fetchSessionFeedback(fetchFn, sessionId, base = "", timeoutMs = 6e4) {
+  return postSessionCoach(fetchFn, `${base}/api/sessions/${sessionId}/feedback`, "{}", timeoutMs);
+}
+async function fetchSessionHint(fetchFn, sessionId, level, base = "", timeoutMs = 6e4) {
+  return postSessionCoach(
+    fetchFn,
+    `${base}/api/sessions/${sessionId}/hint`,
+    JSON.stringify({ level }),
+    timeoutMs
+  );
 }
 
 // src/option_parsers.ts
@@ -935,7 +957,7 @@ function viewPrefsOf(state) {
     showOverload: state.showOverload,
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
-    showCoachHints: state.showCoachHints,
+    showFeedback: state.showFeedback,
     showPreview: state.showPreview
   };
 }
@@ -963,12 +985,13 @@ function loadViewPrefs(storage) {
       "showThreats",
       "showOverload",
       "showStockfishHints",
-      "showMaiaHints",
-      "showCoachHints"
+      "showMaiaHints"
     ]) {
       if (!isBool(data[key])) return null;
     }
     if (data.showPreview !== void 0 && !isBool(data.showPreview)) return null;
+    if (data.showFeedback !== void 0 && !isBool(data.showFeedback)) return null;
+    const showFeedback = data.showFeedback === true || data.showFeedback === void 0 && data.showCoachHints === true;
     return {
       orientation: data.orientation,
       autoFlip: data.autoFlip,
@@ -980,7 +1003,7 @@ function loadViewPrefs(storage) {
       showOverload: data.showOverload,
       showStockfishHints: data.showStockfishHints,
       showMaiaHints: data.showMaiaHints,
-      showCoachHints: data.showCoachHints,
+      showFeedback,
       showPreview: data.showPreview === true
     };
   } catch {
@@ -1009,6 +1032,17 @@ function startClientGame(container2, doc, options) {
   const persistPrefs = () => {
     if (viewStorage) saveViewPrefs(viewStorage, viewPrefsOf(game));
   };
+  let tipFlight = null;
+  const tipFen = () => analysis.fen;
+  const tipShownLevel = () => game.coachAdvice !== null && game.coachFen === tipFen() ? game.tipLevel : 0;
+  const syncTipButton = () => {
+    const button = options?.tipElement;
+    if (button === null || button === void 0) return;
+    const shown = tipShownLevel();
+    const playable = game.status === "playing" && (game.mode === "two-player" || game.turn === game.humanColor);
+    button.textContent = shown >= 2 ? "Tips visat" : shown === 1 ? "Mer tips" : "Tips";
+    button.disabled = !(playable && shown < 2);
+  };
   const adoptAnswer = (answer) => {
     if (answer === null || answer.analysis == null) {
       console.warn("server action failed; keeping the last known position");
@@ -1025,21 +1059,32 @@ function startClientGame(container2, doc, options) {
   const renderCoachDebug = () => {
     const panel = options?.debugPanelElement;
     if (!panel) return;
-    const debug = showCoachDebug ? game.coachDebug : null;
-    if (debug === null) {
+    const sections = [];
+    const renderSection = (title, debug) => {
+      if (debug === null) return;
+      sections.push(
+        [
+          `== ${title} ==`,
+          `Provider: ${debug.provider}${debug.cached ? " (cached)" : ""}`,
+          "",
+          "--- Prompt ---",
+          debug.prompt,
+          "",
+          "--- Answer ---",
+          debug.answer
+        ].join("\n")
+      );
+    };
+    if (showCoachDebug) {
+      renderSection("Feedback", game.feedbackDebug);
+      renderSection("Tips", game.coachDebug);
+    }
+    if (sections.length === 0) {
       panel.textContent = "";
       panel.style?.setProperty("display", "none");
       return;
     }
-    panel.textContent = [
-      `Provider: ${debug.provider}${debug.cached ? " (cached)" : ""}`,
-      "",
-      "--- Prompt ---",
-      debug.prompt,
-      "",
-      "--- Answer ---",
-      debug.answer
-    ].join("\n");
+    panel.textContent = sections.join("\n\n");
     panel.style?.setProperty("display", "block");
   };
   const selectedSquare = () => selected === null ? null : algebraic(selected.file, selected.row);
@@ -1070,23 +1115,23 @@ function startClientGame(container2, doc, options) {
       );
     }
   };
-  let coachFlight = null;
-  const refreshCoach = () => {
-    if (!game.showCoachHints || game.status !== "playing") return;
+  let feedbackFlight = null;
+  const refreshFeedback = () => {
+    if (!game.showFeedback || !feedbackTarget(game)) return;
     const fen = analysis.fen;
-    if (game.coachFen === fen && game.coachAdvice !== null) return;
-    if (coachFlight === fen) return;
-    coachFlight = fen;
-    void fetchSessionCoach(fetch, options.initial.id).then((answer) => {
-      if (coachFlight === fen) coachFlight = null;
+    if (game.feedbackFen === fen && game.feedbackText !== null) return;
+    if (feedbackFlight === fen) return;
+    feedbackFlight = fen;
+    void fetchSessionFeedback(fetch, options.initial.id).then((answer) => {
+      if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (analysis.fen !== fen) return;
       game = {
         ...game,
-        coachAdvice: answer.text,
-        coachFen: fen,
-        coachIsDemo: answer.fake,
-        coachDebug: answer.debug,
+        feedbackText: answer.text,
+        feedbackFen: fen,
+        feedbackIsDemo: answer.fake,
+        feedbackDebug: answer.debug,
         animation: null
       };
       render();
@@ -1097,8 +1142,8 @@ function startClientGame(container2, doc, options) {
   const hintKey = (fen) => `${fen}|L${game.aiLevel}|M${game.maiaRating}`;
   const hintFlightKey = (fen) => `${hintKey(fen)}|S${game.showStockfishHints ? 1 : 0}|H${game.showMaiaHints ? 1 : 0}`;
   const refreshHints = () => {
+    refreshFeedback();
     if (!game.showStockfishHints && !game.showMaiaHints) {
-      refreshCoach();
       return;
     }
     if (game.status !== "playing") return;
@@ -1118,7 +1163,7 @@ function startClientGame(container2, doc, options) {
         animation: null
       };
       render();
-      refreshCoach();
+      refreshFeedback();
       return;
     }
     game = placeholderHints(game);
@@ -1191,14 +1236,14 @@ function startClientGame(container2, doc, options) {
           animation: null
         };
         render();
-        refreshCoach();
+        refreshFeedback();
       },
       (error) => {
         console.error("engine hint refresh failed", error);
         if (analysis.fen !== fen) return;
         game = markEnginesUnavailable(game);
         render();
-        refreshCoach();
+        refreshFeedback();
       }
     );
   };
@@ -1265,7 +1310,7 @@ function startClientGame(container2, doc, options) {
             showMaiaHints: game.showMaiaHints,
             hoverShown: hoverKey !== null
           };
-          const coachShown = game.showCoachHints && game.coachAdvice !== null && game.coachFen === analysis.fen;
+          const coachShown = game.coachAdvice !== null && game.coachFen === analysis.fen;
           selected = null;
           hoverKey = null;
           render();
@@ -1350,20 +1395,22 @@ function startClientGame(container2, doc, options) {
       );
     }
     if (options?.engineHintsElement) {
-      options.engineHintsElement.className = game.showStockfishHints || game.showMaiaHints || game.showCoachHints ? "hints-on" : "";
+      options.engineHintsElement.className = game.showStockfishHints || game.showMaiaHints || game.showFeedback || game.coachAdvice !== null ? "hints-on" : "";
       renderEngineHints(
         options.engineHintsElement,
         doc,
-        game.showStockfishHints || game.showMaiaHints || game.showCoachHints ? {
+        game.showStockfishHints || game.showMaiaHints || game.showFeedback || game.coachAdvice !== null ? {
           stockfish: game.showStockfishHints ? game.stockfishHint : null,
           maia: game.showMaiaHints ? game.maiaHint : null,
-          coach: game.showCoachHints ? coachRowText(game.coachAdvice, game.coachIsDemo) : null
-        } : { stockfish: null, maia: null, coach: null }
+          coach: coachRowText(game.coachAdvice, game.coachIsDemo),
+          feedback: game.showFeedback ? coachRowText(game.feedbackText, game.feedbackIsDemo) : null
+        } : { stockfish: null, maia: null, coach: null, feedback: null }
       );
     }
     if (options?.autoFlipElement) {
       options.autoFlipElement.checked = game.autoFlip;
     }
+    syncTipButton();
     if (options?.hintsElement) {
       options.hintsElement.checked = game.hints;
     }
@@ -1414,8 +1461,8 @@ function startClientGame(container2, doc, options) {
     if (options?.maiaHintsElement) {
       options.maiaHintsElement.checked = game.showMaiaHints;
     }
-    if (options?.coachHintsElement) {
-      options.coachHintsElement.checked = game.showCoachHints;
+    if (options?.feedbackHintsElement) {
+      options.feedbackHintsElement.checked = game.showFeedback;
     }
   };
   const screens = {
@@ -1488,6 +1535,33 @@ function startClientGame(container2, doc, options) {
       };
       persistPrefs();
       render();
+    });
+  }
+  if (options?.tipElement) {
+    const button = options.tipElement;
+    button.addEventListener("click", () => {
+      const fen = tipFen();
+      const shown = tipShownLevel();
+      if (shown >= 2) return;
+      const level = shown + 1;
+      const flight = `${fen}|${level}`;
+      if (tipFlight === flight) return;
+      tipFlight = flight;
+      void fetchSessionHint(fetch, options.initial.id, level).then((answer) => {
+        if (tipFlight === flight) tipFlight = null;
+        if (answer === null) return;
+        if (tipFen() !== fen) return;
+        game = {
+          ...game,
+          coachAdvice: answer.text,
+          coachFen: fen,
+          coachIsDemo: answer.fake,
+          coachDebug: answer.debug,
+          tipLevel: level,
+          animation: null
+        };
+        render();
+      });
     });
   }
   if (options?.setupButtonElement) {
@@ -1646,21 +1720,21 @@ function startClientGame(container2, doc, options) {
       renderCoachDebug();
     });
   }
-  if (options?.coachHintsElement) {
-    const checkbox = options.coachHintsElement;
+  if (options?.feedbackHintsElement) {
+    const checkbox = options.feedbackHintsElement;
     checkbox.addEventListener("change", () => {
       const on = checkbox.checked === true;
       game = {
         ...game,
-        showCoachHints: on,
-        coachAdvice: on ? game.coachAdvice : null,
-        coachFen: on ? game.coachFen : null,
-        coachIsDemo: on ? game.coachIsDemo : false,
-        coachDebug: on ? game.coachDebug : null
+        showFeedback: on,
+        feedbackText: on ? game.feedbackText : null,
+        feedbackFen: on ? game.feedbackFen : null,
+        feedbackIsDemo: on ? game.feedbackIsDemo : false,
+        feedbackDebug: on ? game.feedbackDebug : null
       };
       persistPrefs();
       render();
-      refreshCoach();
+      refreshFeedback();
     });
   }
   scheduleComputerMove();
@@ -1822,6 +1896,7 @@ async function boot() {
     flipElement: document.getElementById("flip-board"),
     undoElement: document.getElementById("undo"),
     redoElement: document.getElementById("redo"),
+    tipElement: document.getElementById("tip-button"),
     autoFlipElement: document.getElementById("auto-flip"),
     hintsElement: document.getElementById("hints"),
     previewElement: document.getElementById("preview"),
@@ -1836,7 +1911,7 @@ async function boot() {
     ratingElement: document.getElementById("maia-rating"),
     sfHintsElement: document.getElementById("sf-hints"),
     maiaHintsElement: document.getElementById("maia-hints"),
-    coachHintsElement: document.getElementById("coach-hints"),
+    feedbackHintsElement: document.getElementById("feedback-hints"),
     coachDebugElement: document.getElementById("coach-debug"),
     debugPanelElement: document.getElementById("coach-debug-panel"),
     engineHintsElement: document.getElementById("engine-hints"),

@@ -308,7 +308,7 @@ function checkNewGame(body) {
 }
 
 // REQ: player_profile - the client reports which help layers and tips
-// were visible in the position and whether coach advice had been shown
+// were visible in the position and whether a hint had been shown
 // before the move. Strict where the server is authoritative: unknown keys
 // or non-booleans are a 400, missing means nothing was visible (clean).
 function checkMoveExtras(action) {
@@ -750,6 +750,75 @@ function createStore(dbPath, overrides = {}) {
     }
   }
 
+  // REQ: coach_hint - a hint about the live position, one level at a
+  // time, with the same full context the old per-position advice had:
+  // move history, current and recent engine analysis, position facts,
+  // best move with what it attacks and protects, level and color. The
+  // prompt never contains client text; superseded work resolves to a 409
+  // instead of stale hints. Hints need a live game.
+  async function hintAdvice(id, hintLevel) {
+    if (hintLevel !== 1 && hintLevel !== 2) fail("INVALID", "hint level must be 1 or 2");
+    const modules = await loadGameModules();
+    const session = checkFound(read(id));
+    const gen = generationOf(id);
+    const state = session.state;
+    if (state.status !== "playing") fail("INVALID", "hint needs a live game");
+    const fen = modules.model.toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    const controller = trackController(id);
+    try {
+      const past = state.past.slice(-3).map((snapshot) => ({
+        san: snapshot.lastMoveSan,
+        fen: modules.model.toFen(
+          snapshot.board,
+          snapshot.turn,
+          snapshot.castlingRights,
+          snapshot.enPassantTarget,
+        ),
+      }));
+      const [current, ...recentAnalyses] = await Promise.all([
+        analyseFen(fen, { multipv: 3, depth: 10 }, state.maiaRating, controller.signal),
+        ...past.map((entry) =>
+          analyseFen(entry.fen, { multipv: 3, depth: 10 }, state.maiaRating, controller.signal),
+        ),
+      ]);
+      if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
+      const payload = cachedPayload(modules, state);
+      const facts = coachFacts.buildCoachFacts(modules, state, payload, current, past, recentAnalyses);
+      const advice = await coach.hint(
+        {
+          sessionId: id,
+          fen,
+          history: facts.history,
+          stockfish: facts.stockfish,
+          position: facts.position,
+          lastMove: facts.lastMove,
+          bestMove: facts.bestMove,
+          bestLine: facts.bestLine,
+          bestDetail: facts.bestDetail,
+          maia: { probs: facts.maiaMoves },
+          recents: facts.recents,
+          facts: facts.facts,
+          level: state.aiLevel,
+          humanColor: state.humanColor,
+          opponent: state.opponent,
+          maiaRating: state.maiaRating,
+          mode: state.mode,
+          profile: profiler.getProfile(),
+        },
+        hintLevel,
+      );
+      if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
+      return advice;
+    } catch (error) {
+      if (error?.code === "ABORTED" || generationOf(id) !== gen) {
+        fail("SUPERSEDED", "position changed during analysis");
+      }
+      throw error;
+    } finally {
+      untrackController(controller, id);
+    }
+  }
+
   // REQ: server_analysis - every answer carries the render payload for
   // its position alongside the authoritative state.
   async function withAnalysis(session) {
@@ -889,6 +958,12 @@ function createStore(dbPath, overrides = {}) {
     // REQ: coach_feedback - feedback on the player's last move.
     feedbackAdvice(id) {
       return feedbackAdvice(id);
+    },
+
+    // REQ: coach_hint - a hint about the live position, one level at a
+    // time. Never contains client text.
+    hintAdvice(id, hintLevel) {
+      return hintAdvice(id, hintLevel);
     },
 
     sweep(now = Date.now()) {

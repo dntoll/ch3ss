@@ -1,4 +1,4 @@
-// REQ: coach_feedback - the server-side teacher. The prompt is built here
+// REQ: coach_feedback, coach_hint - the server-side teacher. Prompts are built here
 // from session data only: full move history, engine analysis for the
 // current and recent positions (Stockfish score plus best line, Maia move
 // probabilities), position facts (hanging and unprotected pieces, pins,
@@ -79,7 +79,7 @@ function fenPieces(fen) {
   return out;
 }
 
-// REQ: coach_feedback - the side to move always comes from the FEN.
+// REQ: coach_hint - the side to move always comes from the FEN.
 function sideToMoveSv(fen) {
   return String(fen).split(" ")[1] === "b" ? "svart" : "vit";
 }
@@ -97,7 +97,7 @@ function swedishSan(san) {
   return out;
 }
 
-// REQ: coach_feedback - every move reads "Dh7 (dam d3→h7)": Swedish SAN
+// REQ: coach_feedback, coach_hint - every move reads "Dh7 (dam d3→h7)": Swedish SAN
 // with the piece name and squares, never LAN.
 function formatMove(move, pieces) {
   if (move === null || move === undefined) return "";
@@ -106,7 +106,7 @@ function formatMove(move, pieces) {
   if (!move.from || !move.to) return san;
   const piece = move.piece ?? pieces.get(move.from) ?? null;
   const name = piece !== null ? pieceSv(piece.type) : "pjäs";
-  // REQ: coach_feedback - captures name both pieces ("Lxc7 (löpare d8 slår
+  // REQ: coach_feedback, coach_hint - captures name both pieces ("Lxc7 (löpare d8 slår
   // bonde c7)") so the model cannot mistake the mover for the victim.
   const captured = move.captured ?? move.capture ?? null;
   if (captured) return `${san} (${name} ${move.from} slår ${pieceSv(captured.type)} ${move.to})`;
@@ -118,7 +118,7 @@ function joinSv(words) {
   return `${words.slice(0, -1).join(", ")} och ${words[words.length - 1]}`;
 }
 
-// REQ: coach_feedback - every evaluation from White's perspective, in
+// REQ: coach_feedback, coach_hint - every evaluation from White's perspective, in
 // Swedish words.
 function evaluationText(score) {
   if (score === null || score === undefined) return "ingen utvärdering";
@@ -235,7 +235,7 @@ function overloadText(overload, pieces) {
     .join("; ");
 }
 
-// REQ: coach_feedback - what the best move attacks and protects, with
+// REQ: coach_hint - what the best move attacks and protects, with
 // piece names: "Dh7 angriper oskyddat torn g8 och bonde g7".
 function bestDetailText(detail, pieces, opponentName) {
   if (!detail) return [];
@@ -293,7 +293,7 @@ function pieceCountsText(counts) {
   return parts.length === 0 ? "bara kungen" : joinSv(parts);
 }
 
-// REQ: coach_feedback - material balance in pawn units plus the pieces left.
+// REQ: coach_hint - material balance in pawn units plus the pieces left.
 function materialText(material) {
   if (!material) return null;
   const white = material.white.total;
@@ -368,7 +368,7 @@ function sideName(color) {
   return color === "black" ? "svart" : "vit";
 }
 
-// REQ: coach_feedback - the last move: who, how the evaluation moved for
+// REQ: coach_feedback, coach_hint - the last move: who, how the evaluation moved for
 // that side, how it compares with the engine's first choice, and what it
 // left behind or allowed.
 function lastMoveLines(last, pieces, input) {
@@ -538,12 +538,12 @@ function profileSection(profile, toMoveIsPlayer, position) {
   return lines;
 }
 
-// REQ: coach_feedback - the full prompt. History, current position with its
+// REQ: coach_hint - the full prompt. History, current position with its
 // engine analysis and position facts, best move with what it attacks and
 // protects, recent positions with theirs, and the player's color, rating
 // and opponent in plain text: everything the model needs, nothing the
 // client wrote.
-// REQ: coach_feedback - the instructions to the model. The facts below them
+// REQ: coach_hint - the instructions to the model. The facts below them
 // are computed (engines + analysis module) and authoritative.
 const INSTRUCTIONS = [
   "Du är en schacklärare som coachar en spelare under ett parti. Målet är att spelaren ska lära sig att tänka själv, inte bara få rätt drag.",
@@ -566,7 +566,7 @@ const INSTRUCTIONS = [
   "- Nämn inte siffervärderingar, FEN, motornamn eller motortermer. Avslöja aldrig att du är en språkmodell.",
 ];
 
-// REQ: coach_feedback - the prompt facts grouped for the model. History,
+// REQ: coach_hint - the prompt facts grouped for the model. History,
 // current position with check/mate status, material and evaluation, the
 // last move with its consequences, the side to move's chances (best move
 // with what it attacks and protects, winning captures, mates), the
@@ -645,11 +645,49 @@ function coachFactsLines(input) {
   return lines;
 }
 
-// REQ: coach_feedback - the full prompt: instructions, then the shared
+// REQ: coach_hint - the full prompt: instructions, then the shared
 // facts. Byte-identical to before the split so existing prompt tests
 // keep pinning the same output.
 function buildCoachPrompt(input) {
   return [...INSTRUCTIONS, "", ...coachFactsLines(input)].join("\n");
+}
+
+// REQ: coach_hint - hint instructions per level. Level 1 is a general
+// theme or area and never names a piece, a square, or a move; level 2
+// may name which piece matters or what is threatened, but never the
+// whole move. The same computed, authoritative facts sit below both.
+const HINT_INSTRUCTIONS = {
+  1: [
+    "Du är en schacklärare som ger ett tips om den aktuella ställningen. Spelaren har bett om det första, allmänna tipset.",
+    "Underlaget nedan är beräknat av schackmotorer och en analysmodul och är korrekt. Använd bara det: hitta inte på egna varianter, värderingar eller pjäsplaceringar.",
+    "Värderingar anges alltid ur vits perspektiv: plus betyder fördel för vit, minus fördel för svart.",
+    "Pjäser och rutor i underlaget är exakta.",
+    "",
+    "Så här svarar du:",
+    "- Ge EN allmän ledtråd: ett tema eller område att titta på (till exempel kungsangrepp, svaga fält eller pjäsaktivitet).",
+    "- Nämn ALDRIG någon pjäs, någon ruta eller något drag. Inte ens indirekt.",
+    "- Högst 2 meningar på svenska, direkt till spelaren (du).",
+    "- Anpassa förklaringen efter spelarens rating i Spelarprofilen.",
+    "- Nämn inte siffervärderingar, FEN, motornamn eller motortermer. Avslöja aldrig att du är en språkmodell.",
+  ],
+  2: [
+    "Du är en schacklärare som ger ett fördjupat tips om den aktuella ställningen. Spelaren har redan fått en allmän ledtråd och ber om Mer tips.",
+    "Underlaget nedan är beräknat av schackmotorer och en analysmodul och är korrekt. Använd bara det: hitta inte på egna varianter, värderingar eller pjäsplaceringar.",
+    "Värderingar anges alltid ur vits perspektiv: plus betyder fördel för vit, minus fördel för svart.",
+    "Pjäser och rutor i underlaget är exakta.",
+    "",
+    "Så här svarar du:",
+    "- Ge en konkretare ledtråd: du får nämna vilken pjäs som är viktig eller vad som är hotat, men avslöja aldrig hela draget.",
+    "- Högst 2 meningar på svenska, direkt till spelaren (du).",
+    "- Anpassa förklaringen efter spelarens rating i Spelarprofilen.",
+    "- Nämn inte siffervärderingar, FEN, motornamn eller motortermer. Avslöja aldrig att du är en språkmodell.",
+  ],
+};
+
+// REQ: coach_hint - the full hint prompt: level instructions, then the
+// shared facts. Level 1 and 2 share everything below the instructions.
+function buildHintPrompt(input, hintLevel) {
+  return [...(HINT_INSTRUCTIONS[hintLevel] ?? HINT_INSTRUCTIONS[1]), "", ...coachFactsLines(input)].join("\n");
 }
 
 // REQ: coach_feedback - instructions for the post-move feedback. The
@@ -899,12 +937,41 @@ function createCoach({ provider = null, logPath = null } = {}) {
     );
   }
 
-  return { feedback, buildCoachPrompt, buildFeedbackPrompt, filterFeedbackFacts };
+  // REQ: coach_hint - hint answers share the cache and log shape with
+  // their own kind tag plus the hint level, so level 1 and 2 never share
+  // entries with each other or with feedback answers.
+  async function hint(input, hintLevel) {
+    const providerName = resolvedProvider.name;
+    const key = crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify({
+          kind: "hint",
+          fen: input.fen,
+          history: input.history,
+          level: input.level,
+          maiaRating: input.maiaRating,
+          humanColor: input.humanColor,
+          opponent: input.opponent,
+          mode: input.mode,
+          hintLevel,
+          score: input.stockfish?.score,
+          best: input.bestMove,
+          profile: profileKeyOf(input.profile),
+          provider: providerName,
+        }),
+      )
+      .digest("hex");
+    return runKind("hint", input, key, buildHintPrompt(input, hintLevel), input.fen);
+  }
+
+  return { feedback, hint, buildCoachPrompt, buildFeedbackPrompt, buildHintPrompt, filterFeedbackFacts };
 }
 
 module.exports = {
   buildCoachPrompt,
   buildFeedbackPrompt,
+  buildHintPrompt,
   filterFeedbackFacts,
   createCoach,
   defaultLogPath,
