@@ -37,3 +37,21 @@ Project: chess app.
   informative message and push to origin.
 - Keep .gitignore excluding everything that must not be pushed (dependencies,
   logs, editor and OS files, local env files). Never commit secrets.
+
+## Test reports
+
+- After each local test run, write a UTF-8 JSON report to
+  `.trumpet/test-report.json` relative to the repository root, even if tests
+  fail. Keep the report Git-ignored. Use the repository's existing test tools.
+- Set `schemaVersion` to `1`, `commit` to the full Git commit ID checked out
+  for the run, and `dirty` to whether the working tree or index contained
+  uncommitted changes when the run started.
+- In `tests`, map each reported test file path to `"failed"` if any test in
+  the file failed, `"passed"` if at least one passed and none failed, or
+  `"skipped"` if all tests in the file were skipped.
+- In `coverage`, map each measured source file path to an object with integer
+  counts `coveredLines` and `totalLines`. Require
+  `0 <= coveredLines <= totalLines` and `totalLines > 0`.
+- Use repository-relative paths with forward slashes. Omit files with unknown
+  results and use an empty object for `tests` or `coverage` if no results of
+  that kind are available. Replace the previous report with the current run.

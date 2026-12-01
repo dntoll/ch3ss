@@ -605,7 +605,7 @@ function renderEvalGraph(element, _doc, points) {
   const scale = (EVAL_GRAPH_PLOT_BOTTOM - EVAL_GRAPH_PLOT_TOP) / 2 / domain;
   const x = (i) => (i * EVAL_GRAPH_STEP + EVAL_GRAPH_DOT_OFFSET).toFixed(1);
   const y = (value) => (mid - value * scale).toFixed(1);
-  let svg = `<svg width="${width}" height="${EVAL_GRAPH_HEIGHT}" role="img" aria-label="Evaluation graph">`;
+  let svg = `<svg width="${width}" height="${EVAL_GRAPH_HEIGHT}" viewBox="0 0 ${width} ${EVAL_GRAPH_HEIGHT}" role="img" aria-label="Evaluation graph">`;
   svg += `<rect x="0.5" y="0.5" width="${width - 1}" height="${EVAL_GRAPH_HEIGHT - 1}" fill="none" stroke="#555" stroke-width="1"/>`;
   svg += `<line x1="0" y1="${mid}" x2="${width}" y2="${mid}" stroke="#666" stroke-width="0.5"/>`;
   const runs = [];
@@ -1073,10 +1073,22 @@ function startClientGame(container2, doc, options) {
         if (selected !== null && targets.some((move) => move.file === file && move.row === row)) {
           const from = algebraic(selected.file, selected.row);
           const to = algebraic(file, row);
+          const moveFlags = {
+            hints: game.hints,
+            smartHints: game.smartHints,
+            showPins: game.showPins,
+            showHanging: game.showHanging,
+            showThreats: game.showThreats,
+            showOverload: game.showOverload,
+            showStockfishHints: game.showStockfishHints,
+            showMaiaHints: game.showMaiaHints,
+            hoverShown: hoverKey !== null
+          };
+          const coachShown = game.showCoachHints && game.coachAdvice !== null && game.coachFen === analysis.fen;
           selected = null;
           hoverKey = null;
           render();
-          void sender({ type: "move", from, to }).then((answer) => {
+          void sender({ type: "move", from, to, flags: moveFlags, coachShown }).then((answer) => {
             if (!adoptAnswer(answer)) return;
             render();
             game = { ...game, animation: null };

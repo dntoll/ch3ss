@@ -218,6 +218,15 @@ function handleSessionRoute(route, req, res, store) {
 }
 
 function requestHandler(req, res, store, limiter) {
+  // REQ: player_profile - debug JSON endpoint: the deterministic profile
+  // over the analysed clean moves. No UI change in this phase besides this.
+  if (req.url === "/api/profile" && req.method === "GET") {
+    (store ?? sessionStore()).getProfile().then(
+      (profile) => sessionJson(res, 200, profile),
+      () => sessionJson(res, 500, { error: "could not load profile" }),
+    );
+    return;
+  }
   const route = sessionRoute(req.url, req.method);
   if (route !== null) {
     const check = limiter ?? defaultLimiter;

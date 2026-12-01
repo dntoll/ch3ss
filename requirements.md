@@ -667,3 +667,74 @@ Covered by: tests/takeback.test.ts (white-perspective mapping, mate
 pegging, gaps, svg rendering, saved history), tests/engine_client.test.ts
 (journal record/cap/restamp/persistence), tests/thin_client.test.ts and
 tests/server_game.test.ts (history dots accumulate across server moves).
+
+## player_profile
+
+Phase 1 of the player profile: collection and skill measurement (no UI
+change besides a debug JSON endpoint; the coach is unchanged). The server
+records the player's own moves in games against the computer (all
+opponents, noting type and level; Maia matters most), one row per move:
+playerId ("default"; single player for now), session/game id (session id
+plus a game index bumped on every new game), halfmove number, color, FEN
+before and after, the move (from/to squares plus SAN), opponent (type,
+level, Maia rating), timestamp, think time in ms (server-measured from
+when the position became the human's turn), and flags for which help
+layers and tips were visible in the position, whether coach advice had
+been shown before the move, and whether the move was later undone.
+
+A move is clean when no tips or help layers were visible, no coach advice
+had been shown before the move, and the move was not undone. All moves
+are stored; only clean moves feed the profile. Aborted games count: every
+clean move is a datapoint. Storage is SQLite in data/player_profile.db,
+same style as the sessions, surviving restarts.
+
+Tips that dirty a move: Hints (control tints plus attacker counts, with
+Smart as its variant), the Pins, Hanging, Threats and Overload layers,
+the Stockfish and Maia hint rows, and shown coach advice. The hover
+preview is recorded but stays clean: it is transient interaction, not a
+visible aid layer. Smart alone (Hints off) shows nothing and stays clean.
+
+After every clean move the move is queued for background analysis (never
+blocking the game): Stockfish before and after (multipv 1, depth 10) plus
+the analysis module, which is only read, never changed. Stockfish scores
+are from the side to move (UCI) and normalised with the same toWhiteScore
+as server/coach_facts.js. Each move gets one tag per skill, {skill,
+occasion, success, details, FEN, played move, better move}, plus the eval
+loss in centipawns from the mover's perspective:
+
+- pjassakerhet: every move; success means no own piece left hanging and
+  no mate or winning capture handed to the opponent (diffMove
+  becameHanging and newThreats; bare checks alone do not fail).
+- se_hot: the opponent had a winning capture or mate threat before the
+  move (analyzePosition(fenBefore).threats); success means the threat can
+  no longer be played after, or the move won at least as much material.
+- se_materialvinst: the mover had a winning capture
+  (findThreats(board, mover).captures); success means material was won
+  (SEE > 0) or at most half a pawn was lost against the engine's first
+  choice (loss <= 50 cp).
+- se_matt: mate in 1 or 2 existed for the mover; success means the mating
+  move was played, or (mate in 2 only) the mate was kept so every
+  opponent reply still allows mate in 1.
+- precision: every move with both evaluations; success means at most
+  30 cp lost, with the coach's classes (bra, onoggrannhet, misstag,
+  grovt misstag).
+
+The profile is built deterministically from the analysed clean moves, so
+`npm run profile:rebuild` (no engine calls, tags recomputed from the
+stored Stockfish answers) gives the same result twice and definitions can
+change later. Per skill: occasions, successes, overall share, share over
+the last 50 occasions, and the 5 latest failures as examples (FEN, played
+move, better move in Swedish SAN with piece names, like the coach).
+Totals: number of clean moves, mean loss, and a coarse rating estimate
+from the mean loss. Rating table (GROV, not validated): <=15 cp: 2000,
+<=30: 1800, <=50: 1600, <=80: 1400, <=120: 1200, <=200: 1000, above: 800.
+GET /api/profile returns the profile as JSON.
+
+Covered by: tests/player_profile.test.js (one constructed-FEN test per
+skill, success and failure: hanging a piece, ignoring vs parrying a
+threat, taking vs missing a winning capture, mating vs missing mate in 1,
+black-to-move perspective and the 30 cp precision bound),
+tests/server_profile.test.js (integration: clean moves stored and
+analysed with multipv 1 depth 10 off the critical path, visible layer
+and undone move not clean, aborted games count, malformed flags rejected,
+computer moves never recorded, rebuild determinism, GET /api/profile).

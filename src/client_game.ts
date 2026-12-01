@@ -382,13 +382,29 @@ export function startClientGame(
         if (selected !== null && targets.some((move) => move.file === file && move.row === row)) {
           const from = algebraic(selected.file, selected.row);
           const to = algebraic(file, row);
+          // REQ: player_profile - report which help layers and tips were
+          // visible in the position and whether coach advice had been
+          // shown, so the server can mark the move clean or not.
+          const moveFlags = {
+            hints: game.hints,
+            smartHints: game.smartHints,
+            showPins: game.showPins,
+            showHanging: game.showHanging,
+            showThreats: game.showThreats,
+            showOverload: game.showOverload,
+            showStockfishHints: game.showStockfishHints,
+            showMaiaHints: game.showMaiaHints,
+            hoverShown: hoverKey !== null,
+          };
+          const coachShown =
+            game.showCoachHints && game.coachAdvice !== null && game.coachFen === analysis.fen;
           // REQ: robustness - immediate feedback: clear the selection and
           // hover preview now instead of letting them linger (and flicker
           // under the mouse) until the server answers.
           selected = null;
           hoverKey = null;
           render();
-          void sender({ type: "move", from, to }).then((answer) => {
+          void sender({ type: "move", from, to, flags: moveFlags, coachShown }).then((answer) => {
             if (!adoptAnswer(answer)) return;
             render();
             game = { ...game, animation: null };

@@ -13,8 +13,30 @@ export const SESSION_ID_KEY = "chess-session-id";
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// REQ: player_profile - which help layers and tips were visible when the
+// move was played, plus whether coach advice had been shown for the
+// position. The server turns these into the clean flag; absent means
+// nothing was visible.
+export interface MoveHelpFlags {
+  readonly hints?: boolean;
+  readonly smartHints?: boolean;
+  readonly showPins?: boolean;
+  readonly showHanging?: boolean;
+  readonly showThreats?: boolean;
+  readonly showOverload?: boolean;
+  readonly showStockfishHints?: boolean;
+  readonly showMaiaHints?: boolean;
+  readonly hoverShown?: boolean;
+}
+
 export type ServerAction =
-  | { readonly type: "move"; readonly from: string; readonly to: string }
+  | {
+      readonly type: "move";
+      readonly from: string;
+      readonly to: string;
+      readonly flags?: MoveHelpFlags;
+      readonly coachShown?: boolean;
+    }
   | { readonly type: "undo" }
   | { readonly type: "redo" }
   | { readonly type: "computerMove" }

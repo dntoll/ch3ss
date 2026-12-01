@@ -5,6 +5,7 @@ const stockfishModule = require("./stockfish.js");
 const maiaModule = require("./maia.js");
 const coachModule = require("./coach.js");
 const coachFacts = require("./coach_facts.js");
+const profileModule = require("./profile.js");
 
 function resolveStockfishCommand() {
   if (process.env.STOCKFISH_PATH) return process.env.STOCKFISH_PATH;
@@ -306,6 +307,73 @@ function checkNewGame(body) {
   return picks;
 }
 
+// REQ: player_profile - the client reports which help layers and tips
+// were visible in the position and whether coach advice had been shown
+// before the move. Strict where the server is authoritative: unknown keys
+// or non-booleans are a 400, missing means nothing was visible (clean).
+function checkMoveExtras(action) {
+  const out = { flags: {}, coachShown: false };
+  if (action.flags !== undefined) {
+    if (typeof action.flags !== "object" || action.flags === null || Array.isArray(action.flags)) {
+      fail("INVALID", "move flags must be an object");
+    }
+    for (const [key, value] of Object.entries(action.flags)) {
+      if (!profileModule.FLAG_KEYS.includes(key)) fail("INVALID", `unknown move flag ${key}`);
+      if (typeof value !== "boolean") fail("INVALID", "move flags must be booleans");
+      out.flags[key] = value;
+    }
+  }
+  if (action.coachShown !== undefined) {
+    if (typeof action.coachShown !== "boolean") fail("INVALID", "coachShown must be a boolean");
+    out.coachShown = action.coachShown;
+  }
+  return out;
+}
+
+// REQ: player_profile - record the player's own moves in games against
+// the computer: identities, halfmove number, FENs, the move, opponent,
+// timing and visibility flags. Never throws: profiling must not break
+// the game.
+function recordPlayerMove(modules, profiler, id, state, next, extras) {
+  try {
+    const mover = state.turn;
+    if (state.mode !== "vs-computer" || mover !== state.humanColor) return;
+    const fenBefore = modules.model.toFen(
+      state.board,
+      state.turn,
+      state.castlingRights,
+      state.enPassantTarget,
+    );
+    const fenAfter = modules.model.toFen(
+      next.board,
+      next.turn,
+      next.castlingRights,
+      next.enPassantTarget,
+    );
+    const action = extras.action;
+    profiler.recordMove({
+      sessionId: id,
+      gameIndex: profiler.gameIndexOf(id),
+      halfmove: state.past.length + 1,
+      color: mover,
+      fenBefore,
+      fenAfter,
+      from: action.from,
+      to: action.to,
+      san: next.lastMoveSan,
+      opponent: state.opponent,
+      aiLevel: state.aiLevel,
+      maiaRating: state.maiaRating,
+      createdAt: Date.now(),
+      thinkMs: profiler.takeThinkMs(id),
+      flags: extras.flags,
+      coachShown: extras.coachShown,
+    });
+  } catch {
+    // Profiling must never break the game.
+  }
+}
+
 function applyValidatedMove(modules, state, from, to) {
   const { controller, model } = modules;
   if (state.status !== "playing") fail("ILLEGAL", "game is over");
@@ -396,6 +464,12 @@ function createSqliteBackend(dbPath) {
 function createStore(dbPath, overrides = {}) {
   const backend = DatabaseSync === null ? createMemoryBackend() : createSqliteBackend(dbPath);
   const backends = overrides.engines ?? realBackends();
+  // REQ: player_profile - the profiler owns its own SQLite file next to
+  // the sessions (data/ style, survives restarts), sharing the engine
+  // backends for background analysis.
+  const profileDbPath =
+    process.env.PROFILE_DB_PATH ?? path.join(path.dirname(dbPath), "player_profile.db");
+  const profiler = profileModule.createProfiler({ dbPath: profileDbPath, engines: backends });
   const chains = new Map();
   // REQ: stockfish_engine - per-session search generations: every write
   // bumps the generation and aborts pending engine analysis, so a stale
@@ -418,6 +492,19 @@ function createStore(dbPath, overrides = {}) {
 
   function write(id, state) {
     backend.set(id, JSON.stringify(state), Date.now());
+    // REQ: player_profile - think time starts when the position becomes
+    // the human's turn against the computer; the next human move reads it.
+    try {
+      if (
+        state.mode === "vs-computer" &&
+        state.status === "playing" &&
+        state.turn === state.humanColor
+      ) {
+        profiler.noteTurnStart(id);
+      }
+    } catch {
+      // Profiling must never break the game.
+    }
     generations.set(id, (generations.get(id) ?? 0) + 1);
     const pending = pendingAnalysis.get(id);
     if (pending !== undefined) {
@@ -582,6 +669,11 @@ function createStore(dbPath, overrides = {}) {
 
   const coach = coachModule.createCoach();
 
+  // REQ: player_profile - node:sqlite throws when a closed database is
+  // closed again, and teardown closes twice (explicitly, then the hook):
+  // guard the whole close so the second call is a no-op.
+  let closed = false;
+
   const store = {
     persistent: backend.persistent,
 
@@ -635,17 +727,34 @@ function createStore(dbPath, overrides = {}) {
             ) {
               fail("INVALID", "move needs from/to squares like e2e4");
             }
-            return done(applyValidatedMove(modules, state, action.from, action.to));
+            const extras = checkMoveExtras(action);
+            const next = applyValidatedMove(modules, state, action.from, action.to);
+            recordPlayerMove(modules, profiler, id, state, next, { ...extras, action });
+            return done(next);
           }
           case "undo": {
             if (state.past.length === 0) fail("ILLEGAL", "nothing to undo");
-            return done(modules.controller.undoMove(state));
+            const next = modules.controller.undoMove(state);
+            // REQ: player_profile - a later undone move is not clean.
+            try {
+              profiler.markUndone(id, profiler.gameIndexOf(id), next.past.length + 1);
+            } catch {
+              // Profiling must never break the game.
+            }
+            return done(next);
           }
           case "redo": {
             if (state.future.length === 0) fail("ILLEGAL", "nothing to redo");
             return done(modules.controller.redoMove(state));
           }
           case "newGame": {
+            // REQ: player_profile - a new game starts a new game index;
+            // moves already recorded (aborted games included) stay kept.
+            try {
+              profiler.nextGame(id);
+            } catch {
+              // Profiling must never break the game.
+            }
             return done(modules.controller.startNewGame(state, checkNewGame(action)));
           }
           case "computerMove": {
@@ -673,6 +782,20 @@ function createStore(dbPath, overrides = {}) {
       return engineAnalysis(id, options);
     },
 
+    // REQ: player_profile - the deterministic profile over the analysed
+    // clean moves, plus its maintenance hooks.
+    getProfile(playerId) {
+      return Promise.resolve(profiler.getProfile(playerId));
+    },
+
+    waitForProfile() {
+      return profiler.processQueue();
+    },
+
+    retagProfile(playerId) {
+      return profiler.retagAll(playerId);
+    },
+
     coachAdvice(id) {
       return coachAdvice(id);
     },
@@ -689,7 +812,10 @@ function createStore(dbPath, overrides = {}) {
     },
 
     async close() {
+      if (closed) return;
+      closed = true;
       backend.close();
+      profiler.close();
       await backends.stockfish.close?.();
       await backends.maia.close?.();
     },
