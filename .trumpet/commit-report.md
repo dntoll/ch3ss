@@ -308,3 +308,58 @@ Coachen som gav automatiska råd per ställning är delad i två delar.
   the same database state.
 - `TMPDIR=$HOME/.cache/tmp` is read-only in this sandbox (see
   open-issues.md); runs here use `/tmp/chess-tmp`.
+
+## Fas 4, rättning (del 1–5)
+
+- Mätning del 4: Maia3 skiljer på 600/700/800 (argmax e2e4/d2d4/g8f6
+  med monotona toppsannolikheter 0.31/0.25/0.19). Adaptiv nivå går i
+  100-steg (600, 700, …, 2600); justering ±100 per steg, tak ±400 kvar;
+  utmaning Lättare/Jämn/Svårare = −100/0/+100. Profilens estimateRating
+  behåller sitt 200-rutnät. Räkneexempel: ankare 1400 + 0 + Jämn → 1400;
+  två vinster → +100 → nästa 1500 (Svårare 1600); ankare 2600 + 400 +
+  Svårare → 2600 (tak); utan ankare manuell 1550 → 1600 (uppåt vid lika).
+- Streak (del 1): `adaptive_state.decisive_since` räknar avgjorda partier
+  sedan senaste justeringen (migrering, gamla stater börjar om). V,V,V
+  stannar på +100, V,V,V,V ger +200, V,V,F,F ger +100 sedan 0.
+- Ge upp/avbryt (del 2): ny `GameOutcome` "resigned" (brädet låser via
+  befintliga playing-vakter); "Ge upp"-knapp i adaptiva partier (aktiv
+  från första egna draget) + bekräftelse "Ge upp partiet? Det räknas
+  som förlust."; nytt parti med 4+ egna drag i pågående adaptivt parti
+  frågar "Partiet pågår. Avbryta och räkna det som förlust?"
+  (Ja/Fortsätt spela). Båda sparas som förlust med reason
+  resigned/abandoned och syns som "(uppgivet)"/"(avbrutet)" på
+  profilsidan. Två uppgivna i rad ger ett steg ner.
+- Ångra (del 5): `afterUndo` sätts serversidans när draget spelas med
+  icke-tom redo-gren och gör draget orent (lagrade rader orörda; draget
+  därefter kan bli rent). Parti med ångra sparas "(med ångra)": förlust
+  räknas, vinst/remi flyttar varken justering eller streak och bryter
+  inte en förlustsvit (ångravinster utanför streakparet).
+- Layout (del 3): brädets spår är låsta (`minmax(0, 1fr)` + 8 rader) så
+  breda pjästext inte trycker brädet över captured-raderna; roomy-max
+  68→60px; adaptiv-raden har statusradens font. Omtagna spelvyer i
+  1280x800: game, game-black, game-feedback, game-hint, game-adaptive
+  samt nya game-resign (bekräftelserutan); ny vy i views.json. 375px
+  kontrollerat utan överlapp.
+- Rättad Fas 4-bugg funnen under verifiering: serverns `computerReply`
+  kände inte "maia-adaptive" (400 invalid action) så datorn svarade
+  aldrig i adaptiva partier; nu mappas det till Maia-motorn med den
+  inbakade nivån. Test: adaptivt parti får svar med bibehållen nivå.
+
+### Verified
+
+- Full suite: 649 passed, 0 failed (`npm run test:report`);
+  typecheck och esbuild rena; dev server active.
+- Real Chromium: ge upp-flödet (dialog → Ja → "Resigned — Black
+  wins."), feedback- och tipsflöden i adaptivt parti, layoutmätning
+  (bräde 512x512, rutor 64x64, captured 4px under) i 1280x800 och
+  375x800 utan överlapp. Skärmbilder granskade pixelvis.
+- Användarens profil just nu: ankare ~800 (106 rena drag i senaste
+  tagningen). Valda nivåer idag: Jämn 800, Lättare 700, Svårare 900
+  (justering 0).
+
+### Remaining and unverified
+
+- Skärmbilderna visar den delade profilen vid tagningstillfället;
+  omtesta vid annan profil som vanligt.
+- Den bekräftade ge upp-förlusten i den riktiga appen landade i
+  användarens data/adaptive.db som ett (korrekt) avslutat parti.
