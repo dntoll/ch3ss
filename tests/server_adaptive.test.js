@@ -147,8 +147,24 @@ describe("server adaptive games", () => {
     assert.deepEqual(stored.adaptive.games, games);
     assert.deepEqual(
       { ...games[0], endedAt: typeof games[0].endedAt === "number" ? 0 : games[0].endedAt },
-      { level: 1200, result: "loss", plies: 4, endedAt: 0 },
+      { level: 1200, result: "loss", reason: null, withUndo: false, plies: 4, endedAt: 0 },
     );
+  });
+
+  it("flags a finished game with undo without breaking the loss streak", async () => {
+    await newGame();
+    await move("e2", "e4");
+    await handle({ method: "POST", url }, store, { type: "undo" });
+    await move("f2", "f4");
+    await move("e7", "e5");
+    await move("g2", "g4");
+    const mated = await move("d8", "h4");
+    assert.equal(mated.status, "checkmate");
+    const games = await adaptiveGames();
+    assert.equal(games.length, 1);
+    assert.equal(games[0].result, "loss");
+    assert.equal(games[0].reason, null);
+    assert.equal(games[0].withUndo, true);
   });
 
   it("picks the anchor level and lowers it after two straight losses", async () => {

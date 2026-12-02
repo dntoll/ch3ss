@@ -129,6 +129,23 @@ describe("server player profile", () => {
     assert.equal(profile.cleanMoves, 1);
   });
 
+  // REQ: player_profile - the move right after an undo is not clean
+  // (the player saw the consequence), while the move after that can be.
+  it("marks the move after an undo as not clean and lets the next move be clean", async () => {
+    await move(store, id, "e2", "e4");
+    await handle({ method: "POST", url }, store, { type: "computerMove" });
+    // Two undos: the reply and e4 itself, back to White to move with a
+    // redo branch waiting.
+    await handle({ method: "POST", url }, store, { type: "undo" });
+    await handle({ method: "POST", url }, store, { type: "undo" });
+    await move(store, id, "d2", "d4");
+    await handle({ method: "POST", url }, store, { type: "computerMove" });
+    await move(store, id, "g1", "f3");
+    await store.waitForProfile();
+    // e4 was undone and d4 followed the undo: only Nf3 stays clean.
+    assert.equal((await store.getProfile()).cleanMoves, 1);
+  });
+
   it("treats a shown hover preview as not clean", async () => {
     await move(store, id, "e2", "e4");
     await handle({ method: "POST", url }, store, { type: "computerMove" });

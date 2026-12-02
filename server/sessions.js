@@ -114,13 +114,22 @@ function resolveAdaptiveStart(picks, profiler, adaptiveStore) {
 // REQ: adaptive_opponent - record a finished adaptive game and move the
 // stored adjustment from the trailing decisive games at the same anchor.
 // Abandoned games and games ended before the first move never reach here:
-// only a playing-to-ended transition records.
-function maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev, next }) {
+// only a playing-to-ended transition records. A game where the player
+// used undo is flagged "med ångra": a loss still counts, but a win or
+// draw with undo moves neither the adjustment nor the streak, and it
+// does not break a loss streak either.
+function maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev, next, reason }) {
   try {
     if (prev.status !== "playing" || next.status === "playing") return;
     if (next.adaptive !== true) return;
     const result = adaptiveModule.gameResult(next);
     if (result === null) return;
+    let withUndo = false;
+    try {
+      withUndo = profiler.gameHasUndone(id, profiler.gameIndexOf(id));
+    } catch {
+      // The flag is informative; the result still records.
+    }
     adaptiveStore.recordResult({
       sessionId: id,
       gameIndex: profiler.gameIndexOf(id),
@@ -131,6 +140,8 @@ function maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev, next }) 
       challenge: next.adaptiveChallenge,
       plies: next.past.length,
       endedAt: Date.now(),
+      reason: reason ?? null,
+      withUndo,
     });
     if (result !== "draw" && next.adaptiveAnchor !== null && next.adaptiveAnchor !== undefined) {
       const recent = adaptiveStore.recentDecisive(next.adaptiveAnchor, 2);
@@ -141,6 +152,7 @@ function maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev, next }) 
         storedDecisiveSince: current.decisiveSince,
         gameAnchor: next.adaptiveAnchor,
         recentDecisive: recent,
+        countsTowardStreak: !withUndo || result === "loss",
       });
       adaptiveStore.setState(stepped);
     }
@@ -467,7 +479,10 @@ function recordPlayerMove(modules, profiler, id, state, next, extras) {
       maiaRating: state.maiaRating,
       createdAt: Date.now(),
       thinkMs: profiler.takeThinkMs(id),
-      flags: extras.flags,
+      // REQ: player_profile - the server owns afterUndo: a redoable branch
+      // in the pre-move state means this half-move was just undone, so the
+      // player has seen its consequence. Any client value is overwritten.
+      flags: { ...extras.flags, afterUndo: state.future.length > 0 },
       coachShown: extras.coachShown,
     });
   } catch {

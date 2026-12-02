@@ -129,8 +129,8 @@ describe("profile page rendering", () => {
       ...profileView(),
       adaptive: {
         games: [
-          { level: 1400, result: "win" },
-          { level: 1400, result: "loss" },
+          { level: 1400, result: "win", reason: null, withUndo: true },
+          { level: 1400, result: "loss", reason: "resigned", withUndo: false },
         ],
         explanation: [
           "Ankare: ~1400 (64 rena drag).",
@@ -143,8 +143,8 @@ describe("profile page rendering", () => {
     });
     const dump = text(container);
     assert.ok(dump.includes("Motståndare"), "section heading");
-    assert.ok(dump.includes("Maia 1400 – vinst"), "picked level and win");
-    assert.ok(dump.includes("Maia 1400 – förlust"), "picked level and loss");
+    assert.ok(dump.includes("Maia 1400 – vinst (med ångra)"), "picked level, win, and undo flag");
+    assert.ok(dump.includes("Maia 1400 – förlust (uppgivet)"), "picked level, loss, and reason");
     assert.ok(dump.includes("Ankare: ~1400"), "how the anchor works");
     assert.ok(dump.includes("Nästa nivå: Lättare 1200"), "how the next level works");
     assert.ok(!dump.includes("maia-adaptive"), "no internal opponent key");

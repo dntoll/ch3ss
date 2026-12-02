@@ -489,6 +489,8 @@ export interface ProfileView {
 export interface ProfileAdaptiveGameView {
   readonly level: number;
   readonly result: string;
+  readonly reason: string | null;
+  readonly withUndo: boolean;
 }
 
 export interface ProfileAdaptiveView {
@@ -529,11 +531,22 @@ function profilePercent(rate: number | null): string {
 // games with picked level and result, plus how the next level is
 // computed. Rendering only: every line arrives precomputed from the
 // server. Result words are presentation, like the status line.
-function adaptiveResultWord(result: string): string {
+function adaptiveResultBase(result: string): string {
   if (result === "win") return "vinst";
   if (result === "loss") return "förlust";
   if (result === "draw") return "remi";
   return result;
+}
+
+// REQ: adaptive_opponent - how a finished adaptive game ended, in the
+// same plain words the server uses: uppgivet, avbrutet, med ångra.
+function adaptiveResultText(game: ProfileAdaptiveGameView): string {
+  const markers: string[] = [];
+  if (game.reason === "resigned") markers.push("uppgivet");
+  else if (game.reason === "abandoned") markers.push("avbrutet");
+  if (game.withUndo === true) markers.push("med ångra");
+  const base = adaptiveResultBase(game.result);
+  return markers.length === 0 ? base : `${base} (${markers.join(", ")})`;
 }
 
 function renderAdaptiveSection(
@@ -554,7 +567,7 @@ function renderAdaptiveSection(
   }
   for (const game of adaptive.games) {
     const row = doc.createElement("p");
-    row.textContent = `Maia ${game.level} – ${adaptiveResultWord(game.result)}`;
+    row.textContent = `Maia ${game.level} – ${adaptiveResultText(game)}`;
     section.appendChild(row);
   }
   container.appendChild(section);

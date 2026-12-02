@@ -39,7 +39,7 @@ const TIP_KEYS = [
   "showStockfishHints",
   "showMaiaHints",
 ];
-const FLAG_KEYS = [...TIP_KEYS, "smartHints", "hoverShown", "coachShown"];
+const FLAG_KEYS = [...TIP_KEYS, "smartHints", "hoverShown", "coachShown", "afterUndo"];
 
 const SKILLS = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
 
@@ -122,13 +122,16 @@ function playedUci(posBefore, posAfter, from, to) {
 }
 
 // REQ: player_profile - clean means no tip visible, no shown hover
-// preview, no shown hint (coachShown, kept as the stored name), and the
-// move was never undone. Shown feedback never sets the flag.
+// preview, no shown hint (coachShown, kept as the stored name), the move
+// was never undone, and it was not played directly after an undo
+// (afterUndo: the player has seen the consequence of the undone move).
+// Shown feedback never sets the flag.
 function isCleanMove(flags, coachShown, undone) {
   if (undone) return false;
   if (coachShown === true) return false;
   const seen = flags ?? {};
   if (seen.hoverShown === true) return false;
+  if (seen.afterUndo === true) return false;
   return !TIP_KEYS.some((key) => seen[key] === true);
 }
 
@@ -635,6 +638,9 @@ function sqliteBackend(dbPath) {
   const undoneStmt = db.prepare(
     "UPDATE profile_moves SET undone = 1, clean = 0 WHERE session_id = ? AND game_index = ? AND halfmove = ?",
   );
+  const hasUndoneStmt = db.prepare(
+    "SELECT 1 FROM profile_moves WHERE session_id = ? AND game_index = ? AND undone = 1 LIMIT 1",
+  );
   const gameGetStmt = db.prepare("SELECT game_index FROM profile_games WHERE session_id = ?");
   const gameSetStmt = db.prepare(
     "INSERT INTO profile_games (session_id, game_index) VALUES (?, ?) " +
@@ -697,6 +703,9 @@ function sqliteBackend(dbPath) {
     markUndone: (sessionId, gameIndex, halfmove) => {
       undoneStmt.run(sessionId, gameIndex, halfmove);
     },
+    // REQ: player_profile - whether the game saw any undo, for the
+    // adaptive "med ångra" flag. A later undone move is unclean either way.
+    hasUndone: (sessionId, gameIndex) => hasUndoneStmt.get(sessionId, gameIndex) !== undefined,
     profileRows: (playerId) => profileStmt.all(playerId).map(parseRow),
     scoredRows: (playerId) => allScoredStmt.all(playerId),
     retagMove: (id, lossCp, lossWp, tags) => {
@@ -768,6 +777,10 @@ function memoryBackend() {
         }
       }
     },
+    hasUndone: (sessionId, gameIndex) =>
+      moves.some(
+        (move) => move.sessionId === sessionId && move.gameIndex === gameIndex && move.undone,
+      ),
     profileRows: (playerId) =>
       moves
         .filter((move) => move.playerId === playerId && move.clean && move.status === "done")
@@ -953,6 +966,7 @@ function createProfiler({ dbPath, engines }) {
     recordMove,
     markUndone: (sessionId, gameIndex, halfmove) =>
       backend.markUndone(sessionId, gameIndex, halfmove),
+    gameHasUndone: (sessionId, gameIndex) => backend.hasUndone(sessionId, gameIndex),
     gameIndexOf,
     nextGame,
     noteTurnStart,

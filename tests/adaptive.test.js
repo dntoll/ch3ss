@@ -222,6 +222,30 @@ describe("adjustmentAfterGame", () => {
     assert.deepEqual([state.anchor, state.adjustment, state.decisiveSince], [1400, 100, 1]);
   });
 
+  it("does not count a win with undo toward the streak or the step", () => {
+    const state = adaptive.adjustmentAfterGame({
+      storedAnchor: 1400,
+      storedAdjustment: 0,
+      storedDecisiveSince: 1,
+      gameAnchor: 1400,
+      recentDecisive: ["win", "win"],
+      countsTowardStreak: false,
+    });
+    assert.deepEqual([state.anchor, state.adjustment, state.decisiveSince], [1400, 0, 1]);
+  });
+
+  it("leaves games without an anchor alone", () => {
+    // Draws never reach this function: the caller only steps on decisive
+    // games (see maybeRecordAdaptiveResult in server/sessions.js).
+    const noAnchor = adaptive.adjustmentAfterGame({
+      storedAnchor: null,
+      storedAdjustment: 0,
+      gameAnchor: null,
+      recentDecisive: ["win", "win"],
+    });
+    assert.deepEqual([noAnchor.anchor, noAnchor.adjustment, noAnchor.decisiveSince], [null, 0, 0]);
+  });
+
   it("ignores draws and games without an anchor", () => {
     const draw = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
@@ -289,6 +313,30 @@ describe("adaptive store", () => {
     assert.equal(games[0].level, 1400);
     assert.equal(games[0].plies, 31);
     assert.deepEqual(store.recentGames(1).map((game) => game.result), ["win"]);
+  });
+
+  it("stores the reason and the undo flag with the result", () => {
+    store.recordResult({
+      sessionId: "s1", gameIndex: 1, result: "loss", level: 1300, anchor: 1400, adjustment: 0,
+      challenge: "even", plies: 30, endedAt: 1000, reason: "resigned", withUndo: true,
+    });
+    const [game] = store.recentGames(20);
+    assert.equal(game.result, "loss");
+    assert.equal(game.reason, "resigned");
+    assert.equal(game.withUndo, true);
+  });
+
+  it("keeps wins with undo out of the streak pair but counts undo losses", () => {
+    store.recordResult({
+      sessionId: "s1", gameIndex: 1, result: "loss", level: 1400, anchor: 1400, adjustment: 0,
+      challenge: "even", plies: 30, endedAt: 1000 });
+    store.recordResult({
+      sessionId: "s1", gameIndex: 2, result: "win", level: 1400, anchor: 1400, adjustment: 0,
+      challenge: "even", plies: 22, endedAt: 2000, withUndo: true });
+    store.recordResult({
+      sessionId: "s1", gameIndex: 3, result: "loss", level: 1400, anchor: 1400, adjustment: 0,
+      challenge: "even", plies: 34, endedAt: 3000, withUndo: true });
+    assert.deepEqual(store.recentDecisive(1400, 10), ["loss", "loss"]);
   });
 
   it("lists only decisive results for an anchor, newest first", () => {
@@ -365,6 +413,30 @@ describe("summarizeAdaptive", () => {
     assert.match(text, /Lättare 1400/);
     assert.ok(!text.includes("maia-adaptive"), "no internal opponent key");
     assert.ok(!text.includes("easier"), "no internal challenge key");
+  });
+
+  it("names how a game ended in plain words", () => {
+    const summary = summarizeWith([
+      { level: 1300, result: "loss", reason: "resigned", withUndo: true, plies: 30, endedAt: 3000 },
+      { level: 1300, result: "loss", reason: "abandoned", withUndo: false, plies: 12, endedAt: 2000 },
+      { level: 1300, result: "win", reason: null, withUndo: true, plies: 40, endedAt: 1000 },
+    ]);
+    const text = summary.explanation.join("\n");
+    assert.match(text, /förlust \(uppgivet, med ångra\)/);
+    assert.match(text, /förlust \(avbrutet\)/);
+    assert.match(text, /vinst \(med ångra\)/);
+    const [first, second, third] = summary.games;
+    assert.equal(first.reason, "resigned");
+    assert.equal(first.withUndo, true);
+    assert.equal(second.reason, "abandoned");
+    assert.equal(third.withUndo, true);
+    function summarizeWith(games) {
+      return adaptive.summarizeAdaptive({
+        profile: profile(),
+        stored: { anchor: 1400, adjustment: 100, decisiveSince: 1 },
+        recentGames: games,
+      });
+    }
   });
 
   it("resets the shown adjustment when the anchor moved", () => {

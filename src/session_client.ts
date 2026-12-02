@@ -320,6 +320,8 @@ export interface ProfileSkillPayload {
 export interface ProfileAdaptiveGamePayload {
   readonly level: number;
   readonly result: string;
+  readonly reason?: string | null;
+  readonly withUndo?: boolean;
   readonly plies: number;
   readonly endedAt: number;
 }
@@ -388,7 +390,12 @@ export function profileViewOf(payload: ProfilePayload): ProfileView {
       adaptive === null
         ? null
         : {
-            games: adaptive.games.map((game) => ({ level: game.level, result: game.result })),
+            games: adaptive.games.map((game) => ({
+              level: game.level,
+              result: game.result,
+              reason: game.reason ?? null,
+              withUndo: game.withUndo === true,
+            })),
             explanation: adaptive.explanation,
             tooLittleData: adaptive.tooLittleData,
           },

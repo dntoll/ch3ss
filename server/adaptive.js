@@ -101,6 +101,17 @@ function adjustmentAfterGame({
 }
 
 const RESULT_SV = { win: "vinst", loss: "förlust", draw: "remi" };
+const REASON_SV = { resigned: "uppgivet", abandoned: "avbrutet" };
+
+// REQ: adaptive_opponent - a finished game in plain Swedish: the result
+// plus how it ended (given up, abandoned, with undo) when relevant.
+function describeGameResult(game) {
+  const markers = [];
+  if (REASON_SV[game.reason] !== undefined) markers.push(REASON_SV[game.reason]);
+  if (game.withUndo === true) markers.push("med ångra");
+  const base = RESULT_SV[game.result] ?? game.result;
+  return markers.length === 0 ? base : `${base} (${markers.join(", ")})`;
+}
 
 // REQ: adaptive_opponent - the profile page section: the last games with
 // levels and results, plus how the next level is computed, all in plain
@@ -109,6 +120,8 @@ function summarizeAdaptive({ profile, stored, recentGames }) {
   const games = (recentGames ?? []).slice(0, 20).map((game) => ({
     level: game.level,
     result: game.result,
+    reason: game.reason ?? null,
+    withUndo: game.withUndo === true,
     plies: game.plies,
     endedAt: game.endedAt,
   }));
@@ -139,10 +152,7 @@ function summarizeAdaptive({ profile, stored, recentGames }) {
       challenge,
     }).level;
   }
-  const recentWords = games
-    .slice(0, 3)
-    .map((game) => RESULT_SV[game.result] ?? game.result)
-    .join(", ");
+  const recentWords = games.slice(0, 3).map(describeGameResult).join(", ");
   const sign = adjustment > 0 ? "+" : "";
   return {
     games,
@@ -212,12 +222,15 @@ function createAdaptiveStore(dbPath) {
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const recentStmt = db.prepare(
-    "SELECT level, result, plies, ended_at FROM adaptive_games " +
+    "SELECT level, result, plies, ended_at, reason, with_undo FROM adaptive_games " +
       "WHERE player_id = ? ORDER BY id DESC LIMIT ?",
   );
+  // A win with undo neither steps the adjustment nor breaks a loss
+  // streak, so it stays out of the streak pair; an undo loss still counts.
   const decisiveStmt = db.prepare(
     "SELECT result FROM adaptive_games WHERE player_id = ? AND anchor IS ? " +
-      "AND result IN ('win', 'loss') ORDER BY id DESC LIMIT ?",
+      "AND result IN ('win', 'loss') AND NOT (with_undo = 1 AND result = 'win') " +
+      "ORDER BY id DESC LIMIT ?",
   );
   const stateGetStmt = db.prepare("SELECT anchor, adjustment, decisive_since FROM adaptive_state WHERE player_id = ?");
   const stateSetStmt = db.prepare(
@@ -251,6 +264,8 @@ function createAdaptiveStore(dbPath) {
         result: row.result,
         plies: row.plies,
         endedAt: row.ended_at,
+        reason: row.reason,
+        withUndo: row.with_undo === 1,
       }));
     },
     recentDecisive(anchor, limit = 2) {
