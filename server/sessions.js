@@ -113,8 +113,9 @@ function resolveAdaptiveStart(picks, profiler, adaptiveStore) {
 
 // REQ: adaptive_opponent - record a finished adaptive game and move the
 // stored adjustment from the trailing decisive games at the same anchor.
-// Abandoned games and games ended before the first move never reach here:
-// only a playing-to-ended transition records. A game where the player
+// Only a playing-to-ended transition records: games ended before the
+// first move never reach here, while given-up and abandoned games arrive
+// with a reason. A game where the player
 // used undo is flagged "med ångra": a loss still counts, but a win or
 // draw with undo moves neither the adjustment nor the streak, and it
 // does not break a loss streak either.
@@ -447,6 +448,16 @@ function checkMoveExtras(action) {
 // the computer: identities, halfmove number, FENs, the move, opponent,
 // timing and visibility flags. Never throws: profiling must not break
 // the game.
+// REQ: adaptive_opponent - the player's own plies so far: each past
+// snapshot carries the side to move, which made that ply.
+function humanPlies(state) {
+  return state.past.filter((snapshot) => snapshot.turn === state.humanColor).length;
+}
+
+function otherSide(color) {
+  return color === "white" ? "black" : "white";
+}
+
 function recordPlayerMove(modules, profiler, id, state, next, extras) {
   try {
     const mover = state.turn;
@@ -1035,7 +1046,62 @@ function createStore(dbPath, overrides = {}) {
             if (state.future.length === 0) fail("ILLEGAL", "nothing to redo");
             return done(modules.controller.redoMove(state));
           }
+          case "resign": {
+            // REQ: adaptive_opponent - giving up an adaptive game ends it
+            // as a loss: the status is resigned, the computer wins, and the
+            // game records with reason "resigned".
+            if (state.mode !== "vs-computer" || state.adaptive !== true) {
+              fail("ILLEGAL", "resign needs an adaptive game");
+            }
+            if (state.status !== "playing") fail("ILLEGAL", "game is over");
+            if (humanPlies(state) < 1) fail("ILLEGAL", "no moves played");
+            const next = {
+              ...state,
+              selected: null,
+              legalTargets: [],
+              status: "resigned",
+              winner: otherSide(state.humanColor),
+              feedbackText: null,
+              feedbackFen: null,
+              feedbackIsDemo: false,
+              feedbackDebug: null,
+              coachAdvice: null,
+              coachFen: null,
+              coachIsDemo: false,
+              coachDebug: null,
+              tipLevel: 0,
+              stockfishHint: null,
+              maiaHint: null,
+              hintFen: null,
+            };
+            maybeRecordAdaptiveResult({
+              id,
+              profiler,
+              adaptiveStore,
+              prev: state,
+              next,
+              reason: "resigned",
+            });
+            return done(next);
+          }
           case "newGame": {
+            // REQ: adaptive_opponent - starting over mid-game with 4+ own
+            // moves abandons the adaptive game: it records as a loss with
+            // reason "abandoned" before the fresh game starts.
+            if (
+              state.adaptive === true &&
+              state.status === "playing" &&
+              humanPlies(state) >= 4
+            ) {
+              maybeRecordAdaptiveResult({
+                id,
+                profiler,
+                adaptiveStore,
+                prev: state,
+                next: { ...state, status: "resigned", winner: otherSide(state.humanColor) },
+                reason: "abandoned",
+              });
+            }
             // REQ: player_profile - a new game starts a new game index;
             // moves already recorded (aborted games included) stay kept.
             try {

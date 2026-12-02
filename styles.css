@@ -271,6 +271,20 @@ hidden attribute, never by an empty string. */
   font-size: 15px;
 }
 
+/* REQ: adaptive_opponent - the give-up/abandon confirmation: an inline
+   box under the controls, hidden until the client shows it. */
+#confirm-dialog {
+  display: none;
+  margin-top: 12px;
+  padding: 8px 16px 12px;
+  border: 1px solid #f6c945;
+  border-radius: 6px;
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  text-align: center;
+}
+
 /* REQ: captured_pieces */
 .captured {
   display: flex;

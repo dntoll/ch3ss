@@ -31,14 +31,16 @@ import {
   renderAdaptiveNote,
   renderBoard,
   renderCaptured,
+  renderConfirm,
   renderEngineHints,
   renderEvalGraph,
   renderProfile,
+  renderResignButton,
   renderStatus,
   renderVersion,
   statusText,
 } from "./view.ts";
-import type { BoardArrow, DocumentLike, ElementLike } from "./view.ts";
+import type { BoardArrow, ConfirmDialog, DocumentLike, ElementLike } from "./view.ts";
 
 export type ThinSender = (action: ServerAction) => Promise<ServerSession | null>;
 
@@ -120,6 +122,24 @@ export function startClientGame(
   };
 
   const sender = options.sender;
+
+  // REQ: adaptive_opponent - the player's own plies so far, counted the
+  // same way the server counts them for the abandon rule.
+  const humanPlies = (): number =>
+    game.past.filter((snapshot) => snapshot.turn === game.humanColor).length;
+
+  // REQ: adaptive_opponent - the give-up/abandon confirmation. The dialog
+  // only labels the choice (Ja/Fortsätt spela); the pending action runs
+  // when Ja is pressed and is dropped on Fortsätt spela.
+  let pendingConfirm: { readonly dialog: ConfirmDialog; readonly run: () => void } | null = null;
+  const showConfirm = (text: string, run: () => void): void => {
+    pendingConfirm = { dialog: { text }, run };
+    render();
+  };
+  const hideConfirm = (): void => {
+    pendingConfirm = null;
+    render();
+  };
 
   // REQ: coach_feedback - debug view showing exactly what the model got
   // and answered for feedback (and later hints). Local-only, never
@@ -517,6 +537,20 @@ export function startClientGame(
     if (options?.adaptiveNoteElement) {
       renderAdaptiveNote(options.adaptiveNoteElement, game.adaptiveNote);
     }
+    if (options?.resignElement) {
+      renderResignButton(
+        options.resignElement,
+        game.adaptive === true && game.status === "playing",
+        humanPlies() >= 1,
+      );
+    }
+    if (options?.confirmDialogElement && options?.confirmTextElement) {
+      renderConfirm(
+        options.confirmDialogElement,
+        options.confirmTextElement,
+        pendingConfirm === null ? null : pendingConfirm.dialog,
+      );
+    }
     if (options?.undoElement) {
       options.undoElement.disabled = game.past.length === 0;
     }
@@ -828,10 +862,23 @@ export function startClientGame(
       void sender({ type: "settings", patch: { aiLevel: game.aiLevel } });
     });
   }
+  if (options?.confirmOkElement) {
+    options.confirmOkElement.addEventListener("click", () => {
+      const pending = pendingConfirm;
+      pendingConfirm = null;
+      render();
+      pending?.run();
+    });
+  }
+  if (options?.confirmCancelElement) {
+    options.confirmCancelElement.addEventListener("click", () => {
+      hideConfirm();
+    });
+  }
   // REQ: new_game, computer_opponent
   if (options?.newGameElement) {
     const button = options.newGameElement;
-    button.addEventListener("click", () => {
+    const sendNewGame = (): void => {
       // REQ: server_sessions - a new game is a server action.
       const selection = options.modeElement?.value;
       const humanColor: Color = selection === "black" ? "black" : "white";
@@ -868,6 +915,32 @@ export function startClientGame(
         showScreen("game");
         scheduleComputerMove();
         refreshHints();
+      });
+    };
+    button.addEventListener("click", () => {
+      // REQ: adaptive_opponent - starting over mid-game with 4+ own
+      // moves abandons the adaptive game, so the client confirms first.
+      // The server still records the abandon; the confirm is presentation.
+      if (game.adaptive === true && game.status === "playing" && humanPlies() >= 4) {
+        showConfirm("Partiet pågår. Avbryta och räkna det som förlust?", sendNewGame);
+        return;
+      }
+      sendNewGame();
+    });
+  }
+  // REQ: adaptive_opponent - the give-up button in adaptive games: it
+  // needs a move on the board and a confirmation, then resigns through
+  // the server, which records the loss.
+  if (options?.resignElement) {
+    const button = options.resignElement;
+    button.addEventListener("click", () => {
+      if (game.adaptive !== true || game.status !== "playing" || humanPlies() < 1) return;
+      showConfirm("Ge upp partiet? Det räknas som förlust.", () => {
+        void sender({ type: "resign" }).then((answer) => {
+          if (answer === null || !adoptAnswer(answer)) return;
+          render();
+          refreshHints();
+        });
       });
     });
   }

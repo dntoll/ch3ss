@@ -43,6 +43,7 @@ export type ServerAction =
   | { readonly type: "undo" }
   | { readonly type: "redo" }
   | { readonly type: "computerMove" }
+  | { readonly type: "resign" }
   | {
       readonly type: "newGame";
       readonly mode?: string;

@@ -138,6 +138,10 @@ export function statusText(game: GameDisplay): string {
     return `Checkmate! ${winner} wins.`;
   }
   if (game.outcome === "stalemate") return "Stalemate — draw.";
+  if (game.outcome === "resigned") {
+    const winner = game.winner === "white" ? "White" : "Black";
+    return `Resigned — ${winner} wins.`;
+  }
   const mover = game.turn === "white" ? "White" : "Black";
   return game.inCheck ? `${mover} to move — check!` : `${mover} to move.`;
 }
@@ -151,6 +155,32 @@ export function renderStatus(element: ElementLike, text: string): void {
 // game start. Empty when the game is not adaptive.
 export function renderAdaptiveNote(element: ElementLike, text: string | null): void {
   element.textContent = text ?? "";
+}
+
+// REQ: adaptive_opponent - the give-up button: shown only for a live
+// adaptive game, enabled once the player made a move.
+export function renderResignButton(button: ElementLike, visible: boolean, enabled: boolean): void {
+  button.style?.setProperty("display", visible ? "" : "none");
+  button.disabled = !enabled;
+}
+
+export interface ConfirmDialog {
+  readonly text: string;
+}
+
+// REQ: adaptive_opponent - the give-up/abandon confirmation box. Hidden
+// by inline display so the fake-DOM tests and the real page agree.
+export function renderConfirm(
+  dialog: ElementLike,
+  text: ElementLike,
+  state: ConfirmDialog | null,
+): void {
+  if (state === null) {
+    dialog.style?.setProperty("display", "none");
+    return;
+  }
+  text.textContent = state.text;
+  dialog.style?.setProperty("display", "block");
 }
 
 // REQ: auto_reload

@@ -8,6 +8,8 @@ import {
   isLightSquare,
   renderBoard,
   renderCaptured,
+  renderConfirm,
+  renderResignButton,
   renderStatus,
   renderVersion,
   statusText,
@@ -236,6 +238,37 @@ describe("game status display", () => {
     const el = makeFakeElement();
     renderStatus(el, "White to move.");
     assert.equal(el.textContent, "White to move.");
+  });
+
+  it("announces a resignation with the winner", () => {
+    assert.equal(
+      statusText({ outcome: "resigned", winner: "white", turn: "black", inCheck: false }),
+      "Resigned — White wins.",
+    );
+  });
+
+  // REQ: adaptive_opponent - the give-up button hides outside live
+  // adaptive games and needs a played move; the confirmation box shows
+  // the pending text and hides when there is none.
+  it("shows the give-up button only for a live adaptive game with a move played", () => {
+    const button = makeFakeElement();
+    renderResignButton(button, true, true);
+    assert.equal(button.styles["display"], "");
+    assert.equal(button.disabled, false);
+    renderResignButton(button, true, false);
+    assert.equal(button.disabled, true);
+    renderResignButton(button, false, true);
+    assert.equal(button.styles["display"], "none");
+  });
+
+  it("shows and hides the give-up confirmation", () => {
+    const dialog = makeFakeElement();
+    const text = makeFakeElement();
+    renderConfirm(dialog, text, null);
+    assert.equal(dialog.styles["display"], "none");
+    renderConfirm(dialog, text, { text: "Ge upp partiet? Det räknas som förlust." });
+    assert.equal(dialog.styles["display"], "block");
+    assert.equal(text.textContent, "Ge upp partiet? Det räknas som förlust.");
   });
 
   it("writes the client version into the footer", () => {

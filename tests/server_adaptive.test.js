@@ -225,6 +225,85 @@ describe("server adaptive games", () => {
     assert.deepEqual(await adaptiveGames(), []);
   });
 
+  it("records a resignation as a loss with reason resigned", async () => {
+    await newGame();
+    const resigned = await handle({ method: "POST", url }, store, { type: "resign" });
+    assert.equal(resigned.status, 422, "no moves played yet");
+    await move("e2", "e4");
+    const done = await handle({ method: "POST", url }, store, { type: "resign" });
+    assert.equal(done.status, 200);
+    const state = JSON.parse(done.body).state;
+    assert.equal(state.status, "resigned");
+    assert.equal(state.winner, "black");
+    const games = await adaptiveGames();
+    assert.equal(games.length, 1);
+    assert.equal(games[0].result, "loss");
+    assert.equal(games[0].reason, "resigned");
+    assert.equal(games[0].withUndo, false);
+  });
+
+  it("rejects resign outside adaptive games and after the game ended", async () => {
+    await newGame({ opponent: "classic" });
+    await move("e2", "e4");
+    const classic = await handle({ method: "POST", url }, store, { type: "resign" });
+    assert.equal(classic.status, 422, "classic opponent is not adaptive");
+    await newGame();
+    await move("f2", "f4");
+    await move("e7", "e5");
+    await move("g2", "g4");
+    await move("d8", "h4");
+    const mated = await handle({ method: "POST", url }, store, { type: "resign" });
+    assert.equal(mated.status, 422, "game is over");
+    // Only the mated game recorded; the refused resign added nothing.
+    const games = await adaptiveGames();
+    assert.equal(games.length, 1);
+    assert.equal(games[0].result, "loss");
+    assert.equal(games[0].reason, null);
+  });
+
+  it("records starting over mid-game with 4+ own moves as abandoned", async () => {
+    await newGame();
+    await move("e2", "e4");
+    await move("e7", "e5");
+    await move("g1", "f3");
+    await move("b8", "c6");
+    await move("f1", "c4");
+    await newGame();
+    assert.deepEqual(await adaptiveGames(), []);
+    await move("e2", "e4");
+    await move("e7", "e5");
+    await move("g1", "f3");
+    await move("b8", "c6");
+    await move("f1", "c4");
+    await move("f8", "c5");
+    await move("d2", "d3");
+    const fresh = await newGame();
+    assert.equal(fresh.status, "playing");
+    const games = await adaptiveGames();
+    assert.equal(games.length, 1);
+    assert.equal(games[0].result, "loss");
+    assert.equal(games[0].reason, "abandoned");
+  });
+
+  it("steps down after two abandoned games in a row", async () => {
+    seedProfilePeak(path.join(dir, "player_profile.db"), 1400, 20);
+    for (let game = 0; game < 2; game += 1) {
+      await newGame({ opponent: "maia-adaptive", maiaRating: 1500 });
+      await move("e2", "e4");
+      await move("e7", "e5");
+      await move("g1", "f3");
+      await move("b8", "c6");
+      await move("f1", "c4");
+      await move("f8", "c5");
+      await move("d2", "d3");
+      await store.waitForProfile();
+      const state = await newGame({ opponent: "maia-adaptive", maiaRating: 1500 });
+      assert.equal(state.adaptiveLevel, game === 0 ? 1400 : 1300);
+    }
+    const summary = await store.getProfile();
+    assert.equal(summary.adaptive.adjustment, -100);
+  });
+
   it("leaves two-player adaptive games manual", async () => {
     const state = await newGame({ mode: "two-player", opponent: "maia-adaptive" });
     assert.equal(state.adaptive, false);

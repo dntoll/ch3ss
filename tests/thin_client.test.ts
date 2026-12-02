@@ -449,6 +449,127 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: adaptive_opponent - giving up asks first; Ja resigns through
+  // the server, Fortsätt spela drops it.
+  it("confirms before resigning an adaptive game", async () => {
+    const newGameButton = makeSquare();
+    const mode = makeSquare();
+    const engine = makeSquare();
+    const rating = makeSquare();
+    const challenge = makeSquare();
+    const resign = makeSquare();
+    const dialog = makeSquare();
+    const text = makeSquare();
+    const ok = makeSquare();
+    const cancel = makeSquare();
+    const status = makeSquare();
+    const { container, stop } = await boot({
+      newGameElement: newGameButton,
+      modeElement: mode,
+      engineElement: engine,
+      ratingElement: rating,
+      challengeElement: challenge,
+      resignElement: resign,
+      confirmDialogElement: dialog,
+      confirmTextElement: text,
+      confirmOkElement: ok,
+      confirmCancelElement: cancel,
+      statusElement: status,
+      computerDelayMs: 60000,
+    });
+    try {
+      mode.value = "white";
+      engine.value = "maia-adaptive";
+      rating.value = "1400";
+      challenge.value = "even";
+      newGameButton.click();
+      await tick();
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      const resignCount = (): number => calls.filter((call) => call.type === "resign").length;
+      resign.click();
+      assert.equal(dialog.styles["display"], "block");
+      assert.equal(text.textContent, "Ge upp partiet? Det räknas som förlust.");
+      assert.equal(resignCount(), 0);
+      cancel.click();
+      assert.equal(dialog.styles["display"], "none");
+      assert.equal(resignCount(), 0);
+      resign.click();
+      ok.click();
+      await tick();
+      assert.equal(resignCount(), 1);
+      assert.equal(dialog.styles["display"], "none");
+      assert.match(status.textContent ?? "", /Resigned/);
+    } finally {
+      stop();
+    }
+  });
+
+  // REQ: adaptive_opponent - starting over mid-game with 4+ own moves
+  // asks first; Ja abandons through the server, Fortsätt spela keeps it.
+  it("confirms before abandoning an adaptive game with a new game", async () => {
+    const newGameButton = makeSquare();
+    const mode = makeSquare();
+    const engine = makeSquare();
+    const rating = makeSquare();
+    const challenge = makeSquare();
+    const dialog = makeSquare();
+    const text = makeSquare();
+    const ok = makeSquare();
+    const cancel = makeSquare();
+    const { container, stop } = await boot({
+      newGameElement: newGameButton,
+      modeElement: mode,
+      engineElement: engine,
+      ratingElement: rating,
+      challengeElement: challenge,
+      confirmDialogElement: dialog,
+      confirmTextElement: text,
+      confirmOkElement: ok,
+      confirmCancelElement: cancel,
+      computerDelayMs: 60000,
+    });
+    try {
+      mode.value = "white";
+      engine.value = "maia-adaptive";
+      rating.value = "1400";
+      challenge.value = "even";
+      newGameButton.click();
+      await tick();
+      const played: Array<[string, string]> = [
+        ["e2", "e4"],
+        ["e7", "e5"],
+        ["g1", "f3"],
+        ["b8", "c6"],
+        ["f1", "c4"],
+        ["f8", "c5"],
+        ["d2", "d3"],
+      ];
+      for (const [from, to] of played) {
+        squareByName(container, from).click();
+        squareByName(container, to).click();
+        await tick();
+      }
+      const newGameCount = (): number => calls.filter((call) => call.type === "newGame").length;
+      assert.equal(newGameCount(), 1);
+      newGameButton.click();
+      assert.equal(dialog.styles["display"], "block");
+      assert.equal(text.textContent, "Partiet pågår. Avbryta och räkna det som förlust?");
+      assert.equal(newGameCount(), 1);
+      cancel.click();
+      assert.equal(dialog.styles["display"], "none");
+      assert.equal(newGameCount(), 1);
+      newGameButton.click();
+      ok.click();
+      await tick();
+      assert.equal(newGameCount(), 2);
+      assert.equal(dialog.styles["display"], "none");
+    } finally {
+      stop();
+    }
+  });
+
   it("opens the profile page from the menu and renders it read-only", async () => {
     const menu = makeSquare();
     const profile = makeSquare();

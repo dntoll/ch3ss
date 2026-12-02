@@ -534,15 +534,18 @@ export function toFen(
   return `${ranks.join("/")} ${turn === "white" ? "w" : "b"} ${castling === "" ? "-" : castling} ${target} 0 1`;
 }
 
-// REQ: game_end
-export type GameOutcome = "playing" | "checkmate" | "stalemate";
+// REQ: game_end - what the board says: gameStatus never returns more.
+// A resigned game ended by the player, not the board; the server sets it
+// on give-up or abandon, and only the game status carries it.
+export type BoardOutcome = "playing" | "checkmate" | "stalemate";
+export type GameOutcome = BoardOutcome | "resigned";
 
 export function gameStatus(
   board: Board,
   turn: Color,
   enPassantTarget?: Position | null,
   castlingRights?: CastlingRights | null,
-): { outcome: GameOutcome; inCheck: boolean } {
+): { outcome: BoardOutcome; inCheck: boolean } {
   const inCheck = isInCheck(board, turn);
   if (allLegalMoves(board, turn, enPassantTarget, castlingRights).length > 0) {
     return { outcome: "playing", inCheck };

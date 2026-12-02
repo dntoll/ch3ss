@@ -127,6 +127,10 @@ function statusText(game) {
     return `Checkmate! ${winner} wins.`;
   }
   if (game.outcome === "stalemate") return "Stalemate \u2014 draw.";
+  if (game.outcome === "resigned") {
+    const winner = game.winner === "white" ? "White" : "Black";
+    return `Resigned \u2014 ${winner} wins.`;
+  }
   const mover = game.turn === "white" ? "White" : "Black";
   return game.inCheck ? `${mover} to move \u2014 check!` : `${mover} to move.`;
 }
@@ -135,6 +139,18 @@ function renderStatus(element, text) {
 }
 function renderAdaptiveNote(element, text) {
   element.textContent = text ?? "";
+}
+function renderResignButton(button, visible, enabled) {
+  button.style?.setProperty("display", visible ? "" : "none");
+  button.disabled = !enabled;
+}
+function renderConfirm(dialog, text, state) {
+  if (state === null) {
+    dialog.style?.setProperty("display", "none");
+    return;
+  }
+  text.textContent = state.text;
+  dialog.style?.setProperty("display", "block");
 }
 function renderVersion(element, version) {
   element.textContent = version === null ? "" : `v ${version}`;
@@ -395,11 +411,19 @@ function profileSkillMeta(key) {
 function profilePercent(rate) {
   return rate === null || rate === void 0 ? "\u2013" : `${Math.round(rate * 100)} %`;
 }
-function adaptiveResultWord(result) {
+function adaptiveResultBase(result) {
   if (result === "win") return "vinst";
   if (result === "loss") return "f\xF6rlust";
   if (result === "draw") return "remi";
   return result;
+}
+function adaptiveResultText(game) {
+  const markers = [];
+  if (game.reason === "resigned") markers.push("uppgivet");
+  else if (game.reason === "abandoned") markers.push("avbrutet");
+  if (game.withUndo === true) markers.push("med \xE5ngra");
+  const base = adaptiveResultBase(game.result);
+  return markers.length === 0 ? base : `${base} (${markers.join(", ")})`;
 }
 function renderAdaptiveSection(container2, doc, adaptive) {
   if (adaptive === null) return;
@@ -415,7 +439,7 @@ function renderAdaptiveSection(container2, doc, adaptive) {
   }
   for (const game of adaptive.games) {
     const row = doc.createElement("p");
-    row.textContent = `Maia ${game.level} \u2013 ${adaptiveResultWord(game.result)}`;
+    row.textContent = `Maia ${game.level} \u2013 ${adaptiveResultText(game)}`;
     section.appendChild(row);
   }
   container2.appendChild(section);
@@ -654,7 +678,12 @@ function profileViewOf(payload) {
     uncertainty: payload.ratingEstimate.uncertainty,
     ratingMoves: payload.ratingEstimate.moves,
     adaptive: adaptive === null ? null : {
-      games: adaptive.games.map((game) => ({ level: game.level, result: game.result })),
+      games: adaptive.games.map((game) => ({
+        level: game.level,
+        result: game.result,
+        reason: game.reason ?? null,
+        withUndo: game.withUndo === true
+      })),
       explanation: adaptive.explanation,
       tooLittleData: adaptive.tooLittleData
     },
@@ -1093,6 +1122,16 @@ function startClientGame(container2, doc, options) {
     return true;
   };
   const sender = options.sender;
+  const humanPlies = () => game.past.filter((snapshot) => snapshot.turn === game.humanColor).length;
+  let pendingConfirm = null;
+  const showConfirm = (text, run) => {
+    pendingConfirm = { dialog: { text }, run };
+    render();
+  };
+  const hideConfirm = () => {
+    pendingConfirm = null;
+    render();
+  };
   let showCoachDebug = false;
   const renderCoachDebug = () => {
     const panel = options?.debugPanelElement;
@@ -1419,6 +1458,20 @@ function startClientGame(container2, doc, options) {
     if (options?.adaptiveNoteElement) {
       renderAdaptiveNote(options.adaptiveNoteElement, game.adaptiveNote);
     }
+    if (options?.resignElement) {
+      renderResignButton(
+        options.resignElement,
+        game.adaptive === true && game.status === "playing",
+        humanPlies() >= 1
+      );
+    }
+    if (options?.confirmDialogElement && options?.confirmTextElement) {
+      renderConfirm(
+        options.confirmDialogElement,
+        options.confirmTextElement,
+        pendingConfirm === null ? null : pendingConfirm.dialog
+      );
+    }
     if (options?.undoElement) {
       options.undoElement.disabled = game.past.length === 0;
     }
@@ -1684,9 +1737,22 @@ function startClientGame(container2, doc, options) {
       void sender({ type: "settings", patch: { aiLevel: game.aiLevel } });
     });
   }
+  if (options?.confirmOkElement) {
+    options.confirmOkElement.addEventListener("click", () => {
+      const pending = pendingConfirm;
+      pendingConfirm = null;
+      render();
+      pending?.run();
+    });
+  }
+  if (options?.confirmCancelElement) {
+    options.confirmCancelElement.addEventListener("click", () => {
+      hideConfirm();
+    });
+  }
   if (options?.newGameElement) {
     const button = options.newGameElement;
-    button.addEventListener("click", () => {
+    const sendNewGame = () => {
       const selection = options.modeElement?.value;
       const humanColor = selection === "black" ? "black" : "white";
       const mode = selection === "two-player" || selection === void 0 ? "two-player" : "vs-computer";
@@ -1713,6 +1779,26 @@ function startClientGame(container2, doc, options) {
         showScreen("game");
         scheduleComputerMove();
         refreshHints();
+      });
+    };
+    button.addEventListener("click", () => {
+      if (game.adaptive === true && game.status === "playing" && humanPlies() >= 4) {
+        showConfirm("Partiet p\xE5g\xE5r. Avbryta och r\xE4kna det som f\xF6rlust?", sendNewGame);
+        return;
+      }
+      sendNewGame();
+    });
+  }
+  if (options?.resignElement) {
+    const button = options.resignElement;
+    button.addEventListener("click", () => {
+      if (game.adaptive !== true || game.status !== "playing" || humanPlies() < 1) return;
+      showConfirm("Ge upp partiet? Det r\xE4knas som f\xF6rlust.", () => {
+        void sender({ type: "resign" }).then((answer) => {
+          if (answer === null || !adoptAnswer(answer)) return;
+          render();
+          refreshHints();
+        });
       });
     });
   }
@@ -1945,6 +2031,11 @@ async function boot() {
     flipElement: document.getElementById("flip-board"),
     undoElement: document.getElementById("undo"),
     redoElement: document.getElementById("redo"),
+    resignElement: document.getElementById("resign"),
+    confirmDialogElement: document.getElementById("confirm-dialog"),
+    confirmTextElement: document.getElementById("confirm-text"),
+    confirmOkElement: document.getElementById("confirm-ok"),
+    confirmCancelElement: document.getElementById("confirm-cancel"),
     tipElement: document.getElementById("tip-button"),
     autoFlipElement: document.getElementById("auto-flip"),
     hintsElement: document.getElementById("hints"),

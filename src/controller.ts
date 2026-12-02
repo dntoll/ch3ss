@@ -1057,6 +1057,11 @@ export interface StartGameOptions {
   readonly feedbackHintsElement?: ElementLike | null;
   readonly engineHintsElement?: ElementLike | null;
   readonly engineGraphElement?: ElementLike | null;
+  readonly resignElement?: ElementLike | null;
+  readonly confirmDialogElement?: ElementLike | null;
+  readonly confirmTextElement?: ElementLike | null;
+  readonly confirmOkElement?: ElementLike | null;
+  readonly confirmCancelElement?: ElementLike | null;
   readonly menuScreenElement?: ElementLike | null;
   readonly setupScreenElement?: ElementLike | null;
   readonly settingsScreenElement?: ElementLike | null;
