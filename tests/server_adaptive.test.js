@@ -161,7 +161,7 @@ describe("server adaptive games", () => {
     assert.equal(state.adaptiveAnchor, 1400);
     assert.match(state.adaptiveNote ?? "", /vald efter din profil \(cirka 1400/);
     // Two fool's mates as White, then the adjustment kicks in.
-    for (const expected of [1400, 1200]) {
+    for (const expected of [1400, 1300]) {
       await move("f2", "f4");
       await move("e7", "e5");
       await move("g2", "g4");
@@ -171,8 +171,8 @@ describe("server adaptive games", () => {
       state = await newGame({ opponent: "maia-adaptive", maiaRating: 1500, challenge: "even" });
       assert.equal(state.adaptiveLevel, expected);
     }
-    assert.equal(state.adaptiveAdjustment, -200);
-    // Harder from the lowered level: 1400 anchor - 200 streak + 200 challenge.
+    assert.equal(state.adaptiveAdjustment, -100);
+    // Harder from the lowered level: 1400 anchor - 100 streak + 100 challenge.
     const hard = await newGame({ opponent: "maia-adaptive", maiaRating: 1500, challenge: "harder" });
     assert.equal(hard.adaptiveLevel, 1400);
   });

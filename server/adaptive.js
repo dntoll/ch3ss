@@ -1,25 +1,31 @@
 // REQ: adaptive_opponent - the adaptive Maia level, picked deterministically
 // on the server when a game starts and fixed for the whole game. The level
-// is the nearest Maia level to anchor + result adjustment + challenge,
-// clamped to 600..2600. The anchor is the profile rating estimate (the
-// manual Maia rating while the profile has too little data). Two straight
-// wins move the adjustment +200, two straight losses -200 (draws do not
-// count), capped at +-400 from the anchor and reset when the anchor moves
-// a full level. No engine calls: pure arithmetic plus a small SQLite
-// store for finished adaptive games, next to the profile database.
+// is the nearest Maia level (100-grid: 600, 700, ..., 2600) to anchor +
+// result adjustment + challenge, clamped to 600..2600. The anchor is the
+// profile rating estimate (the manual Maia rating while the profile has
+// too little data), which keeps its own 200-grid. Two straight decisive
+// games move the adjustment +100 (wins) or -100 (losses); draws do not
+// count. The adjustment is capped at +-400 from the anchor and reset when
+// the anchor moves a full level. No engine calls: pure arithmetic plus a
+// small SQLite store for finished adaptive games, next to the profile
+// database.
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { MAIA_LEVELS } = require("./profile.js");
+// The Maia3 model answers differently at 100-steps (measured: distinct
+// top moves and shifting top probabilities at 600/700/800), so the
+// adaptive level uses the fine grid while the profile estimate keeps
+// the 200-grid from server/profile.js.
+const ADAPTIVE_LEVELS = Array.from({ length: 21 }, (_, index) => 600 + index * 100);
 
-const CHALLENGE_OFFSETS = { easier: -200, even: 0, harder: 200 };
+const CHALLENGE_OFFSETS = { easier: -100, even: 0, harder: 100 };
 
 // Ties round up: with ascending levels, <= keeps the higher of two
 // equally near levels.
 function nearestMaiaLevel(value) {
   const clamped = Math.min(2600, Math.max(600, value));
-  let best = MAIA_LEVELS[0];
-  for (const level of MAIA_LEVELS) {
+  let best = ADAPTIVE_LEVELS[0];
+  for (const level of ADAPTIVE_LEVELS) {
     if (Math.abs(level - clamped) <= Math.abs(best - clamped)) best = level;
   }
   return best;
@@ -55,15 +61,15 @@ function effectiveAdjustment(stored, anchor) {
 
 // REQ: adaptive_opponent - the stored tuning after a finished game.
 // Draws and games without an anchor leave it alone; two straight decisive
-// results with the current anchor move it one step, capped at +-400.
+// results with the current anchor move it one 100-step, capped at +-400.
 function adjustmentAfterGame({ storedAnchor, storedAdjustment, gameAnchor, recentDecisive }) {
   if (gameAnchor === null || gameAnchor === undefined) {
     return { anchor: storedAnchor, adjustment: storedAdjustment };
   }
   let adjustment = storedAnchor === gameAnchor ? storedAdjustment : 0;
   const [latest, previous] = recentDecisive ?? [];
-  if (latest === "win" && previous === "win") adjustment = Math.min(adjustment + 200, 400);
-  else if (latest === "loss" && previous === "loss") adjustment = Math.max(adjustment - 200, -400);
+  if (latest === "win" && previous === "win") adjustment = Math.min(adjustment + 100, 400);
+  else if (latest === "loss" && previous === "loss") adjustment = Math.max(adjustment - 100, -400);
   return { anchor: gameAnchor, adjustment };
 }
 
@@ -218,6 +224,7 @@ function createAdaptiveStore(dbPath) {
 }
 
 module.exports = {
+  ADAPTIVE_LEVELS,
   CHALLENGE_OFFSETS,
   gameResult,
   nearestMaiaLevel,

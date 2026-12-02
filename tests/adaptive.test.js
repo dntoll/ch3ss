@@ -23,9 +23,9 @@ describe("nearest Maia level", () => {
     assert.equal(adaptive.nearestMaiaLevel(1400), 1400);
     assert.equal(adaptive.nearestMaiaLevel(600), 600);
     assert.equal(adaptive.nearestMaiaLevel(2600), 2600);
-    assert.equal(adaptive.nearestMaiaLevel(1300), 1400);
+    assert.equal(adaptive.nearestMaiaLevel(700), 700);
     assert.equal(adaptive.nearestMaiaLevel(1350), 1400);
-    assert.equal(adaptive.nearestMaiaLevel(1250), 1200);
+    assert.equal(adaptive.nearestMaiaLevel(1250), 1300);
   });
 
   it("clamps to 600..2600", () => {
@@ -75,9 +75,9 @@ describe("chooseAdaptiveLevel", () => {
 
   it("shifts the challenge offset", () => {
     const base = { anchor: 1400, anchorMoves: 64, manualRating: 1500, adjustment: 0 };
-    assert.equal(adaptive.chooseAdaptiveLevel({ ...base, challenge: "easier" }).level, 1200);
+    assert.equal(adaptive.chooseAdaptiveLevel({ ...base, challenge: "easier" }).level, 1300);
     assert.equal(adaptive.chooseAdaptiveLevel({ ...base, challenge: "even" }).level, 1400);
-    assert.equal(adaptive.chooseAdaptiveLevel({ ...base, challenge: "harder" }).level, 1600);
+    assert.equal(adaptive.chooseAdaptiveLevel({ ...base, challenge: "harder" }).level, 1500);
   });
 
   it("adds the result adjustment and clamps the level to 600..2600", () => {
@@ -85,7 +85,7 @@ describe("chooseAdaptiveLevel", () => {
       anchor: 2600,
       anchorMoves: 40,
       manualRating: 1500,
-      adjustment: 200,
+      adjustment: 100,
       challenge: "harder",
     });
     assert.equal(up.level, 2600);
@@ -93,7 +93,7 @@ describe("chooseAdaptiveLevel", () => {
       anchor: 600,
       anchorMoves: 40,
       manualRating: 1500,
-      adjustment: -200,
+      adjustment: -100,
       challenge: "easier",
     });
     assert.equal(down.level, 600);
@@ -101,21 +101,21 @@ describe("chooseAdaptiveLevel", () => {
 });
 
 describe("adjustmentAfterGame", () => {
-  it("adds +200 for two straight wins and caps at +400", () => {
+  it("adds +100 for two straight wins and caps at +400", () => {
     let state = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
       storedAdjustment: 0,
       gameAnchor: 1400,
       recentDecisive: ["win", "win"],
     });
-    assert.deepEqual([state.anchor, state.adjustment], [1400, 200]);
+    assert.deepEqual([state.anchor, state.adjustment], [1400, 100]);
     state = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
-      storedAdjustment: 200,
+      storedAdjustment: 100,
       gameAnchor: 1400,
       recentDecisive: ["win", "win"],
     });
-    assert.equal(state.adjustment, 400);
+    assert.equal(state.adjustment, 200);
     const capped = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
       storedAdjustment: 400,
@@ -125,10 +125,10 @@ describe("adjustmentAfterGame", () => {
     assert.equal(capped.adjustment, 400);
   });
 
-  it("subtracts 200 for two straight losses and floors at -400", () => {
+  it("subtracts 100 for two straight losses and floors at -400", () => {
     const state = adaptive.adjustmentAfterGame({
       storedAnchor: 1200,
-      storedAdjustment: -200,
+      storedAdjustment: -300,
       gameAnchor: 1200,
       recentDecisive: ["loss", "loss"],
     });
@@ -139,29 +139,29 @@ describe("adjustmentAfterGame", () => {
     for (const recentDecisive of [[], ["win"], ["win", "loss"], ["loss", "win"]]) {
       const state = adaptive.adjustmentAfterGame({
         storedAnchor: 1400,
-        storedAdjustment: 200,
+        storedAdjustment: 100,
         gameAnchor: 1400,
         recentDecisive,
       });
-      assert.deepEqual([state.anchor, state.adjustment], [1400, 200]);
+      assert.deepEqual([state.anchor, state.adjustment], [1400, 100]);
     }
   });
 
   it("resets the base adjustment when the anchor moves a full level", () => {
     const reset = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
-      storedAdjustment: 200,
+      storedAdjustment: 100,
       gameAnchor: 1600,
       recentDecisive: ["win", "loss"],
     });
     assert.deepEqual([reset.anchor, reset.adjustment], [1600, 0]);
     const freshStreak = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
-      storedAdjustment: 200,
+      storedAdjustment: 100,
       gameAnchor: 1600,
       recentDecisive: ["win", "win"],
     });
-    assert.deepEqual([freshStreak.anchor, freshStreak.adjustment], [1600, 200]);
+    assert.deepEqual([freshStreak.anchor, freshStreak.adjustment], [1600, 100]);
   });
 
   it("ignores draws and games without an anchor", () => {
@@ -288,7 +288,7 @@ describe("summarizeAdaptive", () => {
   it("explains the anchor, adjustment, and next levels in plain words", () => {
     const summary = adaptive.summarizeAdaptive({
       profile: profile(),
-      stored: { anchor: 1400, adjustment: 200 },
+      stored: { anchor: 1400, adjustment: 100 },
       recentGames: [
         { level: 1400, result: "win", plies: 30, endedAt: 3000 },
         { level: 1400, result: "win", plies: 28, endedAt: 2000 },
@@ -298,11 +298,11 @@ describe("summarizeAdaptive", () => {
     assert.equal(summary.tooLittleData, false);
     assert.equal(summary.anchor, 1400);
     assert.equal(summary.anchorMoves, 64);
-    assert.equal(summary.adjustment, 200);
-    assert.deepEqual(summary.nextLevels, { easier: 1400, even: 1600, harder: 1800 });
+    assert.equal(summary.adjustment, 100);
+    assert.deepEqual(summary.nextLevels, { easier: 1400, even: 1500, harder: 1600 });
     const text = summary.explanation.join("\n");
     assert.match(text, /Ankare: ~1400 \(64 rena drag\)/);
-    assert.match(text, /\+200/);
+    assert.match(text, /\+100/);
     assert.match(text, /vinst, vinst/);
     assert.match(text, /Lättare 1400/);
     assert.ok(!text.includes("maia-adaptive"), "no internal opponent key");
@@ -312,11 +312,11 @@ describe("summarizeAdaptive", () => {
   it("resets the shown adjustment when the anchor moved", () => {
     const summary = adaptive.summarizeAdaptive({
       profile: profile({ cleanMoves: 80, ratingEstimate: { rating: 1600, uncertainty: 100, moves: 80 } }),
-      stored: { anchor: 1400, adjustment: 200 },
+      stored: { anchor: 1400, adjustment: 100 },
       recentGames: [],
     });
     assert.equal(summary.adjustment, 0);
-    assert.deepEqual(summary.nextLevels, { easier: 1400, even: 1600, harder: 1800 });
+    assert.deepEqual(summary.nextLevels, { easier: 1500, even: 1600, harder: 1700 });
   });
 
   it("caps the game list at 20", () => {
