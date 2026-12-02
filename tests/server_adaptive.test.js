@@ -172,6 +172,16 @@ describe("server adaptive games", () => {
       assert.equal(state.adaptiveLevel, expected);
     }
     assert.equal(state.adaptiveAdjustment, -100);
+    // A third straight loss is only the first game of a new streak: no step.
+    await move("f2", "f4");
+    await move("e7", "e5");
+    await move("g2", "g4");
+    const matedAgain = await move("d8", "h4");
+    assert.equal(matedAgain.status, "checkmate");
+    await store.waitForProfile();
+    const third = await newGame({ opponent: "maia-adaptive", maiaRating: 1500, challenge: "even" });
+    assert.equal(third.adaptiveLevel, 1300);
+    assert.equal(third.adaptiveAdjustment, -100);
     // Harder from the lowered level: 1400 anchor - 100 streak + 100 challenge.
     const hard = await newGame({ opponent: "maia-adaptive", maiaRating: 1500, challenge: "harder" });
     assert.equal(hard.adaptiveLevel, 1400);

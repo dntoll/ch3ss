@@ -60,17 +60,44 @@ function effectiveAdjustment(stored, anchor) {
 }
 
 // REQ: adaptive_opponent - the stored tuning after a finished game.
-// Draws and games without an anchor leave it alone; two straight decisive
-// results with the current anchor move it one 100-step, capped at +-400.
-function adjustmentAfterGame({ storedAnchor, storedAdjustment, gameAnchor, recentDecisive }) {
+// Draws and games without an anchor leave it alone. After an adjustment
+// the streak restarts: the next step needs two NEW decisive games at the
+// current anchor, counted in decisiveSince. A missing count (older state)
+// starts a fresh streak.
+function adjustmentAfterGame({
+  storedAnchor,
+  storedAdjustment,
+  storedDecisiveSince,
+  gameAnchor,
+  recentDecisive,
+  countsTowardStreak = true,
+}) {
   if (gameAnchor === null || gameAnchor === undefined) {
-    return { anchor: storedAnchor, adjustment: storedAdjustment };
+    return {
+      anchor: storedAnchor,
+      adjustment: storedAdjustment,
+      decisiveSince: storedDecisiveSince ?? 0,
+    };
   }
-  let adjustment = storedAnchor === gameAnchor ? storedAdjustment : 0;
+  let adjustment;
+  let decisiveSince;
+  if (storedAnchor === gameAnchor) {
+    adjustment = storedAdjustment;
+    decisiveSince = storedDecisiveSince ?? 0;
+  } else {
+    adjustment = 0;
+    decisiveSince = 0;
+  }
+  if (countsTowardStreak) decisiveSince += 1;
   const [latest, previous] = recentDecisive ?? [];
-  if (latest === "win" && previous === "win") adjustment = Math.min(adjustment + 100, 400);
-  else if (latest === "loss" && previous === "loss") adjustment = Math.max(adjustment - 100, -400);
-  return { anchor: gameAnchor, adjustment };
+  if (decisiveSince >= 2 && latest === "win" && previous === "win") {
+    adjustment = Math.min(adjustment + 100, 400);
+    decisiveSince = 0;
+  } else if (decisiveSince >= 2 && latest === "loss" && previous === "loss") {
+    adjustment = Math.max(adjustment - 100, -400);
+    decisiveSince = 0;
+  }
+  return { anchor: gameAnchor, adjustment, decisiveSince };
 }
 
 const RESULT_SV = { win: "vinst", loss: "förlust", draw: "remi" };
@@ -156,16 +183,33 @@ function createAdaptiveStore(dbPath) {
       "id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL, session_id TEXT NOT NULL, " +
       "game_index INTEGER NOT NULL, result TEXT NOT NULL, level INTEGER NOT NULL, " +
       "anchor INTEGER, adjustment INTEGER NOT NULL, challenge TEXT NOT NULL, " +
-      "plies INTEGER NOT NULL, ended_at INTEGER NOT NULL, " +
+      "plies INTEGER NOT NULL, ended_at INTEGER NOT NULL, reason TEXT, " +
+      "with_undo INTEGER NOT NULL DEFAULT 0, " +
       "UNIQUE (player_id, session_id, game_index))",
   );
   db.exec(
     "CREATE TABLE IF NOT EXISTS adaptive_state (" +
-      "player_id TEXT PRIMARY KEY, anchor INTEGER, adjustment INTEGER NOT NULL)",
+      "player_id TEXT PRIMARY KEY, anchor INTEGER, adjustment INTEGER NOT NULL, " +
+      "decisive_since INTEGER NOT NULL DEFAULT 0)",
   );
+  // Older databases gain the newer columns without touching stored rows.
+  for (const statement of [
+    "ALTER TABLE adaptive_games ADD COLUMN reason TEXT",
+    "ALTER TABLE adaptive_games ADD COLUMN with_undo INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE adaptive_state ADD COLUMN decisive_since INTEGER NOT NULL DEFAULT 0",
+  ]) {
+    try {
+      db.exec(statement);
+    } catch (error) {
+      if (!/duplicate column name/i.test(error instanceof Error ? error.message : String(error))) {
+        throw error;
+      }
+    }
+  }
   const insertStmt = db.prepare(
     "INSERT INTO adaptive_games (player_id, session_id, game_index, result, level, anchor, " +
-      "adjustment, challenge, plies, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "adjustment, challenge, plies, ended_at, reason, with_undo) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const recentStmt = db.prepare(
     "SELECT level, result, plies, ended_at FROM adaptive_games " +
@@ -175,10 +219,11 @@ function createAdaptiveStore(dbPath) {
     "SELECT result FROM adaptive_games WHERE player_id = ? AND anchor IS ? " +
       "AND result IN ('win', 'loss') ORDER BY id DESC LIMIT ?",
   );
-  const stateGetStmt = db.prepare("SELECT anchor, adjustment FROM adaptive_state WHERE player_id = ?");
+  const stateGetStmt = db.prepare("SELECT anchor, adjustment, decisive_since FROM adaptive_state WHERE player_id = ?");
   const stateSetStmt = db.prepare(
-    "INSERT INTO adaptive_state (player_id, anchor, adjustment) VALUES (?, ?, ?) " +
-      "ON CONFLICT(player_id) DO UPDATE SET anchor = excluded.anchor, adjustment = excluded.adjustment",
+    "INSERT INTO adaptive_state (player_id, anchor, adjustment, decisive_since) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT(player_id) DO UPDATE SET anchor = excluded.anchor, " +
+      "adjustment = excluded.adjustment, decisive_since = excluded.decisive_since",
   );
   return {
     recordResult(entry) {
@@ -195,6 +240,8 @@ function createAdaptiveStore(dbPath) {
           entry.challenge,
           entry.plies,
           entry.endedAt,
+          entry.reason ?? null,
+          entry.withUndo ? 1 : 0,
         ).lastInsertRowid,
       );
     },
@@ -211,11 +258,15 @@ function createAdaptiveStore(dbPath) {
     },
     getState() {
       const row = stateGetStmt.get("default");
-      if (row === undefined) return { anchor: null, adjustment: 0 };
-      return { anchor: row.anchor, adjustment: row.adjustment };
+      if (row === undefined) return { anchor: null, adjustment: 0, decisiveSince: 0 };
+      return {
+        anchor: row.anchor,
+        adjustment: row.adjustment,
+        decisiveSince: row.decisive_since ?? 0,
+      };
     },
     setState(state) {
-      stateSetStmt.run("default", state.anchor ?? null, state.adjustment);
+      stateSetStmt.run("default", state.anchor ?? null, state.adjustment, state.decisiveSince ?? 0);
     },
     close() {
       db.close();

@@ -138,6 +138,7 @@ function maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev, next }) 
       const stepped = adaptiveModule.adjustmentAfterGame({
         storedAnchor: current.anchor,
         storedAdjustment: current.adjustment,
+        storedDecisiveSince: current.decisiveSince,
         gameAnchor: next.adaptiveAnchor,
         recentDecisive: recent,
       });

@@ -105,6 +105,7 @@ describe("adjustmentAfterGame", () => {
     let state = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
       storedAdjustment: 0,
+      storedDecisiveSince: 1,
       gameAnchor: 1400,
       recentDecisive: ["win", "win"],
     });
@@ -112,6 +113,7 @@ describe("adjustmentAfterGame", () => {
     state = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
       storedAdjustment: 100,
+      storedDecisiveSince: 1,
       gameAnchor: 1400,
       recentDecisive: ["win", "win"],
     });
@@ -119,6 +121,7 @@ describe("adjustmentAfterGame", () => {
     const capped = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
       storedAdjustment: 400,
+      storedDecisiveSince: 1,
       gameAnchor: 1400,
       recentDecisive: ["win", "win"],
     });
@@ -129,6 +132,7 @@ describe("adjustmentAfterGame", () => {
     const state = adaptive.adjustmentAfterGame({
       storedAnchor: 1200,
       storedAdjustment: -300,
+      storedDecisiveSince: 1,
       gameAnchor: 1200,
       recentDecisive: ["loss", "loss"],
     });
@@ -151,17 +155,71 @@ describe("adjustmentAfterGame", () => {
     const reset = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
       storedAdjustment: 100,
+      storedDecisiveSince: 1,
       gameAnchor: 1600,
       recentDecisive: ["win", "loss"],
     });
-    assert.deepEqual([reset.anchor, reset.adjustment], [1600, 0]);
+    assert.deepEqual([reset.anchor, reset.adjustment, reset.decisiveSince], [1600, 0, 1]);
     const freshStreak = adaptive.adjustmentAfterGame({
       storedAnchor: 1400,
       storedAdjustment: 100,
+      storedDecisiveSince: 0,
       gameAnchor: 1600,
       recentDecisive: ["win", "win"],
     });
-    assert.deepEqual([freshStreak.anchor, freshStreak.adjustment], [1600, 100]);
+    assert.deepEqual([freshStreak.anchor, freshStreak.adjustment, freshStreak.decisiveSince], [1600, 0, 1]);
+  });
+
+  it("needs two new decisive games after a step: V,V,V stays, V,V,V,V steps", () => {
+    const first = adaptive.adjustmentAfterGame({
+      storedAnchor: 1400, storedAdjustment: 0, storedDecisiveSince: 1,
+      gameAnchor: 1400, recentDecisive: ["win", "win"],
+    });
+    assert.deepEqual([first.anchor, first.adjustment, first.decisiveSince], [1400, 100, 0]);
+    const second = adaptive.adjustmentAfterGame({
+      storedAnchor: 1400, storedAdjustment: 100, storedDecisiveSince: 0,
+      gameAnchor: 1400, recentDecisive: ["win", "win"],
+    });
+    assert.deepEqual([second.anchor, second.adjustment, second.decisiveSince], [1400, 100, 1]);
+    const third = adaptive.adjustmentAfterGame({
+      storedAnchor: 1400, storedAdjustment: 100, storedDecisiveSince: 1,
+      gameAnchor: 1400, recentDecisive: ["win", "win"],
+    });
+    assert.deepEqual([third.anchor, third.adjustment, third.decisiveSince], [1400, 200, 0]);
+  });
+
+  it("steps down again on V,V,F,F", () => {
+    const up = adaptive.adjustmentAfterGame({
+      storedAnchor: 1400, storedAdjustment: 0, storedDecisiveSince: 1,
+      gameAnchor: 1400, recentDecisive: ["win", "win"],
+    });
+    assert.deepEqual([up.anchor, up.adjustment, up.decisiveSince], [1400, 100, 0]);
+    const firstLoss = adaptive.adjustmentAfterGame({
+      storedAnchor: 1400, storedAdjustment: 100, storedDecisiveSince: 0,
+      gameAnchor: 1400, recentDecisive: ["loss", "win"],
+    });
+    assert.deepEqual(
+      [firstLoss.anchor, firstLoss.adjustment, firstLoss.decisiveSince],
+      [1400, 100, 1],
+    );
+    const secondLoss = adaptive.adjustmentAfterGame({
+      storedAnchor: 1400, storedAdjustment: 100, storedDecisiveSince: 1,
+      gameAnchor: 1400, recentDecisive: ["loss", "loss"],
+    });
+    assert.deepEqual(
+      [secondLoss.anchor, secondLoss.adjustment, secondLoss.decisiveSince],
+      [1400, 0, 0],
+    );
+  });
+
+  it("treats a missing streak count as a fresh streak", () => {
+    const state = adaptive.adjustmentAfterGame({
+      storedAnchor: 1400,
+      storedAdjustment: 100,
+      gameAnchor: 1400,
+      recentDecisive: ["win", "win"],
+    });
+    assert.deepEqual([state.anchor, state.adjustment, state.decisiveSince], [1400, 100, 1]);
   });
 
   it("ignores draws and games without an anchor", () => {
@@ -197,7 +255,7 @@ describe("adaptive store", () => {
   });
 
   it("starts with a null anchor and zero adjustment", () => {
-    assert.deepEqual(store.getState(), { anchor: null, adjustment: 0 });
+    assert.deepEqual(store.getState(), { anchor: null, adjustment: 0, decisiveSince: 0 });
     assert.deepEqual(store.recentGames(20), []);
   });
 
@@ -257,8 +315,8 @@ describe("adaptive store", () => {
   });
 
   it("round-trips the tuning state", () => {
-    store.setState({ anchor: 1600, adjustment: -200 });
-    assert.deepEqual(store.getState(), { anchor: 1600, adjustment: -200 });
+    store.setState({ anchor: 1600, adjustment: -100, decisiveSince: 1 });
+    assert.deepEqual(store.getState(), { anchor: 1600, adjustment: -100, decisiveSince: 1 });
   });
 });
 
