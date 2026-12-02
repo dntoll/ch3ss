@@ -765,9 +765,12 @@ shown before the move, and whether the move was later undone.
 
 A move is clean when no tips or help layers were visible, no hover
 preview had been shown, no hint had been shown before the move,
-and the move was not undone. All moves are stored; only clean moves feed
-the profile. Aborted games count: every clean move is a datapoint.
-Storage is SQLite in data/player_profile.db,
+the move was not undone, and it was not played directly after an undo
+(afterUndo, set server-side when the pre-move position has a redo
+branch: the player has seen the consequence of the undone move).
+Stored rows are never changed by this rule. All moves are stored; only
+clean moves feed the profile. Aborted games count: every clean move is a
+datapoint. Storage is SQLite in data/player_profile.db,
 same style as the sessions, surviving restarts.
 
 Tips that dirty a move: Hints (control tints plus attacker counts, with
@@ -875,8 +878,9 @@ material skill plus a winning capture, instruction wording, no internal
 keys, cache key changes with the profile),
 tests/server_profile.test.js (integration: clean moves stored and
 analysed with multipv 1 depth 10 off the critical path, visible layer
-and undone move not clean, shown hover preview not clean, undo during
-analysis stays unclean, aborted games count, malformed flags rejected,
+and undone move not clean, move after undo not clean while the next can
+be, shown hover preview not clean, undo during analysis stays unclean,
+aborted games count, malformed flags rejected,
 computer moves never recorded, rebuild determinism, memory fallback with
 warning and storage field, hover migration idempotent,
 GET /api/profile),
@@ -889,48 +893,74 @@ flags and coachShown).
 
 The computer can play as adaptive Maia ("Maia – anpassad efter min
 profil") instead of a fixed engine. When a vs-computer game starts, the
-server picks the nearest Maia level (600–2600, ties up) to anchor +
-result adjustment + challenge, where the anchor is the profile rating
-estimate, the adjustment is +200 after two straight wins or −200 after
-two straight losses (draws do not count, capped at ±400 from the anchor
-and reset when the anchor moves a full level), and the challenge setting
-adds −200 for Lättare, +0 for Jämn (default), or +200 for Svårare. With
-too little profile data (under 20 clean moves) the manual Maia rating is
-used and the game says so. The picked level is baked into the game's Maia
-rating so every engine path keeps working unchanged, and it stays fixed
-for the whole game, including undo and redo.
+server picks the nearest Maia level on the 100-grid (600, 700, …,
+2600; ties up) to anchor + result adjustment + challenge, where the
+anchor is the profile rating estimate (which keeps its own 200-grid),
+the adjustment moves one 100-step on two straight decisive games
+(+100 for two wins, −100 for two losses; draws do not count), capped at
+±400 from the anchor and reset when the anchor moves a full level, and
+the challenge setting adds −100 for Lättare, +0 for Jämn (default), or
++100 for Svårare. The fine grid is used because the Maia3 model answers
+differently at 100-steps (measured: distinct top moves and shifting top
+probabilities at 600/700/800). With too little profile data (under 20
+clean moves) the manual Maia rating is used and the game says so. The
+picked level is baked into the game's Maia rating so every engine path
+keeps working unchanged, and it stays fixed for the whole game,
+including undo and redo.
+After an adjustment the streak restarts: the next step needs two NEW
+decisive games at the current anchor, counted as decisive games since
+the last adjustment in adaptive_state (older states without the count
+start a fresh streak).
 The game view names the picked level and its reason at game start, e.g.
-"Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag)". A
-finished adaptive game (checkmate or stalemate; abandoned games and
-games ended before the first move do not count) records result, level,
-anchor, adjustment, challenge, plies, and time in data/adaptive.db — a
-new file, existing data untouched. A same-session undo followed by redo
-records only once. The profile page gains a Motståndare section with the
-last games' picked levels and results plus how the next level is
-computed, all in plain words with no internal keys. The coach feedback
-names an adaptive opponent as a plain fact. New games carry a challenge
+"Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag)", in the
+same font and style as the status line. A finished adaptive game
+(checkmate, stalemate, resignation, or abandonment; games ended before
+the first move do not count) records result, level, anchor, adjustment,
+challenge, plies, time, reason (resigned/abandoned), and whether the
+player used undo in data/adaptive.db — a new file, existing data
+untouched. A same-session undo followed by redo records only once. The
+"Ge upp" button in adaptive games (enabled once a move is played) asks
+"Ge upp partiet? Det räknas som förlust." and resigns through the
+server, recorded as a loss with reason "resigned". Starting a new game
+(or via the menu) while an adaptive game is on with 4+ own moves asks
+"Partiet pågår. Avbryta och räkna det som förlust?" (Ja/Fortsätt
+spela) and, on Ja, records the old game as a loss with reason
+"abandoned". A game with undo is flagged "med ångra": a loss still
+counts, but a win or draw with undo moves neither the adjustment nor
+the streak and does not break a loss streak (undo wins stay out of the
+streak pair). The profile page gains a Motståndare section with the
+last games' picked levels and results — e.g. "Maia 1300 – förlust
+(uppgivet, med ångra)" — plus how the next level is computed, all in
+plain words with no internal keys. The coach feedback names an
+adaptive opponent as a plain fact. New games carry a challenge
 (default Jämn); unknown challenges and opponents are rejected with 400.
 The challenge is saved with the game; old saves default to even. No
 engine work is involved in picking the level.
 
 Covered by: tests/adaptive.test.js (nearest level with ties up and
 clamping, fallback without an anchor, adjustment steps and caps, reset
-on anchor move, draw handling, invalid results rejected, store
-round-trips and newest-first listings, summaries and explanations),
+on anchor move, streak restart needing two new decisive games,
+undo-win handling, reason/undo storage and filtering, summaries and
+explanations),
 tests/server_adaptive.test.js (fallback level baked in at game start,
 level fixed across move and undo, finished mates recorded, abandoned
-and pre-move games ignored, redo-after-undo recorded once, two-player
-stays manual, invalid input rejected),
+and pre-move games ignored unless 4+ own moves, resign and abandon
+recorded as losses with reasons, two abandons step down, redo-after-undo
+recorded once, undo flag on finished games, two-player stays manual,
+invalid input rejected),
 tests/controller.test.ts (adaptive setup round-trips through saves, old
 saves default to an even manual game, picked level note and challenge
 sync on boot),
 tests/thin_client.test.ts (picked level and reason shown for a new
-adaptive game, challenge sent with the move, no internal keys),
+adaptive game, challenge sent with the move, resign and abandon
+confirmations with Ja/Fortsätt spela, no internal keys),
 tests/profile_page.test.ts (Motståndare section with levels, results,
-and reasons; skipped without adaptive data),
+reasons, and undo flags; skipped without adaptive data),
 tests/opponent.test.ts (maia-adaptive parses as itself, challenge
 parsing defaults to even),
-tests/coach_feedback.test.js (adaptive opponent named as plain fact).
+tests/coach_feedback.test.js (adaptive opponent named as plain fact),
+tests/view.test.ts (give-up button visibility, confirmation dialog,
+resigned status text, board track locking, adaptive note styling).
 
 ## coverage_report
 

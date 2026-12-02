@@ -537,6 +537,25 @@ describe("page layout", () => {
     assert.match(board[1], /top\s*:\s*0/);
   });
 
+  it("locks the board tracks so glyphs never push it over the panels below", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const board = css.match(/#board\s*\{([^}]*)\}/);
+    assert.ok(board, "#board rule exists");
+    assert.match(board[1], /grid-template-columns\s*:\s*repeat\(\s*8\s*,\s*minmax\(\s*0\s*,\s*1fr\s*\)\s*\)/);
+    assert.match(board[1], /grid-template-rows\s*:\s*repeat\(\s*8\s*,\s*minmax\(\s*0\s*,\s*1fr\s*\)\s*\)/);
+    const roomy = css.match(/#board\.roomy\s+\.piece\s*\{([^}]*)\}/);
+    assert.ok(roomy, "#board.roomy .piece rule exists");
+    assert.match(roomy[1], /font-size\s*:\s*clamp\(\s*38px\s*,\s*9\.5vmin\s*,\s*60px\s*\)/);
+  });
+
+  it("styles the adaptive note like the status line", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const note = css.match(/#adaptive-note\s*\{([^}]*)\}/);
+    assert.ok(note, "#adaptive-note rule exists");
+    assert.match(note[1], /font-family\s*:\s*system-ui\s*,\s*sans-serif/);
+    assert.match(note[1], /font-size\s*:\s*18px/);
+  });
+
   it("styles the captured panel", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     assert.match(css, /#captured\s*\{[^}]*\}/);

@@ -276,7 +276,9 @@ async function computerReply(modules, backends, state) {
     const { skill, movetimeMs } = stockfishModule.levelToPlay(state.aiLevel);
     const played = await backends.stockfish.play(fen, { skill, movetimeMs });
     uci = played.move;
-  } else if (state.opponent === "maia") {
+  } else if (state.opponent === "maia" || state.opponent === "maia-adaptive") {
+    // The adaptive choice is baked into maiaRating at game start; replies
+    // use the Maia engine like a manual Maia game.
     uci = await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 });
   } else {
     fail("INVALID", `unknown opponent ${state.opponent}`);

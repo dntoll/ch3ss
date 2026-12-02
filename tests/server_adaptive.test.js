@@ -133,6 +133,19 @@ describe("server adaptive games", () => {
     assert.equal(undone.state.adaptiveLevel, 1200);
   });
 
+  it("answers adaptive games with the picked Maia level", async () => {
+    await newGame({ opponent: "maia-adaptive", maiaRating: 1500 });
+    await move("e2", "e4");
+    const reply = await handle({ method: "POST", url }, store, { type: "computerMove" });
+    assert.equal(reply.status, 200);
+    const state = JSON.parse(reply.body).state;
+    assert.equal(state.turn, "white");
+    assert.equal(state.adaptive, true);
+    // No profile data: the manual rating is picked and baked in.
+    assert.equal(state.adaptiveLevel, 1500);
+    assert.equal(state.maiaRating, 1500);
+  });
+
   it("records a finished adaptive game with level, anchor, and adjustment", async () => {
     await newGame();
     await move("f2", "f4");

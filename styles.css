@@ -14,7 +14,11 @@ body {
 
 #board {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  /* REQ: square_tiles - locked tracks: a wide piece glyph may overpaint
+     its square, but it must never resize the grid and push the board
+     over the panels below. */
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
   width: min(92vmin, 512px);
   aspect-ratio: 1 / 1;
   /* REQ: turn_display - the board locks to the top of the page while the
@@ -30,6 +34,8 @@ body {
   place-items: center;
   aspect-ratio: 1 / 1;
   position: relative;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* REQ: board_coordinates */
@@ -241,6 +247,17 @@ body {
 
 /* REQ: game_end, turn_display */
 #status {
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 18px;
+  text-align: center;
+  min-height: 1.5em;
+}
+
+/* REQ: adaptive_opponent - the picked-level note reads like the status
+   line: same font and style. A separate rule so the #status rule keeps
+   its shape. */
+#adaptive-note {
   color: #f7f7f7;
   font-family: system-ui, sans-serif;
   font-size: 18px;
@@ -576,7 +593,8 @@ section#screen-menu {
 }
 
 /* REQ: piece_size - no red-green tint means room for bigger glyphs; the
-   board carries the roomy class exactly when control hints are off. */
+   board carries the roomy class exactly when control hints are off. The
+   60px cap keeps the widest glyph inside a square of a 512px board. */
 #board.roomy .piece {
-  font-size: clamp(38px, 9.5vmin, 68px);
+  font-size: clamp(38px, 9.5vmin, 60px);
 }
