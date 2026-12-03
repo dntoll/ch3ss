@@ -36,7 +36,7 @@ stated as “No open issues.”
 
 ## Work report
 
-Before handing off finished work, update and commit
+Before handing off finished work, update the local file
 `.trumpet/commit-report.md` with an overview of the latest work. Summarize
 what changed, what was verified and with what result, and what remains
 unfinished or unverified. Reference the open issues file when relevant.
@@ -145,6 +145,10 @@ with the other screenshots visible.
 }
 ```
 
-Version the manifests, screenshots, requirements, and reports in Git.
-Trumpet reads them from the inspected commit. Run tests and capture screenshots
-locally using the project's own tools.
+Version the manifests, screenshots, requirements, and open issues in Git.
+Keep the work report and test report local in the checkout. The build service
+copies them to its local report store and associates them with the resulting
+commit. For manual work on Trumpet itself, run
+`node --env-file-if-exists=.env src/collect-reports.ts` from the checkout
+after committing. Run tests and capture screenshots locally using the
+project's own tools.
