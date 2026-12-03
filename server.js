@@ -250,6 +250,9 @@ const TRUMPET_PORT = 3400;
 const TRUMPET_DIR = path.join(__dirname, ".local-tools", "trumpet");
 const TRUMPET_RESTART_CONTROL = path.join(__dirname, ".trumpet-state", "restart-control");
 const TRUMPET_MAX_BODY = 25 * 1024 * 1024;
+// The process group id of the running Trumpet, so a new host server can stop
+// one that a previous host process left behind (e.g. killed without cleanup).
+const TRUMPET_PIDFILE = path.join(__dirname, ".trumpet-state", "trumpet.pid");
 
 function isTrumpetPath(url) {
   const pathname = url.split("?")[0];
@@ -294,9 +297,42 @@ function handleTrumpetRoute(req, res) {
 
 let trumpetChild = null;
 
+// REQ: trumpet_hosting - a Trumpet left behind by an earlier host process
+// (same pidfile, cwd in the Trumpet install) is stopped before a new one
+// starts; otherwise the new one dies on the busy port and the old version
+// keeps serving. Returns true when one was stopped.
+function stopStaleTrumpet() {
+  let pid = 0;
+  try {
+    pid = Number(fs.readFileSync(TRUMPET_PIDFILE, "utf8").trim());
+  } catch {
+    return false;
+  }
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  let cwd = "";
+  try {
+    cwd = fs.readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    return false;
+  }
+  if (cwd !== TRUMPET_DIR) return false;
+  try {
+    process.kill(-pid, "SIGKILL");
+    console.log(`Stopped a Trumpet left behind by an earlier server (pgid ${pid})`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function startTrumpet() {
   if (!fs.existsSync(TRUMPET_DIR)) {
     console.log("Trumpet is not installed, skipping");
+    return;
+  }
+  if (stopStaleTrumpet()) {
+    // Give the kernel a moment to release the port.
+    setTimeout(startTrumpet, 1000);
     return;
   }
   trumpetChild = spawn("npm", ["start"], {
@@ -306,6 +342,11 @@ function startTrumpet() {
     detached: true,
   });
   const me = trumpetChild;
+  try {
+    fs.writeFileSync(TRUMPET_PIDFILE, `${me.pid}\n`);
+  } catch {
+    // Without the pidfile only the exit handlers below stop it.
+  }
   me.on("exit", (code, signal) => {
     console.log(`Trumpet exited code=${code} signal=${signal}`);
     if (trumpetChild === me) trumpetChild = null;
@@ -424,7 +465,21 @@ function createServer() {
   return http.createServer(requestHandler);
 }
 
+// REQ: trumpet_hosting - Trumpet runs in its own process group, so it does
+// not get the host's signals. Stop it when the host stops (node --watch
+// restarts with SIGTERM, Ctrl-C sends SIGINT).
+function stopTrumpetWithHost() {
+  if (trumpetChild !== null) killTrumpet(trumpetChild, "SIGTERM");
+}
+
 if (require.main === module) {
+  process.on("exit", stopTrumpetWithHost);
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+    process.on(signal, () => {
+      stopTrumpetWithHost();
+      process.exit(0);
+    });
+  }
   startTrumpet();
   watchTrumpetRestart();
   createServer().listen(PORT, HOST, () => {

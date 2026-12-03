@@ -266,7 +266,13 @@ route is unreachable when the backend is down (502). Trumpet's
 `restart` control file (`.trumpet-state/restart-control`) is watched: on
 request only the Trumpet subprocess restarts, never the host. Trumpet
 paths share the host's private-network protection; Trumpet itself rejects
-writes whose `Origin` does not match `Host`.
+writes whose `Origin` does not match `Host`. Trumpet runs in its own
+process group, so the host stops it when the host itself stops (SIGTERM,
+SIGINT, SIGHUP, exit), and a new host stops a Trumpet left behind by an
+earlier one (pgid in `.trumpet-state/trumpet.pid`, cwd in the Trumpet
+install) before starting its own; otherwise the new Trumpet dies on the
+busy port while the old version keeps serving. Verified manually
+(SIGTERM and SIGKILL of the host under `node --watch`).
 
 Covered by: tests/server.test.js.
 
