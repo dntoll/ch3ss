@@ -66,7 +66,7 @@ both reports. Keep secrets and private data out of both files.
   test and coverage tools. Record the measured line counts in the report.
 - After each local test run, write a UTF-8 JSON report to
   `.trumpet/test-report.json` relative to the repository root, even if tests
-  fail. Track the report in Git.
+  fail. Keep the report out of Git.
 - Set `schemaVersion` to `1`, `commit` to the full Git commit ID checked out
   for the run, and `dirty` to whether the working tree or index contained
   uncommitted changes when the run started.
