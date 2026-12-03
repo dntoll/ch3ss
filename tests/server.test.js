@@ -70,6 +70,32 @@ describe("client version", () => {
   });
 });
 
+// REQ: trumpet_hosting
+describe("trumpet hosting", () => {
+  it("redirects /trumpet to /trumpet/", async () => {
+    const seen = await handle({ method: "GET", url: "/trumpet" });
+    assert.equal(seen.status, 308);
+    assert.equal(seen.headers["Location"], "/trumpet/");
+  });
+
+  it("keeps the query string on the /trumpet redirect", async () => {
+    const seen = await handle({ method: "GET", url: "/trumpet?x=1" });
+    assert.equal(seen.status, 308);
+    assert.equal(seen.headers["Location"], "/trumpet/?x=1");
+  });
+
+  it("answers 502 when the Trumpet backend is down", async () => {
+    const seen = await handle({
+      method: "GET",
+      url: "/trumpet/",
+      headers: {},
+      on() {},
+      pipe() {},
+    });
+    assert.equal(seen.status, 502);
+  });
+});
+
 // The sandbox blocks listening sockets, so the handler is exercised directly
 // with fake request/response objects instead of HTTP.
 function handle(req) {
@@ -81,6 +107,10 @@ function handle(req) {
       writeHead(status, headers) {
         res.status = status;
         res.headers = headers;
+      },
+      write(data) {
+        res.body += data ?? "";
+        return true;
       },
       end(data) {
         res.body += data ?? "";

@@ -8,3 +8,8 @@ logs/
 .DS_Store
 Thumbs.db
 .devserver/
+/.local-tools/
+/.trumpet-state/
+/.tmp/
+/.trumpet/test-report.json
+/.trumpet/commit-report.md

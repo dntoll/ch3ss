@@ -2,6 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { spawn } = require("node:child_process");
 
 const { createStore } = require("./server/sessions.js");
 const { createRateLimiter } = require("./server/ratelimit.js");
@@ -240,7 +241,130 @@ function handleSessionRoute(route, req, res, store) {
   );
 }
 
+// REQ: trumpet_hosting - Trumpet runs as a subprocess on loopback; the
+// host keeps the public port and proxies /trumpet/ (path, query, method,
+// body, Host and Origin preserved). /trumpet without slash redirects.
+const TRUMPET_HOST = "127.0.0.1";
+const TRUMPET_PORT = 3400;
+const TRUMPET_DIR = path.join(__dirname, ".local-tools", "trumpet");
+const TRUMPET_RESTART_CONTROL = path.join(__dirname, ".trumpet-state", "restart-control");
+const TRUMPET_MAX_BODY = 25 * 1024 * 1024;
+
+function isTrumpetPath(url) {
+  const pathname = url.split("?")[0];
+  return pathname === "/trumpet" || pathname === "/trumpet/" || pathname.startsWith("/trumpet/");
+}
+
+function handleTrumpetRoute(req, res) {
+  const url = req.url;
+  if (!isTrumpetPath(url)) return false;
+  const queryIndex = url.indexOf("?");
+  const query = queryIndex === -1 ? "" : url.slice(queryIndex);
+  if (url.split("?")[0] === "/trumpet") {
+    res.writeHead(308, { Location: `/trumpet/${query}`, "Cache-Control": "no-store" });
+    res.end();
+    return true;
+  }
+  const proxy = http.request(
+    {
+      host: TRUMPET_HOST,
+      port: TRUMPET_PORT,
+      method: req.method,
+      path: url,
+      headers: { ...req.headers, connection: "close" },
+    },
+    (proxyRes) => {
+      res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      proxyRes.pipe(res);
+    },
+  );
+  proxy.on("error", () => {
+    if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" });
+    res.end("Trumpet is not running\n");
+  });
+  let size = 0;
+  req.on("data", (chunk) => {
+    size += chunk.length;
+    if (size > TRUMPET_MAX_BODY) proxy.destroy(new Error("body too large"));
+  });
+  req.pipe(proxy);
+  return true;
+}
+
+let trumpetChild = null;
+
+function startTrumpet() {
+  if (!fs.existsSync(TRUMPET_DIR)) {
+    console.log("Trumpet is not installed, skipping");
+    return;
+  }
+  trumpetChild = spawn("npm", ["start"], {
+    cwd: TRUMPET_DIR,
+    env: { ...process.env, PORT: String(TRUMPET_PORT) },
+    stdio: ["ignore", "inherit", "inherit"],
+    detached: true,
+  });
+  const me = trumpetChild;
+  me.on("exit", (code, signal) => {
+    console.log(`Trumpet exited code=${code} signal=${signal}`);
+    if (trumpetChild === me) trumpetChild = null;
+  });
+}
+
+function killTrumpet(child, signal) {
+  try {
+    if (child.pid !== undefined) process.kill(-child.pid, signal);
+    else child.kill(signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+function restartTrumpet() {
+  const old = trumpetChild;
+  trumpetChild = null;
+  if (old === null) {
+    startTrumpet();
+    return;
+  }
+  old.once("exit", () => startTrumpet());
+  killTrumpet(old, "SIGTERM");
+  setTimeout(() => {
+    if (old.exitCode === null && old.signalCode === null) killTrumpet(old, "SIGKILL");
+  }, 5000).unref?.();
+}
+
+function watchTrumpetRestart() {
+  try {
+    fs.mkdirSync(path.dirname(TRUMPET_RESTART_CONTROL), { recursive: true });
+  } catch {
+    return;
+  }
+  fs.watchFile(TRUMPET_RESTART_CONTROL, { interval: 2000 }, (curr, prev) => {
+    if (curr.mtimeMs === prev.mtimeMs) return;
+    let content = "";
+    try {
+      content = fs.readFileSync(TRUMPET_RESTART_CONTROL, "utf8");
+    } catch {
+      return;
+    }
+    if (content.trim() !== "restart") return;
+    console.log("Trumpet requested a restart");
+    restartTrumpet();
+    try {
+      fs.writeFileSync(TRUMPET_RESTART_CONTROL, "ok\n");
+    } catch {
+      // The next restart request overwrites the file again.
+    }
+  });
+}
+
 function requestHandler(req, res, store, limiter) {
+  if (handleTrumpetRoute(req, res)) return;
   // REQ: player_profile - debug JSON endpoint: the deterministic profile
   // over the analysed clean moves. No UI change in this phase besides this.
   if (req.url === "/api/profile" && req.method === "GET") {
@@ -300,6 +424,8 @@ function createServer() {
 }
 
 if (require.main === module) {
+  startTrumpet();
+  watchTrumpetRestart();
   createServer().listen(PORT, HOST, () => {
     console.log(`Listening on http://${HOST}:${PORT}`);
     console.log(`Client version ${computeVersion()}`);

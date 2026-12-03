@@ -248,11 +248,27 @@ client version, the game session API (see server_sessions), the
 engine analysis endpoint (see stockfish_engine), and the session
 feedback endpoint (see coach_feedback). Apart from the session
 game logic, analysis, and engines it holds no game logic. Browser engine
-assets (`/stockfish`, `/maia`) are no longer served since phase 3. All
+assets (`/stockfish`, `/maia`) are no longer served since phase 3. The
+only exception is the Trumpet control UI (see trumpet_hosting), which is
+proxied, not served as static files. All
 responses are served uncached so a reloaded client always shows the
 newest page, styles, and scripts.
 
 Covered by: tests/server.test.js, tests/coach.test.js, tests/server_sessions.test.js, tests/server_analysis.test.js, tests/client_bundle.test.js.
+
+## trumpet_hosting
+
+The host keeps the public port and starts Trumpet (`.local-tools/trumpet`)
+as a subprocess on loopback (`127.0.0.1:3400`). `/trumpet` redirects to
+`/trumpet/`; `/trumpet/` and all subpaths are proxied with path, query,
+method, body, `Host`, and `Origin` preserved, before any other route. The
+route is unreachable when the backend is down (502). Trumpet's
+`restart` control file (`.trumpet-state/restart-control`) is watched: on
+request only the Trumpet subprocess restarts, never the host. Trumpet
+paths share the host's private-network protection; Trumpet itself rejects
+writes whose `Origin` does not match `Host`.
+
+Covered by: tests/server.test.js.
 
 ## session_persistence
 
