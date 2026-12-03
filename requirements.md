@@ -722,8 +722,9 @@ follow/clear/reload behavior).
 
 ## menu_screens
 
-The game view no longer holds every control. A main menu offers Start new
-game, Continue game (only with a running game), Settings, and About; a
+The game view no longer holds every control. A main menu titled "ch3ss ♙"
+offers Start new game, Continue game (only with a running game), Settings,
+and About; a
 setup screen groups side, opponent, level, and rating under labeled
 sections ("Who plays" for side; "Computer strength" for opponent, level,
 and rating) above the new-game button; menu buttons, titles, and the
@@ -739,7 +740,8 @@ resets the position but keeps every UI preference.
 
 Covered by: tests/screens.test.ts, tests/thin_client.test.ts (initial menu, navigation, continue
 visibility, setup starts the game, settings survive new games),
-tests/view.test.ts (setup and settings grouping, group styling, menu contrast).
+tests/view.test.ts (setup and settings grouping, group styling, menu contrast,
+menu title).
 
 ## takeback
 
