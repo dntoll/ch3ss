@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Continue with TRUMPET.md for the shared requirements, testing, reporting, and documentation instructions.
+Continue with `.local-tools/trumpet/instructions/contract.md` and the practices in `.local-tools/trumpet/instructions/practices/` for the shared requirements, testing, reporting, and documentation instructions. They follow the running Trumpet version. There is no `TRUMPET.md` in this project.
 
 Project: chess app.
 
@@ -37,6 +37,7 @@ Project: chess app.
 
 ## Test reports
 
-- Format and rules: see TRUMPET.md. Regenerate the report with
+- Format and rules: see `.local-tools/trumpet/instructions/practices/03-test-report.md`
+  and `04-line-coverage.md`. Regenerate the report with
   `npm run test:report`; `npm run coverage` only prints the coverage table
   without writing the report.
