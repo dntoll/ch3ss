@@ -734,12 +734,15 @@ switch; "Hints" for the hint toggles; "Layers" for pins, hanging,
 threats, and overload; "Engine advice" for the Stockfish, Maia, coach,
 and coach-debug rows); menu buttons sit centered on every menu; about
 holds the licenses and credits; the game view keeps the Turn board
-button. Every screen except the menu goes back to it. Starting a new game
+button. Every screen except the menu goes back to it. The profile screen
+keeps its Menu button at the top, sticky, so the way back stays visible
+without scrolling past the profile. Starting a new game
 resets the position but keeps every UI preference.
 
 Covered by: tests/screens.test.ts, tests/thin_client.test.ts (initial menu, navigation, continue
 visibility, setup starts the game, settings survive new games),
-tests/view.test.ts (setup and settings grouping, group styling, menu contrast).
+tests/view.test.ts (setup and settings grouping, group styling, menu contrast),
+tests/profile_menu_layout.test.js (profile Menu button at the top, sticky).
 
 ## takeback
 
