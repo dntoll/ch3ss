@@ -645,6 +645,17 @@ describe("setup grouping", () => {
   });
 });
 
+// REQ: menu_screens - the main menu title reads "ch3ss ♙".
+describe("menu title", () => {
+  it("titles the main menu ch3ss ♙", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const menuAt = html.indexOf('id="screen-menu"');
+    assert.ok(menuAt !== -1);
+    const menu = html.slice(menuAt, html.indexOf("</section>", menuAt));
+    assert.match(menu, /<h1>ch3ss ♙<\/h1>/);
+  });
+});
+
 // REQ: menu_screens - menu buttons, headings, and footer stay readable on
 // the dark page: explicit colors with WCAG AA contrast (4.5:1), and a
 // declared dark color scheme so native controls render consistently.
