@@ -57,6 +57,11 @@ export type ThinClientOptions = Omit<
   // REQ: coach_feedback - debug view (toggle plus prompt/answer panel).
   readonly coachDebugElement?: ElementLike | null;
   readonly debugPanelElement?: ElementLike | null;
+  // REQ: robustness - every server call (profile on the menus; tips and
+  // feedback in the game) goes through this fetch so the production
+  // client can wire it to the reconnect watch and the offline banner
+  // shows wherever the user is. Defaults to the global fetch.
+  readonly fetchFn?: typeof fetch;
 };
 
 // REQ: menu_screens - one visible screen at a time; every screen except
@@ -83,6 +88,7 @@ export function startClientGame(
   // server clears per-position hint data on every action.
   const evalJournal = loadEvalJournal(viewStorage);
 
+  const netFetch: typeof fetch = options.fetchFn ?? fetch;
   const persistPrefs = (): void => {
     if (viewStorage) saveViewPrefs(viewStorage, viewPrefsOf(game));
   };
@@ -228,7 +234,7 @@ export function startClientGame(
     if (game.feedbackFen === fen && game.feedbackText !== null) return;
     if (feedbackFlight === fen) return;
     feedbackFlight = fen;
-    void fetchSessionFeedback(fetch, options.initial.id).then((answer) => {
+    void fetchSessionFeedback(netFetch, options.initial.id).then((answer) => {
       if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (analysis.fen !== fen) return;
@@ -753,7 +759,7 @@ export function startClientGame(
       const flight = `${fen}|${level}`;
       if (tipFlight === flight) return;
       tipFlight = flight;
-      void fetchSessionHint(fetch, options.initial.id, level).then((answer) => {
+      void fetchSessionHint(netFetch, options.initial.id, level).then((answer) => {
         if (tipFlight === flight) tipFlight = null;
         if (answer === null) return;
         if (tipFen() !== fen) return;
@@ -792,7 +798,7 @@ export function startClientGame(
   // /api/profile and renders it read-only.
   if (options?.profileButtonElement) {
     const button = options.profileButtonElement;
-    const loadProfile = options.getProfile ?? fetchProfilePayload;
+    const loadProfile = options.getProfile ?? ((): Promise<ProfilePayload | null> => fetchProfilePayload(netFetch));
     button.addEventListener("click", () => {
       showScreen("profile");
       if (options?.profileElement) {

@@ -558,9 +558,14 @@ native pool caps concurrent Stockfish processes at 2, every search has a
 thinking-time cap, and a superseded search resolves to 409.
 The client notices when the server stops answering: any completed HTTP
 answer counts as reachable, only a network failure counts as down. A
-yellow banner says so plainly and probing continues every 5 s; on
+yellow banner says so plainly on the menus and in the game (it lives at
+the top level of the page, outside every screen, and also shows when the
+first server answer never arrives) and probing continues every 5 s; on
 reconnect the page reloads from the server-owned position, so no game is
-lost (view setup survives in localStorage). Measured server response
+lost (view setup survives in localStorage). Every client server call
+(game actions, engine analysis, tips, feedback, the profile menu and the
+version poll) shares the watched fetch, so a failure anywhere raises the
+banner wherever the user is. Measured server response
 times on this host (2 CPUs, native Stockfish 17, onnxruntime-node;
 single samples): new session with render payload ~2 ms, human move with
 fresh payload ~260 ms, classic engine reply ~instant, Stockfish level-3
@@ -571,7 +576,9 @@ uncached / ~1 ms cached.
 Covered by: tests/server_ratelimit.test.js (unit: budget, per-session
 isolation, window rollover; HTTP: 429 with body), tests/reconnect.test.ts
 (quiet while reachable, down-announce once, background poll, up-reload,
-success recovery), tests/client_bundle.test.js (no engine code paths
+success recovery), tests/thin_client.test.ts (profile and tips go
+through the injected fetch so menu and game failures reach the watch),
+tests/client_bundle.test.js (no engine code paths
 that could stall the client).
 
 ## coach_feedback

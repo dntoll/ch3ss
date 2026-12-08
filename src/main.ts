@@ -33,6 +33,25 @@ function getStorage(): StorageLike | undefined {
   }
 }
 
+// REQ: robustness - any completed HTTP answer means the server is
+// reachable; only a network failure counts as down. The banner lives at
+// the top level of the page so it shows on the menus and in the game,
+// and on reconnect the page reloads from the server-owned position, so
+// no game is lost.
+const banner = document.getElementById("conn-banner");
+const OFFLINE_TEXT =
+  "Servern svarar inte. Partiet ligger kvar på servern – försöker ansluta igen…";
+const showBanner = (text: string | null): void => {
+  if (banner === null) return;
+  if (text === null) {
+    banner.setAttribute("hidden", "");
+    banner.textContent = "";
+  } else {
+    banner.removeAttribute("hidden");
+    banner.textContent = text;
+  }
+};
+
 function showOffline(): void {
   root.textContent = "";
   const notice = document.createElement("p");
@@ -53,32 +72,19 @@ async function boot(): Promise<void> {
   if (session === null || session.analysis == null) {
     // REQ: server_sessions - without a server answer there is no game to
     // render (the server owns every position); retry until it answers.
-    // Visible reconnect handling arrives with robustness (phase 5).
+    // REQ: robustness - the banner shows even before the first answer,
+    // so the menus say plainly that the server cannot be reached.
     showOffline();
+    showBanner(OFFLINE_TEXT);
     setTimeout(() => void boot(), 5000);
     return;
   }
+  showBanner(null);
   const sessionId = session.id;
-  // REQ: robustness - any completed HTTP answer means the server is
-  // reachable; only a network failure counts as down. The banner says so
-  // plainly, and on reconnect the page reloads from the server-owned
-  // position, so no game is lost.
-  const banner = document.getElementById("conn-banner");
-  const showBanner = (text: string | null): void => {
-    if (banner === null) return;
-    if (text === null) {
-      banner.setAttribute("hidden", "");
-      banner.textContent = "";
-    } else {
-      banner.removeAttribute("hidden");
-      banner.textContent = text;
-    }
-  };
   const watch = createReconnect({
     probe: async () =>
       (await fetchSessionState(fetch, sessionId).catch(() => null)) !== null,
-    onDown: () =>
-      showBanner("Servern svarar inte. Partiet ligger kvar på servern – försöker ansluta igen…"),
+    onDown: () => showBanner(OFFLINE_TEXT),
     onUp: () => {
       showBanner(null);
       location.reload();
@@ -107,6 +113,9 @@ async function boot(): Promise<void> {
       if (answer === null || answer.fen !== fen) return null;
       return answer;
     },
+    // REQ: robustness - tips, feedback and the profile menu share the
+    // watched fetch, so their failures raise the offline banner too.
+    fetchFn: watchedFetch,
     viewStorage: storage,
     statusElement: document.getElementById("status"),
     capturedElement: document.getElementById("captured"),
