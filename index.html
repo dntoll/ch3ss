@@ -8,6 +8,8 @@
 </head>
 <body>
 <main>
+<!-- REQ: robustness - the offline banner lives at the top level so it shows on the menus and in the game. -->
+<div id="conn-banner" role="alert" hidden></div>
 <section id="screen-menu" class="screen" aria-label="Main menu">
 <h1>Ch3ss ♙</h1>
 <div class="menu-row">
@@ -46,7 +48,6 @@
 </div>
 <p id="status" role="status"></p>
 <p id="adaptive-note" aria-label="Adaptive opponent"></p>
-<div id="conn-banner" role="alert" hidden></div>
 <div id="eval-graph" aria-label="Evaluation graph"></div>
 <div id="engine-hints" aria-label="Engine hints"></div>
 <pre id="coach-debug-panel" aria-label="Coach debug"></pre>

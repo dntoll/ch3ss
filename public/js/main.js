@@ -711,9 +711,9 @@ function profileViewOf(payload) {
     })
   };
 }
-async function fetchProfilePayload() {
+async function fetchProfilePayload(fetchFn = fetch) {
   try {
-    const response = await fetch("/api/profile", { cache: "no-store" });
+    const response = await fetchFn("/api/profile", { cache: "no-store" });
     if (!response.ok) return null;
     return await response.json();
   } catch {
@@ -1096,6 +1096,7 @@ function startClientGame(container2, doc, options) {
   let hoverKey = null;
   const viewStorage = options.viewStorage ?? null;
   const evalJournal = loadEvalJournal(viewStorage);
+  const netFetch = options.fetchFn ?? fetch;
   const persistPrefs = () => {
     if (viewStorage) saveViewPrefs(viewStorage, viewPrefsOf(game));
   };
@@ -1199,7 +1200,7 @@ function startClientGame(container2, doc, options) {
     if (game.feedbackFen === fen && game.feedbackText !== null) return;
     if (feedbackFlight === fen) return;
     feedbackFlight = fen;
-    void fetchSessionFeedback(fetch, options.initial.id).then((answer) => {
+    void fetchSessionFeedback(netFetch, options.initial.id).then((answer) => {
       if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (analysis.fen !== fen) return;
@@ -1646,7 +1647,7 @@ function startClientGame(container2, doc, options) {
       const flight = `${fen}|${level}`;
       if (tipFlight === flight) return;
       tipFlight = flight;
-      void fetchSessionHint(fetch, options.initial.id, level).then((answer) => {
+      void fetchSessionHint(netFetch, options.initial.id, level).then((answer) => {
         if (tipFlight === flight) tipFlight = null;
         if (answer === null) return;
         if (tipFen() !== fen) return;
@@ -1681,7 +1682,7 @@ function startClientGame(container2, doc, options) {
   }
   if (options?.profileButtonElement) {
     const button = options.profileButtonElement;
-    const loadProfile = options.getProfile ?? fetchProfilePayload;
+    const loadProfile = options.getProfile ?? (() => fetchProfilePayload(netFetch));
     button.addEventListener("click", () => {
       showScreen("profile");
       if (options?.profileElement) {
@@ -1965,6 +1966,18 @@ function getStorage() {
     return void 0;
   }
 }
+var banner = document.getElementById("conn-banner");
+var OFFLINE_TEXT = "Servern svarar inte. Partiet ligger kvar p\xE5 servern \u2013 f\xF6rs\xF6ker ansluta igen\u2026";
+var showBanner = (text) => {
+  if (banner === null) return;
+  if (text === null) {
+    banner.setAttribute("hidden", "");
+    banner.textContent = "";
+  } else {
+    banner.removeAttribute("hidden");
+    banner.textContent = text;
+  }
+};
 function showOffline() {
   root.textContent = "";
   const notice = document.createElement("p");
@@ -1982,24 +1995,15 @@ async function boot() {
   }
   if (session === null || session.analysis == null) {
     showOffline();
+    showBanner(OFFLINE_TEXT);
     setTimeout(() => void boot(), 5e3);
     return;
   }
+  showBanner(null);
   const sessionId = session.id;
-  const banner = document.getElementById("conn-banner");
-  const showBanner = (text) => {
-    if (banner === null) return;
-    if (text === null) {
-      banner.setAttribute("hidden", "");
-      banner.textContent = "";
-    } else {
-      banner.removeAttribute("hidden");
-      banner.textContent = text;
-    }
-  };
   const watch = createReconnect({
     probe: async () => await fetchSessionState(fetch, sessionId).catch(() => null) !== null,
-    onDown: () => showBanner("Servern svarar inte. Partiet ligger kvar p\xE5 servern \u2013 f\xF6rs\xF6ker ansluta igen\u2026"),
+    onDown: () => showBanner(OFFLINE_TEXT),
     onUp: () => {
       showBanner(null);
       location.reload();
@@ -2024,6 +2028,9 @@ async function boot() {
       if (answer === null || answer.fen !== fen) return null;
       return answer;
     },
+    // REQ: robustness - tips, feedback and the profile menu share the
+    // watched fetch, so their failures raise the offline banner too.
+    fetchFn: watchedFetch,
     viewStorage: storage,
     statusElement: document.getElementById("status"),
     capturedElement: document.getElementById("captured"),

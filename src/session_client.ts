@@ -425,9 +425,11 @@ export function profileViewOf(payload: ProfilePayload): ProfileView {
   };
 }
 
-export async function fetchProfilePayload(): Promise<ProfilePayload | null> {
+export async function fetchProfilePayload(
+  fetchFn: FetchFn = fetch,
+): Promise<ProfilePayload | null> {
   try {
-    const response = await fetch("/api/profile", { cache: "no-store" });
+    const response = await fetchFn("/api/profile", { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as ProfilePayload;
   } catch {

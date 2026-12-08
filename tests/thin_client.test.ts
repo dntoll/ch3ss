@@ -1128,3 +1128,111 @@ describe("thin client feedback", () => {
   });
 
 });
+
+// REQ: robustness - the offline banner must be able to show on menus and in
+// the game, so every server call (profile on the menus; tips and feedback
+// in the game) goes through the injected fetch, which the production
+// client wires to the reconnect watch.
+describe("thin client server fetch", () => {
+  let dir: string;
+  let store: import("../server/sessions.js").SessionStore;
+  let id: string;
+
+  const localTick = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+
+  beforeEach(async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { createStore } = await import("../server/sessions.js");
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "chess-fetch-"));
+    store = createStore(path.join(dir, "sessions.db"));
+    id = (await store.create()).id;
+  });
+
+  afterEach(async () => {
+    const fs = await import("node:fs");
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("loads the profile through the injected fetch", async () => {
+    const seen: string[] = [];
+    const fetchFn = (async (input: string) => {
+      seen.push(input);
+      return {
+        ok: true,
+        json: async () => ({
+          cleanMoves: 25,
+          ratingEstimate: { rating: 1600, uncertainty: 120, moves: 25 },
+          skills: {},
+        }),
+      };
+    }) as unknown as typeof fetch;
+    const record = await store.get(id);
+    assert.ok(record !== null && record.analysis);
+    const { startClientGame: start } = await import("../src/client_game.ts");
+    const menu = makeSquare();
+    const profile = makeSquare();
+    const profileButton = makeSquare();
+    const target = makeSquare();
+    const stop = start(makeContainer(), makeDoc(), {
+      sender: async () => null,
+      initial: { id, state: record.state, analysis: record.analysis },
+      fetchAnalysis: async () => null,
+      fetchFn,
+      menuScreenElement: menu,
+      profileScreenElement: profile,
+      profileButtonElement: profileButton,
+      profileElement: target,
+      backToMenuElements: [],
+    } as Parameters<typeof start>[2]);
+    try {
+      profileButton.click();
+      await localTick();
+      await localTick();
+      assert.ok(
+        seen.some((url) => url.includes("/api/profile")),
+        `profile load bypassed the injected fetch: ${JSON.stringify(seen)}`,
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it("fetches tips through the injected fetch", async () => {
+    const seen: string[] = [];
+    const fetchFn = (async (input: string) => {
+      seen.push(input);
+      return {
+        ok: true,
+        json: async () => ({ text: "Spela e4.", fake: true, debug: null }),
+      };
+    }) as unknown as typeof fetch;
+    const record = await store.get(id);
+    assert.ok(record !== null && record.analysis);
+    const { startClientGame: start } = await import("../src/client_game.ts");
+    const tip = makeSquare();
+    const container = makeContainer();
+    const stop = start(container, makeDoc(), {
+      sender: async () => null,
+      initial: { id, state: record.state, analysis: record.analysis },
+      fetchAnalysis: async () => null,
+      fetchFn,
+      tipElement: tip,
+    } as Parameters<typeof start>[2]);
+    try {
+      tip.click();
+      await localTick();
+      await localTick();
+      assert.ok(
+        seen.some((url) => url.includes("/hint")),
+        `tip fetch bypassed the injected fetch: ${JSON.stringify(seen)}`,
+      );
+    } finally {
+      stop();
+    }
+  });
+});
