@@ -709,6 +709,15 @@ describe("menu contrast", () => {
     }
   });
 
+  // REQ: menu_screens - the logo and every screen heading use classic gold.
+  it("uses classic gold for the logo and screen headings", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    for (const selector of ["#screen-menu h1", ".screen h2", ".screen h3"]) {
+      const fg = declared(blocksFor(css, selector), "color");
+      assert.equal(fg, "#d4af37", `${selector} uses classic gold`);
+    }
+  });
+
   it("keeps the version footer readable on the page background", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     const fg = declared(blocksFor(css, "#client-version"), "color");

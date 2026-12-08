@@ -398,15 +398,21 @@ section#screen-menu {
   font-family: system-ui, sans-serif;
 }
 
-/* REQ: menu_screens - explicit title color so it never inherits an
-   unreadable default on the dark page. */
+/* REQ: menu_screens - the logo uses classic gold so it never inherits
+   an unreadable default on the dark page. */
 #screen-menu h1 {
-  color: #ffffff;
+  color: #d4af37;
 }
 
-/* REQ: menu_screens - every screen heading stays light on the dark page. */
+/* REQ: menu_screens - every screen heading uses classic gold on the
+   dark page. */
 .screen h2 {
-  color: #f7f7f7;
+  color: #d4af37;
+}
+
+/* REQ: menu_screens - sub-headings use the same classic gold. */
+.screen h3 {
+  color: #d4af37;
 }
 
 /* REQ: menu_screens - buttons sit centered on every menu. */

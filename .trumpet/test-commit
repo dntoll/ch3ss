@@ -1,0 +1,24 @@
+#!/bin/sh
+# Project test command for Trumpet builds: runs the whole suite from the
+# repo root, writes JUnit XML and lcov coverage, exits with the test result.
+# Reads TRUMPET_TEST_JUNIT_PATH / TRUMPET_TEST_LCOV_PATH when Trumpet sets
+# them, otherwise writes to .trumpet/junit.xml and .trumpet/lcov.info.
+# Modifies no source, index, or tracked files while running.
+set -u
+cd "$(dirname "$0")/.."
+JUNIT="${TRUMPET_TEST_JUNIT_PATH:-.trumpet/junit.xml}"
+LCOV="${TRUMPET_TEST_LCOV_PATH:-.trumpet/lcov.info}"
+mkdir -p "$(dirname "$JUNIT")" "$(dirname "$LCOV")"
+ERR="$(mktemp)"
+node --test --test-reporter=junit tests/*.test.ts tests/*.test.js > "$JUNIT" 2> "$ERR"
+CODE=$?
+# Keep project sources (server.js, server/, src/); drop test helpers,
+# vendored engines, the built bundle, and tooling from the report.
+node --test --experimental-test-coverage --test-reporter=lcov tests/*.test.ts tests/*.test.js > "$LCOV.raw" 2>> "$ERR" || true
+awk 'BEGIN { keep = 1 } /^SF:/ { keep = ($0 !~ /^SF:(tests|node_modules|tools|vendor-native|public)\//) } keep { print }' "$LCOV.raw" > "$LCOV"
+rm -f "$LCOV.raw"
+if [ "$CODE" -ne 0 ]; then
+  cat "$ERR" >&2
+fi
+rm -f "$ERR"
+exit "$CODE"

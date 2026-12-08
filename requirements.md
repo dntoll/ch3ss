@@ -733,9 +733,11 @@ The game view no longer holds every control. A main menu offers Start new
 game, Continue game (only with a running game), Settings, and About; a
 setup screen groups side, opponent, level, and rating under labeled
 sections ("Who plays" for side; "Computer strength" for opponent, level,
-and rating) above the new-game button; menu buttons, titles, and the
+and rating) above the new-game button; menu buttons and the
 version footer use explicit colors with WCAG AA contrast on the dark
-page, and a dark color scheme keeps native controls consistent;
+page, the logo and every screen heading use classic gold (#d4af37, also
+AA on the dark page), and a dark color scheme keeps native controls
+consistent;
 settings group their toggles the same way ("Board" for the auto-turn
 switch; "Hints" for the hint toggles; "Layers" for pins, hanging,
 threats, and overload; "Engine advice" for the Stockfish, Maia, coach,
