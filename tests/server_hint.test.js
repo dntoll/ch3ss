@@ -43,13 +43,16 @@ describe("server hint", () => {
   let id;
 
   beforeEach(async () => {
-    dir = tempDir();
-    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines() });
-    logPath = path.join(dir, "coach.jsonl");
+    // The coach provider is resolved when the store is created, so the
+    // environment must be set up first: otherwise a configured key leaks
+    // in and the answers are no longer flagged fake.
     savedKey = process.env.LLM_API_KEY;
     savedLog = process.env.COACH_LOG_PATH;
     delete process.env.LLM_API_KEY;
+    dir = tempDir();
+    logPath = path.join(dir, "coach.jsonl");
     process.env.COACH_LOG_PATH = logPath;
+    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines() });
     const created = JSON.parse(
       (await handle({ method: "POST", url: "/api/sessions" }, store)).body,
     );
