@@ -247,6 +247,12 @@ function handleSessionRoute(route, req, res, store) {
 // body, Host and Origin preserved). /trumpet without slash redirects.
 const TRUMPET_HOST = "127.0.0.1";
 const TRUMPET_PORT = 3400;
+
+// REQ: trumpet_hosting - the backend port follows TRUMPET_PORT when set, so
+// tests can point the proxy at a controlled port; production default 3400.
+function trumpetPort() {
+  return Number(process.env.TRUMPET_PORT || TRUMPET_PORT);
+}
 const TRUMPET_DIR = path.join(__dirname, ".local-tools", "trumpet");
 const TRUMPET_RESTART_CONTROL = path.join(__dirname, ".trumpet-state", "restart-control");
 const TRUMPET_MAX_BODY = 25 * 1024 * 1024;
@@ -272,7 +278,7 @@ function handleTrumpetRoute(req, res) {
   const proxy = http.request(
     {
       host: TRUMPET_HOST,
-      port: TRUMPET_PORT,
+      port: trumpetPort(),
       method: req.method,
       path: url,
       headers: { ...req.headers, connection: "close" },

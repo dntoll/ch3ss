@@ -1,6 +1,7 @@
 // REQ: static_server_only
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const net = require("node:net");
 const path = require("node:path");
 const { clientFiles, computeVersion, requestHandler, resolveFile } = require("../server.js");
 
@@ -85,14 +86,31 @@ describe("trumpet hosting", () => {
   });
 
   it("answers 502 when the Trumpet backend is down", async () => {
-    const seen = await handle({
-      method: "GET",
-      url: "/trumpet/",
-      headers: {},
-      on() {},
-      pipe() {},
-    });
-    assert.equal(seen.status, 502);
+    // REQ: trumpet_hosting - hermetic "down": a listener that drops every
+    // connection stands in for the backend, so the test never depends on
+    // whether a real Trumpet answers on the default port.
+    const down = net.createServer((socket) => socket.destroy());
+    await new Promise((resolve) => down.listen(0, "127.0.0.1", resolve));
+    const saved = process.env.TRUMPET_PORT;
+    process.env.TRUMPET_PORT = String(down.address().port);
+    try {
+      const seen = await handle({
+        method: "GET",
+        url: "/trumpet/",
+        headers: {},
+        on() {},
+        // Like a real incoming request, ending the source ends the
+        // proxied request; a no-op pipe would leave it hanging.
+        pipe(dest) {
+          dest.end();
+        },
+      });
+      assert.equal(seen.status, 502);
+    } finally {
+      if (saved === undefined) delete process.env.TRUMPET_PORT;
+      else process.env.TRUMPET_PORT = saved;
+      await new Promise((resolve) => down.close(resolve));
+    }
   });
 });
 
