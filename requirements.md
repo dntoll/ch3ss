@@ -1013,3 +1013,62 @@ uncovered and blank lines, count summing across processes, exclusion of
 non-source files, omitted unreadable files). The driver itself is
 verified by running `npm run test:report` and validating the report
 against the AGENTS.md test-report schema.
+
+## opening_names
+
+Known opening positions show their name. The book is the Lichess
+opening list (`a.tsv`–`e.tsv`: ECO code, English name, move order),
+CC0-licensed, pinned by commit in `tools/openings.pin.json`. The build
+(`npm run build`) downloads the files only when they are missing and
+generates `data/openings.json` (gitignored); without the download the
+build fails clearly instead of shipping nameless. A missing book file
+at runtime is graceful: the server answers no name and the view shows
+nothing, never an error.
+
+Matching is the longest prefix of the SAN move order from the starting
+position (both sides normalize trailing `+`, `#`, `?` and `!` before
+comparing). A transposition through another move order gets no (or a
+shorter) name, and outside the book nothing shows. The starting
+position has no name. Names stay in English (opening names are not
+translated); the shown and prompted form is `ECO · Name`, for example
+`C50 · Italian Game`.
+
+The server derives the name from the move history and answers it with
+every session response. The game view renders it as its own row under
+the turn marker: rendering only, no game logic, visible whenever the
+toggle is on and a name is known — even with Tips and feedback off —
+and hidden with no name. A toggle `showOpeningName` ("Öppningsnamn" in
+Settings, in the Engine advice group) gates both the row and the coach
+prompt additions: new games default to on, old saves without the field
+default to off, and it is independent of the Tips and feedback toggles.
+The same toggle is persisted in view preferences and carried across
+new games, undo, and redo like the other view toggles. The
+offline-capable reference client has no book data and always shows
+nothing there.
+
+The coach prompt gains its own `# Öppning` section: hints carry
+`Aktuell:` with the current name (or `ingen`), feedback carries only
+`Före draget:` with the name before the player's move (or `ingen`) and
+never the current one. Naming the current state is allowed in hint
+level 1: it states the position, never a piece, square, or move. The
+toggle gates the section: with the toggle off the prompts are
+byte-identical to before. The name never dirties a move: it sets no
+`coachShown` and is not among the profile move flags. Hint and
+feedback caches key the opening state, so on and off never share
+entries.
+
+Covered by: tests/openings.test.js (TSV parsing, SAN normalization,
+longest-prefix match, transpositions, start position, formatting, lazy
+load without a book file), tests/coach_hint.test.js (hint `Aktuell:`
+section, toggle off byte-identical, level 1 without squares or moves),
+tests/coach_feedback.test.js (`Före draget:` only, never the current
+name, toggle off byte-identical),
+tests/server_hint.test.js (opening through the session, toggle gating,
+cache separation), tests/server_feedback.test.js (before-move name
+through the session, toggle gating), tests/view_prefs.test.ts (toggle
+persists, missing stays off for old saves),
+tests/controller.test.ts (new games default on, old saves off,
+carried across new games), tests/view.test.ts (opening row render and
+settings grouping), tests/thin_client.test.ts (row shows and hides
+with the toggle, never dirties the move, hint and feedback carry the
+toggle).

@@ -9,6 +9,9 @@ export interface SessionRecord {
   readonly id: string;
   readonly state: GameState;
   readonly analysis: PositionPayload;
+  // REQ: opening_names - the derived opening name for the move history,
+  // null when the book is missing or the line left it.
+  readonly opening: string | null;
 }
 
 export interface EngineMoveUci {
@@ -89,8 +92,8 @@ export interface SessionStore {
   applyAction(id: string, action: unknown): Promise<SessionRecord>;
   applyActionNow(id: string, action: unknown): Promise<SessionRecord>;
   engineAnalysis(id: string, options?: { multipv?: number; depth?: number }): Promise<SessionEngineAnalysis>;
-  feedbackAdvice(id: string): Promise<SessionCoachAdvice>;
-  hintAdvice(id: string, hintLevel: number): Promise<SessionCoachAdvice>;
+  feedbackAdvice(id: string, showOpening?: boolean): Promise<SessionCoachAdvice>;
+  hintAdvice(id: string, hintLevel: number, showOpening?: boolean): Promise<SessionCoachAdvice>;
   getProfile(playerId?: string): Promise<Record<string, unknown>>;
   waitForProfile(): Promise<void>;
   retagProfile(playerId?: string): Promise<void>;
@@ -101,5 +104,10 @@ export interface SessionStore {
 
 export declare function createStore(
   dbPath: string,
-  overrides?: { engines?: EngineBackends },
+  overrides?: {
+    engines?: EngineBackends;
+    // REQ: opening_names - injected book rows for tests; undefined loads
+    // the generated data file, null plays nameless.
+    openings?: { byKey: Map<string, { eco: string; name: string }>; maxLen: number } | null;
+  },
 ): SessionStore;

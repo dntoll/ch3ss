@@ -182,3 +182,86 @@ describe("server feedback", () => {
     assert.equal(res.status, 404);
   });
 });
+
+// REQ: opening_names - feedback names only the opening before the
+// player's move, never the current one, and only with the toggle on.
+describe("server feedback opening", () => {
+  const openings = require("../server/openings.js");
+  const BOOK_TSV = [
+    "eco\tname\tpgn",
+    "B00\tKing's Pawn Game\t1. e4",
+    "C20\tKing's Pawn Game\t1. e4 e5",
+    "C40\tKing's Knight\t1. e4 e5 2. Nf3",
+  ].join("\n");
+
+  let dir;
+  let store;
+  let logPath;
+  let savedKey;
+  let savedLog;
+
+  beforeEach(() => {
+    dir = tempDir();
+    store = createStore(path.join(dir, "sessions.db"), {
+      engines: stubEngines([]),
+      openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
+    });
+    logPath = path.join(dir, "coach.jsonl");
+    savedKey = process.env.LLM_API_KEY;
+    savedLog = process.env.COACH_LOG_PATH;
+    delete process.env.LLM_API_KEY;
+    process.env.COACH_LOG_PATH = logPath;
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (savedKey === undefined) delete process.env.LLM_API_KEY;
+    else process.env.LLM_API_KEY = savedKey;
+    if (savedLog === undefined) delete process.env.COACH_LOG_PATH;
+    else process.env.COACH_LOG_PATH = savedLog;
+  });
+
+  async function setupGame() {
+    const created = JSON.parse(
+      (await handle({ method: "POST", url: "/api/sessions" }, store)).body,
+    );
+    const url = `/api/sessions/${created.id}/actions`;
+    await handle({ method: "POST", url }, store, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      opponent: "stockfish",
+      maiaRating: 1500,
+    });
+    await handle({ method: "POST", url }, store, { type: "move", from: "e2", to: "e4" });
+    await handle({ method: "POST", url }, store, { type: "move", from: "e7", to: "e5" });
+    await handle({ method: "POST", url }, store, { type: "move", from: "g1", to: "f3" });
+    await handle({ method: "POST", url }, store, { type: "move", from: "d8", to: "h4" });
+    return created.id;
+  }
+
+  it("names the before-move opening, never the current one", async () => {
+    const id = await setupGame();
+    await store.waitForProfile();
+    const res = await handle({ method: "POST", url: `/api/sessions/${id}/feedback` }, store, {});
+    assert.equal(res.status, 200);
+    const prompt = JSON.parse(res.body).debug.prompt;
+    assert.match(prompt, /# Öppning/);
+    assert.match(prompt, /Före draget: C20 · King's Pawn Game/);
+    assert.ok(!prompt.includes("Aktuell:"), "no current-position name");
+  });
+
+  it("omits the section with the toggle off", async () => {
+    const id = await setupGame();
+    await store.waitForProfile();
+    const res = await handle(
+      { method: "POST", url: `/api/sessions/${id}/feedback` },
+      store,
+      { opening: false },
+    );
+    assert.equal(res.status, 200);
+    assert.ok(!JSON.parse(res.body).debug.prompt.includes("# Öppning"));
+  });
+});

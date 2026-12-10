@@ -141,6 +141,41 @@ function withCoach(provider) {
   return { dir, logPath, instance };
 }
 
+// REQ: opening_names - the hint prompt names the current opening state,
+// never as a tip, and stays byte-identical with the toggle off.
+describe("hint opening section", () => {
+  it("levels carry the current opening name in its own section", () => {
+    for (const level of [1, 2]) {
+      const prompt = coach.buildHintPrompt(input({ opening: "C50 · Italian Game" }), level);
+      assert.match(prompt, /# Öppning/);
+      assert.match(prompt, /Aktuell: C50 · Italian Game/);
+    }
+  });
+
+  it("names absence without leaking moves or squares", () => {
+    for (const level of [1, 2]) {
+      const prompt = coach.buildHintPrompt(input({ opening: null }), level);
+      assert.match(prompt, /Aktuell: ingen/);
+    }
+  });
+
+  it("level 1 with an opening still names no piece, square, or move", () => {
+    const prompt = coach.buildHintPrompt(input({ opening: "C50 · Italian Game" }), 1);
+    assert.ok(!/[a-h][1-8]/.test(prompt), "no square anywhere");
+    assert.ok(!prompt.includes("O-O"), "no castling");
+    assert.ok(!prompt.includes("Bästa draget"), "no best move detail");
+  });
+
+  it("stays byte-identical with the toggle off", () => {
+    for (const level of [1, 2]) {
+      assert.equal(
+        coach.buildHintPrompt(input({ opening: undefined }), level),
+        coach.buildHintPrompt(input(), level),
+      );
+    }
+  });
+});
+
 describe("hint answer check", () => {
   it("retries a leaking level 1 answer and uses the clean retry", async () => {
     const provider = scriptedProvider(["Titta på springaren på f6.", "Titta på de svaga fälten i centrum."]);
