@@ -55,6 +55,22 @@ describe("fetchSessionFeedback", () => {
     assert.equal(await fetchSessionFeedback(hanging as unknown as typeof fetch, "id", "", 10), null);
     assert.equal(aborted, true);
   });
+
+  // REQ: opening_names - the feedback request carries the opening-name
+  // toggle; missing means on, matching new games.
+  it("carries the opening toggle only when it is off", async () => {
+    const seen: string[] = [];
+    const stub = async (_url: string, options: { body?: string }) => {
+      seen.push(options.body ?? "");
+      return { ok: true, json: async () => ({ text: "Bra!", fake: false }) };
+    };
+    await fetchSessionFeedback(stub as unknown as typeof fetch, "id", "", 60000, true);
+    await fetchSessionFeedback(stub as unknown as typeof fetch, "id", "", 60000, false);
+    await fetchSessionFeedback(stub as unknown as typeof fetch, "id");
+    assert.deepEqual(JSON.parse(seen[0]), {});
+    assert.deepEqual(JSON.parse(seen[1]), { opening: false });
+    assert.deepEqual(JSON.parse(seen[2]), {});
+  });
 });
 
 // REQ: coach_hint - the client only names the hint level.
@@ -88,5 +104,21 @@ describe("fetchSessionHint", () => {
     assert.equal(await fetchSessionHint(failing as unknown as typeof fetch, "id", 1), null);
     const malformed = async () => ({ ok: true, json: async () => ({}) });
     assert.equal(await fetchSessionHint(malformed as unknown as typeof fetch, "id", 1), null);
+  });
+
+  // REQ: opening_names - the hint request carries the opening-name
+  // toggle; missing means on, matching new games.
+  it("carries the opening toggle only when it is off", async () => {
+    const seen: string[] = [];
+    const stub = async (_url: string, options: { body?: string }) => {
+      seen.push(options.body ?? "");
+      return { ok: true, json: async () => ({ text: "Tips!", fake: false }) };
+    };
+    await fetchSessionHint(stub as unknown as typeof fetch, "id", 1, "", 60000, true);
+    await fetchSessionHint(stub as unknown as typeof fetch, "id", 1, "", 60000, false);
+    await fetchSessionHint(stub as unknown as typeof fetch, "id", 1);
+    assert.deepEqual(JSON.parse(seen[0]), { level: 1 });
+    assert.deepEqual(JSON.parse(seen[1]), { level: 1, opening: false });
+    assert.deepEqual(JSON.parse(seen[2]), { level: 1 });
   });
 });

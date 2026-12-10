@@ -439,6 +439,15 @@ function levelSv(level) {
   return LEVEL_SV[level] ?? "medel";
 }
 
+// REQ: opening_names - the prompt's own opening section: the known name
+// or "ingen" when the line left the book. With the toggle off the input
+// field is undefined and the section is omitted entirely, leaving the
+// prompt byte-identical to before.
+function openingLines(label, opening) {
+  if (opening === undefined) return [];
+  return ["", "# Öppning", `${label}: ${opening ?? "ingen"}`];
+}
+
 function opponentSv(opponent) {
   return OPPONENT_SV[opponent] ?? OPPONENT_SV.classic;
 }
@@ -741,6 +750,9 @@ function buildHintPrompt(input, hintLevel, extraInstructions = null) {
   const material = materialText(position?.material ?? null);
   if (material !== null) lines.push(material);
   lines.push(`Aktuell Stockfish-utvärdering (ur vits perspektiv): ${evaluationText(input.stockfish?.score ?? null)}.`);
+  // REQ: opening_names - hints name the current opening state: a fact
+  // about the position, never a piece, square, or move tip.
+  lines.push(...openingLines("Aktuell", input.opening));
   if (level === 1) {
     lines.push(`Drag spelade: ${(input.history ?? []).length}.`, "", "# Teman", ...hintThemeLines(position));
     return lines.join("\n");
@@ -902,6 +914,10 @@ function buildFeedbackPrompt(input) {
     "",
     "# Spelarprofil",
     ...feedbackProfileLines(input.profile, input.mode === "vs-computer" || input.mode === undefined),
+    // REQ: opening_names - feedback names only the opening before the
+    // player's move (history): the current name would hint at next moves
+    // and is banned from this prompt like every other current fact.
+    ...openingLines("Före draget", input.openingBefore),
     "",
     "# Ditt senaste drag",
     `Ställning före draget (FEN): ${input.fenBefore}`,
@@ -977,6 +993,9 @@ function feedbackKeyOf(input, providerName) {
         history: input.history,
         move: input.move?.san,
         reply: input.reply?.san,
+        // REQ: opening_names - the toggle changes the prompt, so on and
+        // off never share a cache entry.
+        openingBefore: input.openingBefore ?? null,
         level: input.level,
         maiaRating: input.maiaRating,
         humanColor: input.humanColor,
@@ -1080,6 +1099,9 @@ function createCoach({ provider = null, logPath = null } = {}) {
           fen: input.fen,
           history: input.history,
           level: input.level,
+          // REQ: opening_names - the toggle changes the prompt, so on and
+          // off never share a cache entry.
+          opening: input.opening ?? null,
           maiaRating: input.maiaRating,
           humanColor: input.humanColor,
           opponent: input.opponent,

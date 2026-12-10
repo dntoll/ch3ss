@@ -5,6 +5,7 @@ const stockfishModule = require("./stockfish.js");
 const maiaModule = require("./maia.js");
 const coachModule = require("./coach.js");
 const coachFacts = require("./coach_facts.js");
+const openingsModule = require("./openings.js");
 const profileModule = require("./profile.js");
 const adaptiveModule = require("./adaptive.js");
 
@@ -593,6 +594,12 @@ function createSqliteBackend(dbPath) {
 function createStore(dbPath, overrides = {}) {
   const backend = DatabaseSync === null ? createMemoryBackend() : createSqliteBackend(dbPath);
   const backends = overrides.engines ?? realBackends();
+  // REQ: opening_names - the book behind the answered names. Tests inject
+  // rows directly; production loads the generated data file lazily and
+  // plays nameless when it is missing.
+  const bookOverride = overrides.openings;
+  const bookOf = () =>
+    bookOverride !== undefined ? bookOverride : openingsModule.loadBookSync();
   // REQ: player_profile - the profiler owns its own SQLite file next to
   // the sessions (data/ style, survives restarts), sharing the engine
   // backends for background analysis.
@@ -765,7 +772,7 @@ function createStore(dbPath, overrides = {}) {
   // reply. Current-position facts (chances, threats, hanging pieces,
   // evaluations, Maia) are used ONLY to filter the move's consequences
   // (see filterFeedbackFacts) and never reach the prompt.
-  async function feedbackFacts(modules, state, window, controller) {
+  async function feedbackFacts(modules, state, window, controller, showOpening = true) {
     const { preMove, preReply } = window;
     const mover = preMove.turn;
     const fenBefore = modules.model.toFen(
@@ -841,11 +848,22 @@ function createStore(dbPath, overrides = {}) {
         (nowPosition.opponentThreats?.mateIn1 ?? []).length > 0 ||
         (nowPosition.opponentThreats?.mateIn2 ?? []).length > 0,
     });
+    const history = coachFacts.describeHistory(state);
+    // REQ: opening_names - feedback names only the opening before the
+    // player's move: the trailing reply plies (reply plus player move, or
+    // just the mating move) are cut before matching.
+    const beforeSans = history
+      .map((entry) => entry.san)
+      .slice(0, Math.max(0, history.length - (preReply !== null ? 2 : 1)));
     return {
       sessionId: null,
       fenBefore,
       fenNow,
-      history: coachFacts.describeHistory(state),
+      history,
+      openingBefore:
+        showOpening === false
+          ? undefined
+          : openingsModule.formatOpening(openingsModule.lookupOpening(bookOf(), beforeSans)),
       move,
       reply,
       ended: window.ended,
@@ -864,7 +882,7 @@ function createStore(dbPath, overrides = {}) {
   // REQ: coach_feedback - feedback on the player's last move once the
   // opponent has replied. Never contains client text; superseded work
   // resolves to a 409 instead of stale feedback.
-  async function feedbackAdvice(id) {
+  async function feedbackAdvice(id, showOpening = true) {
     const modules = await loadGameModules();
     const session = checkFound(read(id));
     const gen = generationOf(id);
@@ -873,7 +891,7 @@ function createStore(dbPath, overrides = {}) {
     if (window === null) fail("INVALID", "no player move to comment");
     const controller = trackController(id);
     try {
-      const facts = await feedbackFacts(modules, state, window, controller);
+      const facts = await feedbackFacts(modules, state, window, controller, showOpening);
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
       const advice = await coach.feedback({ ...facts, sessionId: id });
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
@@ -894,7 +912,7 @@ function createStore(dbPath, overrides = {}) {
   // best move with what it attacks and protects, level and color. The
   // prompt never contains client text; superseded work resolves to a 409
   // instead of stale hints. Hints need a live game.
-  async function hintAdvice(id, hintLevel) {
+  async function hintAdvice(id, hintLevel, showOpening = true) {
     if (hintLevel !== 1 && hintLevel !== 2) fail("INVALID", "hint level must be 1 or 2");
     const modules = await loadGameModules();
     const session = checkFound(read(id));
@@ -927,6 +945,9 @@ function createStore(dbPath, overrides = {}) {
           sessionId: id,
           fen,
           history: facts.history,
+          // REQ: opening_names - hints name the current opening state.
+          opening:
+            showOpening === false ? undefined : openingsModule.openingForState(bookOf(), state),
           stockfish: facts.stockfish,
           position: facts.position,
           lastMove: facts.lastMove,
@@ -962,9 +983,16 @@ function createStore(dbPath, overrides = {}) {
 
   // REQ: server_analysis - every answer carries the render payload for
   // its position alongside the authoritative state.
+  // REQ: opening_names - ... plus the derived opening name for the move
+  // history (null when the book is missing or the line left it): the view
+  // renders the string, no game logic involved.
   async function withAnalysis(session) {
     const modules = await loadGameModules();
-    return { ...session, analysis: cachedPayload(modules, session.state) };
+    return {
+      ...session,
+      analysis: cachedPayload(modules, session.state),
+      opening: openingsModule.openingForState(bookOf(), session.state),
+    };
   }
 
   const coach = coachModule.createCoach();
@@ -1170,14 +1198,16 @@ function createStore(dbPath, overrides = {}) {
     },
 
     // REQ: coach_feedback - feedback on the player's last move.
-    feedbackAdvice(id) {
-      return feedbackAdvice(id);
+    feedbackAdvice(id, showOpening) {
+      return feedbackAdvice(id, showOpening);
     },
 
     // REQ: coach_hint - a hint about the live position, one level at a
     // time. Never contains client text.
-    hintAdvice(id, hintLevel) {
-      return hintAdvice(id, hintLevel);
+    // REQ: opening_names - both answers carry the client's opening-name
+    // toggle: a named section only when it is on.
+    hintAdvice(id, hintLevel, showOpening) {
+      return hintAdvice(id, hintLevel, showOpening);
     },
 
     sweep(now = Date.now()) {

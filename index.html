@@ -47,6 +47,8 @@
 </div>
 </div>
 <p id="status" role="status"></p>
+<!-- REQ: opening_names - the known opening name under the turn marker. -->
+<p id="opening" aria-label="Öppningsnamn"></p>
 <p id="adaptive-note" aria-label="Adaptive opponent"></p>
 <div id="eval-graph" aria-label="Evaluation graph"></div>
 <div id="engine-hints" aria-label="Engine hints"></div>
@@ -83,6 +85,8 @@
 <label><input id="sf-hints" type="checkbox"> Stockfish hints</label>
 <label><input id="maia-hints" type="checkbox"> Maia hints</label>
 <label><input id="feedback-hints" type="checkbox"> Återkoppling efter draget</label>
+<!-- REQ: opening_names - gates the opening row and the coach prompt additions. -->
+<label><input id="opening-toggle" type="checkbox" checked> Öppningsnamn</label>
 <label><input id="coach-debug" type="checkbox"> Coach debug</label>
 </div>
 </fieldset>

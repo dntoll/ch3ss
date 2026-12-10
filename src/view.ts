@@ -157,6 +157,13 @@ export function renderAdaptiveNote(element: ElementLike, text: string | null): v
   element.textContent = text ?? "";
 }
 
+// REQ: opening_names - the row under the turn marker with the known
+// opening name. Rendering only: the caller passes the name when the
+// toggle is on and a name is known, otherwise null leaves it empty.
+export function renderOpeningName(element: ElementLike, name: string | null): void {
+  element.textContent = name ?? "";
+}
+
 // REQ: adaptive_opponent - the give-up button: shown only for a live
 // adaptive game, enabled once the player made a move.
 export function renderResignButton(button: ElementLike, visible: boolean, enabled: boolean): void {

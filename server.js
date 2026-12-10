@@ -193,9 +193,11 @@ function handleSessionRoute(route, req, res, store) {
   if (route.kind === "hint") {
     // REQ: coach_hint - one hint level about the live position. The
     // client names only the level; the prompt never contains client text.
+    // REQ: opening_names - the body may carry the opening-name toggle;
+    // missing means on, matching new games.
     readJsonBody(req, 64 * 1024).then(
       (body) =>
-        store.hintAdvice(route.id, body?.level).then(
+        store.hintAdvice(route.id, body?.level, body?.opening !== false).then(
           (answer) => sessionJson(res, 200, answer),
           (error) => {
             if (error?.code === "NOT_FOUND") sessionJson(res, 404, { error: "unknown session" });
@@ -212,9 +214,11 @@ function handleSessionRoute(route, req, res, store) {
     // REQ: coach_feedback - feedback on the player's last move. The
     // client only asks; the prompt never contains client text and never
     // any facts about the current position.
+    // REQ: opening_names - the body may carry the opening-name toggle;
+    // missing means on, matching new games.
     readJsonBody(req, 64 * 1024).then(
-      () =>
-        store.feedbackAdvice(route.id).then(
+      (body) =>
+        store.feedbackAdvice(route.id, body?.opening !== false).then(
           (answer) => sessionJson(res, 200, answer),
           (error) => {
             if (error?.code === "NOT_FOUND") sessionJson(res, 404, { error: "unknown session" });

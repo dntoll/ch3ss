@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Project test command for Trumpet: runs the whole suite from the repo
+# root, writes JUnit XML to TRUMPET_TEST_JUNIT_PATH and lcov line coverage
+# to TRUMPET_TEST_LCOV_PATH, and captures view screenshots when
+# TRUMPET_VIEWS_DIR is set. Test results are written even when tests fail,
+# and the exit code is the tests' exit code. Never modifies source, the Git
+# index, or tracked files: output goes only to the given paths, defaulting
+# to .trumpet/junit.xml and .trumpet/lcov.info (both gitignored) when the
+# variables are unset.
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+JUNIT="${TRUMPET_TEST_JUNIT_PATH:-$ROOT/.trumpet/junit.xml}"
+LCOV="${TRUMPET_TEST_LCOV_PATH:-$ROOT/.trumpet/lcov.info}"
+mkdir -p "$(dirname "$JUNIT")" "$(dirname "$LCOV")"
+
+node --test --experimental-test-coverage \
+  --test-reporter=junit --test-reporter-destination="$JUNIT" \
+  --test-reporter=lcov --test-reporter-destination="$LCOV" \
+  --test-reporter=spec --test-reporter-destination=stdout \
+  --test-coverage-exclude='tests/**' \
+  --test-coverage-exclude='public/**' \
+  --test-coverage-exclude='data/**' \
+  tests/*.test.ts tests/*.test.js
+TEST_STATUS=$?
+
+if [ -n "${TRUMPET_VIEWS_DIR:-}" ]; then
+  mkdir -p "$TRUMPET_VIEWS_DIR/screenshots"
+  STARTED_SERVER=0
+  if ! curl -sf --max-time 3 http://localhost:3000/version > /dev/null 2>&1; then
+    node server.js > "$TRUMPET_VIEWS_DIR/server.log" 2>&1 &
+    SERVER_PID=$!
+    STARTED_SERVER=1
+    for _ in $(seq 1 30); do
+      curl -sf --max-time 2 http://localhost:3000/version > /dev/null 2>&1 && break
+      sleep 1
+    done
+  fi
+  if ! node tools/capture_views.cjs "$TRUMPET_VIEWS_DIR"; then
+    echo "test-commit: view capture failed; keeping test exit $TEST_STATUS" >&2
+  fi
+  if [ "$STARTED_SERVER" = 1 ]; then
+    kill "$SERVER_PID" 2> /dev/null || true
+    wait "$SERVER_PID" 2> /dev/null || true
+  fi
+fi
+
+exit "$TEST_STATUS"

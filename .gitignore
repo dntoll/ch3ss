@@ -13,3 +13,5 @@ Thumbs.db
 /.tmp/
 /.trumpet/test-report.json
 /.trumpet/commit-report.md
+/.trumpet/junit.xml
+/.trumpet/lcov.info

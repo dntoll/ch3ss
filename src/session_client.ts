@@ -64,6 +64,10 @@ export interface ServerSession {
   // REQ: server_analysis - the render payload for the state's position.
   // Absent only in hand-written fakes; the server always sends it.
   readonly analysis?: PositionPayload | null;
+  // REQ: opening_names - the derived opening name for the move history
+  // (null when the book is missing or the line left it). Absent only in
+  // hand-written fakes; the server always sends it.
+  readonly opening?: string | null;
 }
 
 export interface ServerEngineScore {
@@ -177,6 +181,7 @@ async function readSession(response: Response): Promise<ServerSession | null> {
       id?: unknown;
       state?: unknown;
       analysis?: unknown;
+      opening?: unknown;
     };
     if (typeof body.id !== "string" || typeof body.state !== "object" || body.state === null) {
       return null;
@@ -185,6 +190,7 @@ async function readSession(response: Response): Promise<ServerSession | null> {
       id: body.id,
       state: body.state as GameState,
       analysis: (body.analysis ?? null) as PositionPayload | null,
+      opening: typeof body.opening === "string" ? body.opening : null,
     };
   } catch {
     return null;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createInitialBoard } from "../src/model.ts";
 import { parseFen } from "../src/analysis/fen.ts";
 import {
+  advanceAfterMove,
   clearSave,
   createGame,
   handleSquareClick,
@@ -11,6 +12,7 @@ import {
   newGame,
   saveGame,
   startGame,
+  startNewGame,
   updateCastlingRights,
 } from "../src/controller.ts";
 import { chooseRandomMove } from "../src/engine_client.ts";
@@ -401,6 +403,45 @@ describe("saving and restoring the game", () => {
     assert.doesNotThrow(() => saveGame(game, storage));
     assert.doesNotThrow(() => clearSave(storage));
     assert.equal(loadGame(storage), null);
+  });
+});
+
+// REQ: opening_names - new games default to showing the name, old
+// saves without the field stay off, and the toggle rides along with
+// new games, moves, and storage like the other view toggles.
+describe("opening name toggle", () => {
+  const picks = {
+    mode: "two-player" as const,
+    humanColor: "white" as const,
+    aiLevel: 3 as const,
+    opponent: "classic" as const,
+    maiaRating: 1500,
+  };
+
+  it("defaults new games to on", () => {
+    assert.equal(createGame().showOpeningName, true);
+    assert.equal(newGame("two-player", "white").showOpeningName, true);
+    assert.equal(startNewGame(createGame(), picks).showOpeningName, true);
+  });
+
+  it("carries the toggle across new games and moves", () => {
+    const off = startNewGame({ ...createGame(), showOpeningName: false }, picks);
+    assert.equal(off.showOpeningName, false);
+    const moved = advanceAfterMove(off, 4, 6, 4, 4);
+    assert.equal(moved.showOpeningName, false);
+    assert.equal(startNewGame(moved, picks).showOpeningName, false);
+    assert.equal(startNewGame(createGame(), picks).showOpeningName, true);
+  });
+
+  it("round-trips through storage and defaults old saves to off", () => {
+    const storage = memoryStorage();
+    saveGame({ ...createGame(), showOpeningName: false }, storage);
+    assert.equal(loadGame(storage)?.showOpeningName, false);
+    saveGame(createGame(), storage);
+    const raw = JSON.parse(storage.store["chess-game-v2"] as string) as Record<string, unknown>;
+    delete raw.showOpeningName;
+    storage.store["chess-game-v2"] = JSON.stringify(raw);
+    assert.equal(loadGame(storage)?.showOpeningName, false);
   });
 });
 

@@ -126,6 +126,9 @@ export interface GameState {
   // hint toggles; the feedback itself is transient per position and
   // refetched once the opponent has replied.
   readonly showFeedback: boolean;
+  // REQ: opening_names - gates the opening row and the coach prompt
+  // additions. New games default to on; old saves without it stay off.
+  readonly showOpeningName: boolean;
   readonly feedbackText: string | null;
   readonly feedbackFen: string | null;
   readonly feedbackIsDemo: boolean;
@@ -188,6 +191,7 @@ export function createGame(): GameState {
     hintFen: null,
     hintEval: null,
     showFeedback: false,
+    showOpeningName: true,
     feedbackText: null,
     feedbackFen: null,
     feedbackIsDemo: false,
@@ -269,6 +273,7 @@ export function startNewGame(
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
     showFeedback: state.showFeedback,
+    showOpeningName: state.showOpeningName,
     opponent: picks.opponent,
     maiaRating: picks.maiaRating,
     adaptive: adaptive.active,
@@ -401,6 +406,7 @@ export function advanceAfterMove(
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
     showFeedback: state.showFeedback,
+    showOpeningName: state.showOpeningName,
     feedbackText: null,
     feedbackFen: null,
     feedbackIsDemo: false,
@@ -713,6 +719,7 @@ export function saveGame(state: GameState, storage: StorageLike): void {
         showStockfishHints: state.showStockfishHints,
         showMaiaHints: state.showMaiaHints,
         showFeedback: state.showFeedback,
+        showOpeningName: state.showOpeningName,
         stockfishHint: state.stockfishHint,
         maiaHint: state.maiaHint,
         hintFen: state.hintFen,
@@ -915,6 +922,8 @@ export function loadGame(storage: StorageLike): GameState | null {
     // feedback on; a missing field stays off like other new toggles.
     const showFeedback =
       save.showFeedback === true || (save.showFeedback === undefined && save.showCoachHints === true);
+    // REQ: opening_names - old saves without the toggle stay off.
+    const showOpeningName = save.showOpeningName === true;
     const lastMove =
       Array.isArray(save.lastMove) && save.lastMove.every(isValidMove)
         ? (save.lastMove as Move[])
@@ -962,6 +971,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       showStockfishHints,
       showMaiaHints,
       showFeedback,
+      showOpeningName,
       feedbackText: null,
       feedbackFen: null,
       feedbackIsDemo: false,
@@ -1301,7 +1311,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       render();
       return;
     }
-    void fetchSessionFeedback(fetch, sessionId).then((answer) => {
+    void fetchSessionFeedback(fetch, sessionId, "", 60000, state.showOpeningName).then((answer) => {
       if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
@@ -1827,7 +1837,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       const flight = `${fen}|${level}`;
       if (tipFlight === flight) return;
       tipFlight = flight;
-      void fetchSessionHint(fetch, sessionId, level).then((answer) => {
+      void fetchSessionHint(fetch, sessionId, level, "", 60000, state.showOpeningName).then((answer) => {
         if (tipFlight === flight) tipFlight = null;
         if (answer === null) return;
         if (tipFen() !== fen) return;

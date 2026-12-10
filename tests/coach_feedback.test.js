@@ -126,6 +126,31 @@ describe("feedback prompt", () => {
   });
 });
 
+// REQ: opening_names - feedback names only the opening before the
+// player's move, never the current one, and stays byte-identical with
+// the toggle off.
+describe("feedback opening section", () => {
+  it("names the opening before the move, never the current one", () => {
+    const prompt = coach.buildFeedbackPrompt(input({ openingBefore: "C50 · Italian Game" }));
+    assert.match(prompt, /# Öppning/);
+    assert.match(prompt, /Före draget: C50 · Italian Game/);
+    assert.ok(!prompt.includes("Aktuell:"), "no current-position name");
+  });
+
+  it("names absence without leaking the current position", () => {
+    const prompt = coach.buildFeedbackPrompt(input({ openingBefore: null }));
+    assert.match(prompt, /Före draget: ingen/);
+    assert.ok(!prompt.includes("Aktuell:"), "no current-position name");
+  });
+
+  it("stays byte-identical with the toggle off", () => {
+    assert.equal(
+      coach.buildFeedbackPrompt(input({ openingBefore: undefined })),
+      coach.buildFeedbackPrompt(input()),
+    );
+  });
+});
+
 describe("feedback leak filter", () => {
   it("drops consequences that are still true in the current position", () => {
     const filtered = coach.filterFeedbackFacts(moveFacts(), {

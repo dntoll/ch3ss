@@ -115,3 +115,74 @@ describe("server hint", () => {
     assert.equal(res.status, 404);
   });
 });
+
+// REQ: opening_names - the session answers the derived opening name, and
+// the hint prompt names it only with the toggle on.
+describe("server hint opening", () => {
+  const openings = require("../server/openings.js");
+  const BOOK_TSV = ["eco\tname\tpgn", "B00\tKing's Pawn Game\t1. e4"].join("\n");
+
+  let dir;
+  let store;
+  let logPath;
+  let savedKey;
+  let savedLog;
+  let id;
+
+  beforeEach(async () => {
+    dir = tempDir();
+    store = createStore(path.join(dir, "sessions.db"), {
+      engines: stubEngines(),
+      openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
+    });
+    logPath = path.join(dir, "coach.jsonl");
+    savedKey = process.env.LLM_API_KEY;
+    savedLog = process.env.COACH_LOG_PATH;
+    delete process.env.LLM_API_KEY;
+    process.env.COACH_LOG_PATH = logPath;
+    const created = JSON.parse(
+      (await handle({ method: "POST", url: "/api/sessions" }, store)).body,
+    );
+    id = created.id;
+    assert.equal(created.opening, null, "no name at the starting position");
+    const url = `/api/sessions/${id}/actions`;
+    await handle({ method: "POST", url }, store, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      opponent: "stockfish",
+      maiaRating: 1500,
+    });
+    const moved = JSON.parse(
+      (await handle({ method: "POST", url }, store, { type: "move", from: "e2", to: "e4" })).body,
+    );
+    assert.equal(moved.opening, "B00 · King's Pawn Game");
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (savedKey === undefined) delete process.env.LLM_API_KEY;
+    else process.env.LLM_API_KEY = savedKey;
+    if (savedLog === undefined) delete process.env.COACH_LOG_PATH;
+    else process.env.COACH_LOG_PATH = savedLog;
+  });
+
+  async function hint(body) {
+    return handle({ method: "POST", url: `/api/sessions/${id}/hint` }, store, body);
+  }
+
+  it("names the current opening with the toggle on, apart from off", async () => {
+    await store.waitForProfile();
+    const on = JSON.parse((await hint({ level: 1 })).body);
+    assert.match(on.debug.prompt, /# Öppning/);
+    assert.match(on.debug.prompt, /Aktuell: B00 · King's Pawn Game/);
+    const off = JSON.parse((await hint({ level: 1, opening: false })).body);
+    assert.equal(off.debug.cached, false, "off is its own cache entry");
+    assert.ok(!off.debug.prompt.includes("# Öppning"), "no opening section with the toggle off");
+    const again = JSON.parse((await hint({ level: 1 })).body);
+    assert.equal(again.debug.cached, true, "on answers stay cached apart from off");
+    assert.equal(again.debug.prompt, on.debug.prompt);
+  });
+});
