@@ -20,6 +20,7 @@ export interface ViewPrefs {
   readonly showMaiaHints: boolean;
   readonly showFeedback: boolean;
   readonly showPreview: boolean;
+  readonly showOpeningName: boolean;
 }
 
 export function viewPrefsOf(state: GameState): ViewPrefs {
@@ -36,6 +37,7 @@ export function viewPrefsOf(state: GameState): ViewPrefs {
     showMaiaHints: state.showMaiaHints,
     showFeedback: state.showFeedback,
     showPreview: state.showPreview,
+    showOpeningName: state.showOpeningName,
   };
 }
 
@@ -80,6 +82,9 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
     if (data.showFeedback !== undefined && !isBool(data.showFeedback)) return null;
     const showFeedback =
       data.showFeedback === true || (data.showFeedback === undefined && data.showCoachHints === true);
+    // REQ: opening_names - old setups without the toggle stay off;
+    // a non-boolean value still invalidates the setup.
+    if (data.showOpeningName !== undefined && !isBool(data.showOpeningName)) return null;
     return {
       orientation: data.orientation,
       autoFlip: data.autoFlip as boolean,
@@ -93,6 +98,7 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
       showMaiaHints: data.showMaiaHints as boolean,
       showFeedback,
       showPreview: data.showPreview === true,
+      showOpeningName: data.showOpeningName === true,
     };
   } catch {
     return null;

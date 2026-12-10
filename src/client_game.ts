@@ -34,6 +34,7 @@ import {
   renderConfirm,
   renderEngineHints,
   renderEvalGraph,
+  renderOpeningName,
   renderProfile,
   renderResignButton,
   renderStatus,
@@ -48,6 +49,10 @@ export type ThinClientOptions = Omit<
   StartGameOptions,
   "storage" | "serverSend" | "initialState" | "createEngine" | "stopEngines"
 > & {
+  // REQ: opening_names - the row under the turn marker and its
+  // Settings toggle in the Engine advice group.
+  readonly openingElement?: ElementLike | null;
+  readonly openingToggleElement?: ElementLike | null;
   readonly sender: ThinSender;
   readonly initial: ServerSession;
   readonly viewStorage?: StartGameOptions["storage"];
@@ -79,8 +84,19 @@ export function startClientGame(
     throw new Error("thin client needs a server analysis payload to render");
   }
   const storedPrefs = options.viewStorage ? loadViewPrefs(options.viewStorage) : null;
-  let game: GameState = { ...options.initial.state, ...(storedPrefs ?? {}) };
+  let game: GameState = {
+    ...options.initial.state,
+    ...(storedPrefs ?? {}),
+    // REQ: opening_names - new games default to on; sessions saved
+    // before the toggle existed have no flag and stay off.
+    showOpeningName:
+      storedPrefs?.showOpeningName ?? options.initial.state.showOpeningName ?? false,
+  };
   let analysis: PositionPayload = options.initial.analysis;
+  // REQ: opening_names - the name for the adopted position, answered by
+  // the server alongside the state. The reference client has no book and
+  // keeps this null, so its row always stays empty.
+  let opening: string | null = options.initial.opening ?? null;
   let selected: Position | null = null;
   let hoverKey: string | null = null;
   const viewStorage = options.viewStorage ?? null;
@@ -122,6 +138,7 @@ export function startClientGame(
     }
     game = { ...answer.state, ...viewPrefsOf(game) };
     analysis = answer.analysis;
+    opening = answer.opening ?? null;
     selected = null;
     hoverKey = null;
     return true;
@@ -234,7 +251,9 @@ export function startClientGame(
     if (game.feedbackFen === fen && game.feedbackText !== null) return;
     if (feedbackFlight === fen) return;
     feedbackFlight = fen;
-    void fetchSessionFeedback(netFetch, options.initial.id).then((answer) => {
+    // REQ: opening_names - feedback carries the toggle so the prompt
+    // names the before-move opening only with the toggle on.
+    void fetchSessionFeedback(netFetch, options.initial.id, "", 60000, game.showOpeningName).then((answer) => {
       if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (analysis.fen !== fen) return;
@@ -543,6 +562,13 @@ export function startClientGame(
     if (options?.adaptiveNoteElement) {
       renderAdaptiveNote(options.adaptiveNoteElement, game.adaptiveNote);
     }
+    if (options?.openingElement) {
+      // REQ: opening_names - the row shows the known name with the
+      // toggle on (even with Tips and feedback off) and stays empty
+      // with the toggle off or no name. Rendering only: no game logic
+      // here, and the name never marks a move as helped.
+      renderOpeningName(options.openingElement, game.showOpeningName ? opening : null);
+    }
     if (options?.resignElement) {
       renderResignButton(
         options.resignElement,
@@ -664,6 +690,11 @@ export function startClientGame(
     if (options?.feedbackHintsElement) {
       options.feedbackHintsElement.checked = game.showFeedback;
     }
+    // REQ: opening_names - the toggle sits with the other Engine advice
+    // toggles: on for new games, off for saves from before it existed.
+    if (options?.openingToggleElement) {
+      options.openingToggleElement.checked = game.showOpeningName;
+    }
   };
 
   // REQ: menu_screens - one visible screen at a time; every screen except
@@ -759,7 +790,9 @@ export function startClientGame(
       const flight = `${fen}|${level}`;
       if (tipFlight === flight) return;
       tipFlight = flight;
-      void fetchSessionHint(netFetch, options.initial.id, level).then((answer) => {
+      // REQ: opening_names - the hint carries the toggle so the prompt
+      // names the current opening only with the toggle on.
+      void fetchSessionHint(netFetch, options.initial.id, level, "", 60000, game.showOpeningName).then((answer) => {
         if (tipFlight === flight) tipFlight = null;
         if (answer === null) return;
         if (tipFen() !== fen) return;
@@ -1008,6 +1041,18 @@ export function startClientGame(
     checkbox.addEventListener("change", () => {
       showCoachDebug = checkbox.checked === true;
       renderCoachDebug();
+    });
+  }
+
+  // REQ: opening_names - the toggle gates the row and the coach
+  // prompt additions. The known name needs no refetch, so flipping it
+  // only re-renders; the next hint and feedback carry the new value.
+  if (options?.openingToggleElement) {
+    const checkbox = options.openingToggleElement;
+    checkbox.addEventListener("change", () => {
+      game = { ...game, showOpeningName: checkbox.checked === true };
+      persistPrefs();
+      render();
     });
   }
 

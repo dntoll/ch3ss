@@ -15,6 +15,7 @@ import type { ServerEngineAnalysis } from "../src/session_client.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 import { createStore } from "../server/sessions.js";
 import type { SessionStore } from "../server/sessions.js";
+import { buildBook, parseTsv } from "../server/openings.js";
 
 interface FakeSquare extends ElementLike {
   children: FakeSquare[];
@@ -778,6 +779,163 @@ describe("thin client", () => {
       assert.equal(pieceOn(container, "e4"), "white-pawn");
     } finally {
       stop();
+    }
+  });
+});
+
+// REQ: opening_names - the row shows the known name with the toggle on
+// and nothing with it off; the name never dirties a move, and hint and
+// feedback requests carry the toggle.
+describe("thin client opening name", () => {
+  const BOOK_TSV = ["eco\tname\tpgn", "B00\tKing's Pawn Game\t1. e4", "C20\tKing's Pawn Game\t1. e4 e5"].join(
+    "\n",
+  );
+
+  let dir: string;
+  let store: SessionStore;
+  let id: string;
+  let calls: ServerAction[];
+
+  beforeEach(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "chess-opening-"));
+    store = createStore(path.join(dir, "sessions.db"), {
+      openings: buildBook(parseTsv(BOOK_TSV)),
+    });
+    id = (await store.create()).id;
+    calls = [];
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function sender(): ThinSender {
+    return async (action: ServerAction): Promise<ServerSession | null> => {
+      calls.push(action);
+      try {
+        const session = await store.applyAction(id, action);
+        return { id, state: session.state, analysis: session.analysis, opening: session.opening };
+      } catch {
+        return null;
+      }
+    };
+  }
+
+  async function bootOpening(extra: Record<string, unknown> = {}): Promise<{
+    container: FakeContainer;
+    row: FakeSquare;
+    toggle: FakeSquare & { setChecked(v: boolean): void };
+    stop: () => void;
+  }> {
+    const record = await store.get(id);
+    assert.ok(record !== null && record.analysis);
+    const initial: ServerSession = {
+      id,
+      state: record.state,
+      analysis: record.analysis,
+      opening: record.opening,
+    };
+    const container = makeContainer();
+    const row = makeSquare();
+    const toggle = makeCheckbox();
+    const stop = startClientGame(container, makeDoc(), {
+      sender: sender(),
+      initial,
+      fetchAnalysis: async () => null,
+      openingElement: row,
+      openingToggleElement: toggle,
+      ...(extra as object),
+    } as Parameters<typeof startClientGame>[2]);
+    await tick();
+    return { container, row, toggle, stop };
+  }
+
+  it("shows the known name with the toggle on and hides it with the toggle off", async () => {
+    const { container, row, toggle, stop } = await bootOpening();
+    try {
+      assert.equal(row.textContent, "", "no name at the starting position");
+      assert.equal(toggle.checked, true, "new games default to on");
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      assert.equal(row.textContent, "B00 · King's Pawn Game");
+      toggle.setChecked(false);
+      assert.equal(row.textContent, "", "toggle off hides the row");
+      toggle.setChecked(true);
+      assert.equal(row.textContent, "B00 · King's Pawn Game");
+    } finally {
+      stop();
+    }
+  });
+
+  it("keeps the toggle across undo and never dirties the move", async () => {
+    const undo = makeSquare();
+    const { container, row, toggle, stop } = await bootOpening({ undoElement: undo });
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      toggle.setChecked(false);
+      assert.equal(row.textContent, "");
+      undo.click();
+      await tick();
+      assert.equal(toggle.checked, false, "toggle survives undo");
+      assert.equal(row.textContent, "", "still nothing after undo");
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      const moves = calls.filter((call) => call.type === "move");
+      assert.ok(moves.length >= 1);
+      for (const move of moves) {
+        assert.equal(
+          (move as { coachShown?: boolean }).coachShown,
+          false,
+          "the shown name never marks a move as helped",
+        );
+      }
+    } finally {
+      stop();
+    }
+  });
+
+  it("carries the toggle in hint and feedback requests", async () => {
+    const seen: { url: string; body: string }[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, options: { body?: string }) => {
+      seen.push({ url: String(url), body: options.body ?? "" });
+      return { ok: true, json: async () => ({ text: "Coach!", fake: false }) };
+    }) as unknown as typeof fetch;
+    try {
+      const tip = makeSquare();
+      const feedbackHints = makeCheckbox();
+      const { container, toggle, stop } = await bootOpening({
+        tipElement: tip,
+        feedbackHintsElement: feedbackHints,
+      });
+      try {
+        feedbackHints.setChecked(true);
+        squareByName(container, "e2").click();
+        squareByName(container, "e4").click();
+        await tick();
+        squareByName(container, "e7").click();
+        squareByName(container, "e5").click();
+        await tick();
+        await tick();
+        const feedback = seen.find((call) => call.url.endsWith("/feedback"));
+        assert.ok(feedback, "feedback fetched after the reply");
+        assert.deepEqual(JSON.parse(feedback.body), {}, "toggle on sends no flag");
+        toggle.setChecked(false);
+        tip.click();
+        await tick();
+        const hint = seen.find((call) => call.url.endsWith("/hint"));
+        assert.ok(hint, "hint fetched");
+        assert.deepEqual(JSON.parse(hint.body), { level: 1, opening: false });
+      } finally {
+        stop();
+      }
+    } finally {
+      globalThis.fetch = realFetch;
     }
   });
 });

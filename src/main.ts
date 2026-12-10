@@ -118,6 +118,10 @@ async function boot(): Promise<void> {
     fetchFn: watchedFetch,
     viewStorage: storage,
     statusElement: document.getElementById("status"),
+    // REQ: opening_names - the row under the turn marker and its
+    // toggle in the Engine advice group.
+    openingElement: document.getElementById("opening"),
+    openingToggleElement: document.getElementById("opening-toggle"),
     capturedElement: document.getElementById("captured"),
     newGameElement: document.getElementById("new-game"),
     flipElement: document.getElementById("flip-board"),

@@ -9,6 +9,7 @@ import {
   renderBoard,
   renderCaptured,
   renderConfirm,
+  renderOpeningName,
   renderResignButton,
   renderStatus,
   renderVersion,
@@ -587,6 +588,35 @@ describe("page layout", () => {
   });
 });
 
+// REQ: opening_names - the opening row renders the known name and
+// nothing else: no name, or the toggle off, leaves the row empty.
+describe("opening name row", () => {
+  it("renders the known opening name", () => {
+    const row = makeFakeElement();
+    renderOpeningName(row, "C50 · Italian Game");
+    assert.equal(row.textContent, "C50 · Italian Game");
+  });
+
+  it("leaves the row empty without a name", () => {
+    const row = makeFakeElement();
+    renderOpeningName(row, "C50 · Italian Game");
+    renderOpeningName(row, null);
+    assert.equal(row.textContent, "");
+  });
+
+  it("sits in the game screen under the turn marker", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const gameAt = html.indexOf('id="screen-game"');
+    assert.ok(gameAt !== -1);
+    const game = html.slice(gameAt);
+    const statusAt = game.indexOf('id="status"');
+    const openingAt = game.indexOf('id="opening"');
+    const graphAt = game.indexOf('id="eval-graph"');
+    assert.ok(statusAt !== -1 && openingAt !== -1 && graphAt !== -1);
+    assert.ok(statusAt < openingAt && openingAt < graphAt, "opening row follows the turn marker");
+  });
+});
+
 // REQ: menu_screens - the start-new-game controls are grouped under
 // labeled sections instead of one flat row of controls.
 describe("setup grouping", () => {
@@ -638,6 +668,10 @@ describe("setup grouping", () => {
         advice === groupFor("feedback-hints") &&
         advice === groupFor("coach-debug"),
     );
+    // REQ: opening_names - the opening-name toggle sits in the same
+    // Engine advice group, labeled Öppningsnamn.
+    assert.equal(groupFor("opening-toggle"), advice, "opening toggle joins the Engine advice group");
+    assert.match(settings, /Öppningsnamn/);
     assert.ok(new Set([groupFor("hints"), layers, advice]).size === 3, "distinct groups");
     assert.ok(groupFor("auto-flip") !== -1, "auto turn sits inside a group");
     const backAt = settings.indexOf('id="settings-menu"');

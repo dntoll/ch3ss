@@ -254,6 +254,17 @@ body {
   min-height: 1.5em;
 }
 
+/* REQ: opening_names - the opening row reads like the status line:
+   same font and style. A separate rule so the #status rule keeps
+   its shape. */
+#opening {
+  color: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 18px;
+  text-align: center;
+  min-height: 1.5em;
+}
+
 /* REQ: adaptive_opponent - the picked-level note reads like the status
    line: same font and style. A separate rule so the #status rule keeps
    its shape. */

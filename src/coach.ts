@@ -73,8 +73,16 @@ export async function fetchSessionFeedback(
   sessionId: string,
   base = "",
   timeoutMs = 60000,
+  // REQ: opening_names - with the toggle off the body carries
+  // opening false; missing means on, matching new games.
+  showOpening = true,
 ): Promise<CoachAnswer | null> {
-  return postSessionCoach(fetchFn, `${base}/api/sessions/${sessionId}/feedback`, "{}", timeoutMs);
+  return postSessionCoach(
+    fetchFn,
+    `${base}/api/sessions/${sessionId}/feedback`,
+    showOpening === false ? JSON.stringify({ opening: false }) : "{}",
+    timeoutMs,
+  );
 }
 
 // REQ: coach_hint - the client only names the hint level (1 or 2).
@@ -84,11 +92,14 @@ export async function fetchSessionHint(
   level: number,
   base = "",
   timeoutMs = 60000,
+  // REQ: opening_names - with the toggle off the body carries
+  // opening false; missing means on, matching new games.
+  showOpening = true,
 ): Promise<CoachAnswer | null> {
   return postSessionCoach(
     fetchFn,
     `${base}/api/sessions/${sessionId}/hint`,
-    JSON.stringify({ level }),
+    showOpening === false ? JSON.stringify({ level, opening: false }) : JSON.stringify({ level }),
     timeoutMs,
   );
 }

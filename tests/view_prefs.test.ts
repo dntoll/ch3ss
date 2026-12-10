@@ -41,10 +41,11 @@ const PREFS: ViewPrefs = {
   showMaiaHints: false,
   showFeedback: true,
   showPreview: true,
+  showOpeningName: true,
 };
 
 describe("view preferences", () => {
-  it("extracts the twelve view fields from the state", () => {
+  it("extracts the thirteen view fields from the state", () => {
     assert.deepEqual(viewPrefsOf({ ...createGame(), ...PREFS }), PREFS);
   });
 
@@ -146,5 +147,32 @@ describe("view preferences", () => {
     const storage = throwingStorage();
     assert.equal(loadViewPrefs(storage), null);
     assert.doesNotThrow(() => saveViewPrefs(storage, PREFS));
+  });
+
+  // REQ: opening_names - the toggle persists like the other view
+  // toggles; old setups without the field stay off, and a non-boolean
+  // value invalidates the setup.
+  it("round-trips the opening-name toggle", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, { ...PREFS, showOpeningName: false });
+    assert.equal(loadViewPrefs(storage)?.showOpeningName, false);
+  });
+
+  it("defaults a missing opening-name flag to off without discarding the setup", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    delete raw.showOpeningName;
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.deepEqual(loadViewPrefs(storage), { ...PREFS, showOpeningName: false });
+  });
+
+  it("returns null when the opening-name flag is not a boolean", () => {
+    const storage = memoryStorage();
+    saveViewPrefs(storage, PREFS);
+    const raw = JSON.parse(storage.getItem("chess-view-prefs-v1") as string);
+    raw.showOpeningName = "yes";
+    storage.setItem("chess-view-prefs-v1", JSON.stringify(raw));
+    assert.equal(loadViewPrefs(storage), null);
   });
 });

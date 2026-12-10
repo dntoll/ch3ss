@@ -140,6 +140,9 @@ function renderStatus(element, text) {
 function renderAdaptiveNote(element, text) {
   element.textContent = text ?? "";
 }
+function renderOpeningName(element, name) {
+  element.textContent = name ?? "";
+}
 function renderResignButton(button, visible, enabled) {
   button.style?.setProperty("display", visible ? "" : "none");
   button.disabled = !enabled;
@@ -584,7 +587,8 @@ async function readSession(response) {
     return {
       id: body.id,
       state: body.state,
-      analysis: body.analysis ?? null
+      analysis: body.analysis ?? null,
+      opening: typeof body.opening === "string" ? body.opening : null
     };
   } catch {
     return null;
@@ -983,14 +987,19 @@ async function postSessionCoach(fetchFn, url, body, timeoutMs) {
     clearTimeout(timer);
   }
 }
-async function fetchSessionFeedback(fetchFn, sessionId, base = "", timeoutMs = 6e4) {
-  return postSessionCoach(fetchFn, `${base}/api/sessions/${sessionId}/feedback`, "{}", timeoutMs);
+async function fetchSessionFeedback(fetchFn, sessionId, base = "", timeoutMs = 6e4, showOpening = true) {
+  return postSessionCoach(
+    fetchFn,
+    `${base}/api/sessions/${sessionId}/feedback`,
+    showOpening === false ? JSON.stringify({ opening: false }) : "{}",
+    timeoutMs
+  );
 }
-async function fetchSessionHint(fetchFn, sessionId, level, base = "", timeoutMs = 6e4) {
+async function fetchSessionHint(fetchFn, sessionId, level, base = "", timeoutMs = 6e4, showOpening = true) {
   return postSessionCoach(
     fetchFn,
     `${base}/api/sessions/${sessionId}/hint`,
-    JSON.stringify({ level }),
+    showOpening === false ? JSON.stringify({ level, opening: false }) : JSON.stringify({ level }),
     timeoutMs
   );
 }
@@ -1025,7 +1034,8 @@ function viewPrefsOf(state) {
     showStockfishHints: state.showStockfishHints,
     showMaiaHints: state.showMaiaHints,
     showFeedback: state.showFeedback,
-    showPreview: state.showPreview
+    showPreview: state.showPreview,
+    showOpeningName: state.showOpeningName
   };
 }
 var VIEW_PREFS_KEY = "chess-view-prefs-v1";
@@ -1059,6 +1069,7 @@ function loadViewPrefs(storage) {
     if (data.showPreview !== void 0 && !isBool(data.showPreview)) return null;
     if (data.showFeedback !== void 0 && !isBool(data.showFeedback)) return null;
     const showFeedback = data.showFeedback === true || data.showFeedback === void 0 && data.showCoachHints === true;
+    if (data.showOpeningName !== void 0 && !isBool(data.showOpeningName)) return null;
     return {
       orientation: data.orientation,
       autoFlip: data.autoFlip,
@@ -1071,7 +1082,8 @@ function loadViewPrefs(storage) {
       showStockfishHints: data.showStockfishHints,
       showMaiaHints: data.showMaiaHints,
       showFeedback,
-      showPreview: data.showPreview === true
+      showPreview: data.showPreview === true,
+      showOpeningName: data.showOpeningName === true
     };
   } catch {
     return null;
@@ -1090,8 +1102,15 @@ function startClientGame(container2, doc, options) {
     throw new Error("thin client needs a server analysis payload to render");
   }
   const storedPrefs = options.viewStorage ? loadViewPrefs(options.viewStorage) : null;
-  let game = { ...options.initial.state, ...storedPrefs ?? {} };
+  let game = {
+    ...options.initial.state,
+    ...storedPrefs ?? {},
+    // REQ: opening_names - new games default to on; sessions saved
+    // before the toggle existed have no flag and stay off.
+    showOpeningName: storedPrefs?.showOpeningName ?? options.initial.state.showOpeningName ?? false
+  };
   let analysis = options.initial.analysis;
+  let opening = options.initial.opening ?? null;
   let selected = null;
   let hoverKey = null;
   const viewStorage = options.viewStorage ?? null;
@@ -1118,6 +1137,7 @@ function startClientGame(container2, doc, options) {
     }
     game = { ...answer.state, ...viewPrefsOf(game) };
     analysis = answer.analysis;
+    opening = answer.opening ?? null;
     selected = null;
     hoverKey = null;
     return true;
@@ -1200,7 +1220,7 @@ function startClientGame(container2, doc, options) {
     if (game.feedbackFen === fen && game.feedbackText !== null) return;
     if (feedbackFlight === fen) return;
     feedbackFlight = fen;
-    void fetchSessionFeedback(netFetch, options.initial.id).then((answer) => {
+    void fetchSessionFeedback(netFetch, options.initial.id, "", 6e4, game.showOpeningName).then((answer) => {
       if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (analysis.fen !== fen) return;
@@ -1459,6 +1479,9 @@ function startClientGame(container2, doc, options) {
     if (options?.adaptiveNoteElement) {
       renderAdaptiveNote(options.adaptiveNoteElement, game.adaptiveNote);
     }
+    if (options?.openingElement) {
+      renderOpeningName(options.openingElement, game.showOpeningName ? opening : null);
+    }
     if (options?.resignElement) {
       renderResignButton(
         options.resignElement,
@@ -1564,6 +1587,9 @@ function startClientGame(container2, doc, options) {
     if (options?.feedbackHintsElement) {
       options.feedbackHintsElement.checked = game.showFeedback;
     }
+    if (options?.openingToggleElement) {
+      options.openingToggleElement.checked = game.showOpeningName;
+    }
   };
   const screens = {
     menu: options?.menuScreenElement,
@@ -1647,7 +1673,7 @@ function startClientGame(container2, doc, options) {
       const flight = `${fen}|${level}`;
       if (tipFlight === flight) return;
       tipFlight = flight;
-      void fetchSessionHint(netFetch, options.initial.id, level).then((answer) => {
+      void fetchSessionHint(netFetch, options.initial.id, level, "", 6e4, game.showOpeningName).then((answer) => {
         if (tipFlight === flight) tipFlight = null;
         if (answer === null) return;
         if (tipFen() !== fen) return;
@@ -1856,6 +1882,14 @@ function startClientGame(container2, doc, options) {
       renderCoachDebug();
     });
   }
+  if (options?.openingToggleElement) {
+    const checkbox = options.openingToggleElement;
+    checkbox.addEventListener("change", () => {
+      game = { ...game, showOpeningName: checkbox.checked === true };
+      persistPrefs();
+      render();
+    });
+  }
   if (options?.feedbackHintsElement) {
     const checkbox = options.feedbackHintsElement;
     checkbox.addEventListener("change", () => {
@@ -2033,6 +2067,10 @@ async function boot() {
     fetchFn: watchedFetch,
     viewStorage: storage,
     statusElement: document.getElementById("status"),
+    // REQ: opening_names - the row under the turn marker and its
+    // toggle in the Engine advice group.
+    openingElement: document.getElementById("opening"),
+    openingToggleElement: document.getElementById("opening-toggle"),
     capturedElement: document.getElementById("captured"),
     newGameElement: document.getElementById("new-game"),
     flipElement: document.getElementById("flip-board"),
