@@ -1,10 +1,26 @@
 // Captures the Trumpet view screenshots in the preinstalled headless
-// shell: `node tools/capture_views.cjs`. Never downloads anything;
-// screenshots land in .trumpet/screenshots/ at 1280x800.
+// shell: `node tools/capture_views.cjs [out-dir]`. Never downloads
+// anything. With an output dir (the test command passes
+// $TRUMPET_VIEWS_DIR) screenshots land in <out-dir>/screenshots/ at
+// 1280x800 and a matching views.json is written to <out-dir>/views.json;
+// without one they land in .trumpet/screenshots/ as before.
 process.env.PLAYWRIGHT_BROWSERS_PATH = "/opt/playwright/browsers";
+const fs = require("node:fs");
+const path = require("node:path");
 const { chromium } = require("/opt/playwright/node_modules/playwright-core");
 
-const SHOTS = `${__dirname}/../.trumpet/screenshots`;
+const OUT = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, "..", ".trumpet");
+const SHOTS = path.join(OUT, "screenshots");
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const VIEWS = [
+  { id: "menu", title: "Main menu", description: "Start screen with buttons for new game, continue, settings, about and the player profile." },
+  { id: "setup", title: "Start new game", description: "Default setup: player vs player with the classic engine at intermediate level." },
+  { id: "game", title: "Game", description: "Fresh game with the standard starting position, White to move." },
+  { id: "settings", title: "Settings", description: "Default board and hint preferences, including the off-by-default Preview toggle and the post-move feedback toggle." },
+  { id: "about", title: "About", description: "Engine credits and third-party license notes." },
+  { id: "profile", title: "Player profile", description: "Player profile with per-skill shares and failed examples rendered as small read-only boards." },
+];
 
 async function main() {
   const proxy = process.env.HTTP_PROXY || process.env.http_proxy;
@@ -76,6 +92,10 @@ async function main() {
     );
     await shot("profile");
 
+    if (process.argv[2]) {
+      const views = VIEWS.map((v) => ({ ...v, image: `.trumpet/screenshots/${v.id}.png` }));
+      fs.writeFileSync(path.join(OUT, "views.json"), JSON.stringify({ schemaVersion: 1, views }, null, 2));
+    }
     console.log("screenshots done");
   } finally {
     await browser.close();

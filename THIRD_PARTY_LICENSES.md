@@ -80,6 +80,19 @@ license text ships next to the file.
   `js-chess-engine@2.4.6`).
 - License: MIT (npm registry license field and bundled `LICENSE` file).
 
+## Chess openings (Lichess) — CC0-1.0
+
+- What: opening names (ECO code, English name, move order) shown in the
+  game view and the coach prompt (see `opening_names` in `requirements.md`).
+- Source: <https://github.com/lichess-org/chess-openings>, pinned by
+  commit in `tools/openings.pin.json` (files `a.tsv`–`e.tsv`).
+- License: CC0 1.0 Universal (public domain dedication, see the
+  repository's `LICENSE` file). No attribution is legally required; this
+  entry records the source anyway.
+- Consequence: the build downloads the pinned files and generates
+  `data/openings.json` (gitignored, never shipped in git). Names stay in
+  English since opening names are not translated.
+
 ## Compatibility verdict (Fas 0)
 
 - No non-commercial restriction found on any weight or code we plan to

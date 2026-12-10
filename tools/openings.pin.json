@@ -1,0 +1,6 @@
+{
+  "repo": "https://github.com/lichess-org/chess-openings",
+  "commit": "48a8c0e733facfdc9a3723fe882e51ec28014074",
+  "base": "https://raw.githubusercontent.com/lichess-org/chess-openings/48a8c0e733facfdc9a3723fe882e51ec28014074",
+  "files": ["a.tsv", "b.tsv", "c.tsv", "d.tsv", "e.tsv"]
+}

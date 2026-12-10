@@ -1059,7 +1059,9 @@ entries.
 
 Covered by: tests/openings.test.js (TSV parsing, SAN normalization,
 longest-prefix match, transpositions, start position, formatting, lazy
-load without a book file), tests/coach_hint.test.js (hint `Aktuell:`
+load without a book file), tests/openings_build.test.js (pin shape,
+skip-when-present, clear offline failure, rows from TSV text),
+tests/coach_hint.test.js (hint `Aktuell:`
 section, toggle off byte-identical, level 1 without squares or moves),
 tests/coach_feedback.test.js (`Före draget:` only, never the current
 name, toggle off byte-identical),
