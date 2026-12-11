@@ -633,9 +633,9 @@ function adaptiveResultText(game: ProfileAdaptiveGameView): string {
 
 // REQ: profile_history - ability over time as an SVG line graph: the
 // rating estimate as the main curve with its uncertainty band, plus one
-// selectable skill curve. One point per game on the x-axis. Pure
-// rendering: precomputed points in, SVG out. Nulls break the line into
-// gaps and are never drawn as zero.
+// curve per selected skill in its own fixed color. One point per game on
+// the x-axis. Pure rendering: precomputed points in, SVG out. Nulls
+// break the line into gaps and are never drawn as zero.
 const HISTORY_WIDTH = 600;
 const HISTORY_HEIGHT = 240;
 const HISTORY_MARGIN_LEFT = 46;
@@ -646,6 +646,58 @@ const HISTORY_RATING_MIN = 600;
 const HISTORY_RATING_MAX = 2600;
 const HISTORY_RATING_COLOR = "#f6c945";
 const HISTORY_SKILL_COLOR = "#7dd3a8";
+const HISTORY_SKILL_COLORS: Record<string, string> = {
+  pjassakerhet: "#6aa8e0",
+  se_hot: "#e06c5b",
+  se_materialvinst: "#b48ce0",
+  se_matt: "#e08cc8",
+  precision: "#7dd3a8",
+};
+
+// REQ: profile_history - the smallest storage the graph selection needs:
+// reading the saved checkboxes and writing them back. The controller
+// passes the real localStorage-backed store; tests pass a fake.
+export interface HistoryStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+const HISTORY_SELECTION_KEY = "chess-profile-history-skills-v1";
+
+export function historySkillColor(skillKey: string): string {
+  return HISTORY_SKILL_COLORS[skillKey] ?? HISTORY_SKILL_COLOR;
+}
+
+function loadHistorySelection(storage: HistoryStorage | null | undefined, available: readonly string[]): string[] {
+  if (storage === null || storage === undefined) return [...available];
+  let raw: string | null;
+  try {
+    raw = storage.getItem(HISTORY_SELECTION_KEY);
+  } catch {
+    return [...available];
+  }
+  if (raw === null) return [...available];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...available];
+    // An empty stored array is a real choice (all unchecked), so keep it.
+    return parsed.filter((key): key is string => typeof key === "string" && available.includes(key));
+  } catch {
+    return [...available];
+  }
+}
+
+function saveHistorySelection(
+  storage: HistoryStorage | null | undefined,
+  selected: readonly string[],
+): void {
+  if (storage === null || storage === undefined) return;
+  try {
+    storage.setItem(HISTORY_SELECTION_KEY, JSON.stringify(selected));
+  } catch {
+    // Storage unavailable: the selection lives only until reload.
+  }
+}
 
 function historyX(index: number, count: number): number {
   const plotW = HISTORY_WIDTH - HISTORY_MARGIN_LEFT - HISTORY_MARGIN_RIGHT;
@@ -686,7 +738,7 @@ function historyRuns(
   return runs;
 }
 
-function historySvg(points: readonly ProfileHistoryPointView[], skillKey: string): string {
+function historySvg(points: readonly ProfileHistoryPointView[], skillKeys: readonly string[]): string {
   const count = points.length;
   const fmt = (n: number): string => n.toFixed(1);
   let svg =
@@ -724,10 +776,15 @@ function historySvg(points: readonly ProfileHistoryPointView[], skillKey: string
       svg += `<polyline points="${run.map((p) => `${fmt(historyX(p.index, count))},${fmt(historyRatingY(p.value))}`).join(" ")}" fill="none" stroke="${HISTORY_RATING_COLOR}" stroke-width="2"/>`;
     }
   }
-  const skillRuns = historyRuns(points, (point) => point.skills[skillKey] ?? null);
-  for (const run of skillRuns) {
-    if (run.length >= 2) {
-      svg += `<polyline points="${run.map((p) => `${fmt(historyX(p.index, count))},${fmt(historySkillY(p.value))}`).join(" ")}" fill="none" stroke="${HISTORY_SKILL_COLOR}" stroke-width="2"/>`;
+  const skillRuns = skillKeys.map((skillKey) => ({
+    color: historySkillColor(skillKey),
+    runs: historyRuns(points, (point) => point.skills[skillKey] ?? null),
+  }));
+  for (const { color, runs } of skillRuns) {
+    for (const run of runs) {
+      if (run.length >= 2) {
+        svg += `<polyline points="${run.map((p) => `${fmt(historyX(p.index, count))},${fmt(historySkillY(p.value))}`).join(" ")}" fill="none" stroke="${color}" stroke-width="2"/>`;
+      }
     }
   }
   for (const run of ratingRuns) {
@@ -735,9 +792,11 @@ function historySvg(points: readonly ProfileHistoryPointView[], skillKey: string
       svg += `<circle cx="${fmt(historyX(p.index, count))}" cy="${fmt(historyRatingY(p.value))}" r="2.5" fill="${HISTORY_RATING_COLOR}"/>`;
     }
   }
-  for (const run of skillRuns) {
-    for (const p of run) {
-      svg += `<circle cx="${fmt(historyX(p.index, count))}" cy="${fmt(historySkillY(p.value))}" r="2" fill="${HISTORY_SKILL_COLOR}"/>`;
+  for (const { color, runs } of skillRuns) {
+    for (const run of runs) {
+      for (const p of run) {
+        svg += `<circle cx="${fmt(historyX(p.index, count))}" cy="${fmt(historySkillY(p.value))}" r="2" fill="${color}"/>`;
+      }
     }
   }
   svg += "</svg>";
@@ -748,6 +807,7 @@ function renderProfileHistory(
   container: ElementLike,
   doc: DocumentLike,
   history: ProfileHistoryView | null,
+  storage?: HistoryStorage | null,
 ): void {
   if (history === null || history === undefined) return;
   const section = doc.createElement("section");
@@ -764,32 +824,31 @@ function renderProfileHistory(
   }
   // The payload already carries only known skill keys; dedupe defensively.
   const available = [...new Set(history.skillKeys)];
-  const fallback = available.includes("precision") ? "precision" : (available[0] ?? "");
   const body = doc.createElement("div");
   body.className = "profile-history-body";
-  section.appendChild(body);
-  const draw = (skillKey: string): void => {
+  const draw = (selected: readonly string[]): void => {
     body.innerHTML = "";
-    if (skillKey !== "") {
-      const legend = doc.createElement("p");
-      legend.className = "profile-history-legend";
-      const ratingMark = doc.createElement("span");
-      ratingMark.textContent = "— Rating";
-      ratingMark.style?.setProperty("color", HISTORY_RATING_COLOR);
-      legend.appendChild(ratingMark);
+    const legend = doc.createElement("p");
+    legend.className = "profile-history-legend";
+    const ratingMark = doc.createElement("span");
+    ratingMark.textContent = "— Rating";
+    ratingMark.style?.setProperty("color", HISTORY_RATING_COLOR);
+    legend.appendChild(ratingMark);
+    for (const key of selected) {
       const skillMark = doc.createElement("span");
-      skillMark.textContent = `— ${profileSkillMeta(skillKey).name}`;
-      skillMark.style?.setProperty("color", HISTORY_SKILL_COLOR);
+      skillMark.textContent = `— ${profileSkillMeta(key).name}`;
+      skillMark.style?.setProperty("color", historySkillColor(key));
       legend.appendChild(skillMark);
-      body.appendChild(legend);
     }
+    body.appendChild(legend);
     const graph = doc.createElement("div");
     graph.className = "profile-history-graph";
-    graph.innerHTML = historySvg(history.points, skillKey);
+    graph.innerHTML = historySvg(history.points, selected);
     body.appendChild(graph);
     const rated = history.points.some((point) => point.rating !== null);
     const skilled =
-      skillKey === "" || history.points.some((point) => (point.skills[skillKey] ?? null) !== null);
+      selected.length === 0 ||
+      selected.some((key) => history.points.some((point) => (point.skills[key] ?? null) !== null));
     if (!rated && !skilled) {
       const sparse = doc.createElement("p");
       sparse.textContent = "För lite data ännu – grafen fylls på när du spelat fler rena drag.";
@@ -800,22 +859,40 @@ function renderProfileHistory(
     caption.textContent = "En punkt per parti (kumulativt). Luckor betyder för lite data, inte noll.";
     body.appendChild(caption);
   };
-  if (fallback !== "") {
-    const picker = doc.createElement("label");
-    picker.textContent = "Skill i grafen: ";
-    const select = doc.createElement("select");
+  if (available.length > 0) {
+    const picker = doc.createElement("div");
+    picker.className = "profile-history-picker";
+    const prompt = doc.createElement("span");
+    prompt.textContent = "Skills i grafen: ";
+    picker.appendChild(prompt);
+    const boxes: { key: string; box: ElementLike }[] = [];
+    const selected = loadHistorySelection(storage, available);
+    const selectedSet = new Set(selected);
     for (const key of available) {
-      const option = doc.createElement("option");
-      option.setAttribute("value", key);
-      option.textContent = profileSkillMeta(key).name;
-      select.appendChild(option);
+      const label = doc.createElement("label");
+      const box = doc.createElement("input");
+      box.setAttribute("type", "checkbox");
+      box.setAttribute("value", key);
+      box.checked = selectedSet.has(key);
+      const name = doc.createElement("span");
+      name.textContent = profileSkillMeta(key).name;
+      label.appendChild(box);
+      label.appendChild(name);
+      picker.appendChild(label);
+      boxes.push({ key, box });
     }
-    select.value = fallback;
-    select.addEventListener("change", () => draw(select.value ?? fallback));
-    picker.appendChild(select);
+    const onChange = (): void => {
+      const next = boxes.filter((entry) => entry.box.checked === true).map((entry) => entry.key);
+      saveHistorySelection(storage, next);
+      draw(next);
+    };
+    for (const entry of boxes) {
+      entry.box.addEventListener("change", onChange);
+    }
     section.appendChild(picker);
   }
-  draw(fallback);
+  section.appendChild(body);
+  draw(loadHistorySelection(storage, available));
   container.appendChild(section);
 }
 
@@ -931,7 +1008,15 @@ export function renderProfileOpenings(
   container.appendChild(section);
 }
 
-export function renderProfile(container: ElementLike, doc: DocumentLike, profile: ProfileView | null): void {
+// REQ: profile_history - the graph selection store rides along so the
+// checkbox choice survives reloads; without one every skill shows until
+// the next render.
+export function renderProfile(
+  container: ElementLike,
+  doc: DocumentLike,
+  profile: ProfileView | null,
+  storage?: HistoryStorage | null,
+): void {
   container.innerHTML = "";
   const title = doc.createElement("h2");
   title.textContent = "Spelarprofil";
@@ -953,7 +1038,7 @@ export function renderProfile(container: ElementLike, doc: DocumentLike, profile
   container.appendChild(ratingLine);
   // REQ: profile_history - the ability-over-time graph sits right under
   // the rating summary, before the per-skill details.
-  renderProfileHistory(container, doc, profile.history);
+  renderProfileHistory(container, doc, profile.history, storage);
   renderAdaptiveSection(container, doc, profile.adaptive);
   // REQ: opening_knowledge - the openings trend sits with the other
   // profile sections, games and practice apart. Absent for old

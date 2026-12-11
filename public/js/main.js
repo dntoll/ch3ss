@@ -438,6 +438,41 @@ var HISTORY_RATING_MIN = 600;
 var HISTORY_RATING_MAX = 2600;
 var HISTORY_RATING_COLOR = "#f6c945";
 var HISTORY_SKILL_COLOR = "#7dd3a8";
+var HISTORY_SKILL_COLORS = {
+  pjassakerhet: "#6aa8e0",
+  se_hot: "#e06c5b",
+  se_materialvinst: "#b48ce0",
+  se_matt: "#e08cc8",
+  precision: "#7dd3a8"
+};
+var HISTORY_SELECTION_KEY = "chess-profile-history-skills-v1";
+function historySkillColor(skillKey) {
+  return HISTORY_SKILL_COLORS[skillKey] ?? HISTORY_SKILL_COLOR;
+}
+function loadHistorySelection(storage, available) {
+  if (storage === null || storage === void 0) return [...available];
+  let raw;
+  try {
+    raw = storage.getItem(HISTORY_SELECTION_KEY);
+  } catch {
+    return [...available];
+  }
+  if (raw === null) return [...available];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...available];
+    return parsed.filter((key) => typeof key === "string" && available.includes(key));
+  } catch {
+    return [...available];
+  }
+}
+function saveHistorySelection(storage, selected) {
+  if (storage === null || storage === void 0) return;
+  try {
+    storage.setItem(HISTORY_SELECTION_KEY, JSON.stringify(selected));
+  } catch {
+  }
+}
 function historyX(index, count) {
   const plotW = HISTORY_WIDTH - HISTORY_MARGIN_LEFT - HISTORY_MARGIN_RIGHT;
   if (count <= 1) return HISTORY_MARGIN_LEFT + plotW / 2;
@@ -470,7 +505,7 @@ function historyRuns(points, valueOf) {
   if (current.length > 0) runs.push(current);
   return runs;
 }
-function historySvg(points, skillKey) {
+function historySvg(points, skillKeys) {
   const count = points.length;
   const fmt = (n) => n.toFixed(1);
   let svg = `<svg width="${HISTORY_WIDTH}" height="${HISTORY_HEIGHT}" viewBox="0 0 ${HISTORY_WIDTH} ${HISTORY_HEIGHT}" role="img" aria-label="F\xF6rm\xE5ga \xF6ver tid" style="max-width: 100%; height: auto;">`;
@@ -507,10 +542,15 @@ function historySvg(points, skillKey) {
       svg += `<polyline points="${run.map((p) => `${fmt(historyX(p.index, count))},${fmt(historyRatingY(p.value))}`).join(" ")}" fill="none" stroke="${HISTORY_RATING_COLOR}" stroke-width="2"/>`;
     }
   }
-  const skillRuns = historyRuns(points, (point) => point.skills[skillKey] ?? null);
-  for (const run of skillRuns) {
-    if (run.length >= 2) {
-      svg += `<polyline points="${run.map((p) => `${fmt(historyX(p.index, count))},${fmt(historySkillY(p.value))}`).join(" ")}" fill="none" stroke="${HISTORY_SKILL_COLOR}" stroke-width="2"/>`;
+  const skillRuns = skillKeys.map((skillKey) => ({
+    color: historySkillColor(skillKey),
+    runs: historyRuns(points, (point) => point.skills[skillKey] ?? null)
+  }));
+  for (const { color, runs } of skillRuns) {
+    for (const run of runs) {
+      if (run.length >= 2) {
+        svg += `<polyline points="${run.map((p) => `${fmt(historyX(p.index, count))},${fmt(historySkillY(p.value))}`).join(" ")}" fill="none" stroke="${color}" stroke-width="2"/>`;
+      }
     }
   }
   for (const run of ratingRuns) {
@@ -518,15 +558,17 @@ function historySvg(points, skillKey) {
       svg += `<circle cx="${fmt(historyX(p.index, count))}" cy="${fmt(historyRatingY(p.value))}" r="2.5" fill="${HISTORY_RATING_COLOR}"/>`;
     }
   }
-  for (const run of skillRuns) {
-    for (const p of run) {
-      svg += `<circle cx="${fmt(historyX(p.index, count))}" cy="${fmt(historySkillY(p.value))}" r="2" fill="${HISTORY_SKILL_COLOR}"/>`;
+  for (const { color, runs } of skillRuns) {
+    for (const run of runs) {
+      for (const p of run) {
+        svg += `<circle cx="${fmt(historyX(p.index, count))}" cy="${fmt(historySkillY(p.value))}" r="2" fill="${color}"/>`;
+      }
     }
   }
   svg += "</svg>";
   return svg;
 }
-function renderProfileHistory(container2, doc, history) {
+function renderProfileHistory(container2, doc, history, storage) {
   if (history === null || history === void 0) return;
   const section = doc.createElement("section");
   section.className = "profile-history";
@@ -541,31 +583,29 @@ function renderProfileHistory(container2, doc, history) {
     return;
   }
   const available = [...new Set(history.skillKeys)];
-  const fallback = available.includes("precision") ? "precision" : available[0] ?? "";
   const body = doc.createElement("div");
   body.className = "profile-history-body";
-  section.appendChild(body);
-  const draw = (skillKey) => {
+  const draw = (selected) => {
     body.innerHTML = "";
-    if (skillKey !== "") {
-      const legend = doc.createElement("p");
-      legend.className = "profile-history-legend";
-      const ratingMark = doc.createElement("span");
-      ratingMark.textContent = "\u2014 Rating";
-      ratingMark.style?.setProperty("color", HISTORY_RATING_COLOR);
-      legend.appendChild(ratingMark);
+    const legend = doc.createElement("p");
+    legend.className = "profile-history-legend";
+    const ratingMark = doc.createElement("span");
+    ratingMark.textContent = "\u2014 Rating";
+    ratingMark.style?.setProperty("color", HISTORY_RATING_COLOR);
+    legend.appendChild(ratingMark);
+    for (const key of selected) {
       const skillMark = doc.createElement("span");
-      skillMark.textContent = `\u2014 ${profileSkillMeta(skillKey).name}`;
-      skillMark.style?.setProperty("color", HISTORY_SKILL_COLOR);
+      skillMark.textContent = `\u2014 ${profileSkillMeta(key).name}`;
+      skillMark.style?.setProperty("color", historySkillColor(key));
       legend.appendChild(skillMark);
-      body.appendChild(legend);
     }
+    body.appendChild(legend);
     const graph = doc.createElement("div");
     graph.className = "profile-history-graph";
-    graph.innerHTML = historySvg(history.points, skillKey);
+    graph.innerHTML = historySvg(history.points, selected);
     body.appendChild(graph);
     const rated = history.points.some((point) => point.rating !== null);
-    const skilled = skillKey === "" || history.points.some((point) => (point.skills[skillKey] ?? null) !== null);
+    const skilled = selected.length === 0 || selected.some((key) => history.points.some((point) => (point.skills[key] ?? null) !== null));
     if (!rated && !skilled) {
       const sparse = doc.createElement("p");
       sparse.textContent = "F\xF6r lite data \xE4nnu \u2013 grafen fylls p\xE5 n\xE4r du spelat fler rena drag.";
@@ -576,22 +616,40 @@ function renderProfileHistory(container2, doc, history) {
     caption.textContent = "En punkt per parti (kumulativt). Luckor betyder f\xF6r lite data, inte noll.";
     body.appendChild(caption);
   };
-  if (fallback !== "") {
-    const picker = doc.createElement("label");
-    picker.textContent = "Skill i grafen: ";
-    const select = doc.createElement("select");
+  if (available.length > 0) {
+    const picker = doc.createElement("div");
+    picker.className = "profile-history-picker";
+    const prompt = doc.createElement("span");
+    prompt.textContent = "Skills i grafen: ";
+    picker.appendChild(prompt);
+    const boxes = [];
+    const selected = loadHistorySelection(storage, available);
+    const selectedSet = new Set(selected);
     for (const key of available) {
-      const option = doc.createElement("option");
-      option.setAttribute("value", key);
-      option.textContent = profileSkillMeta(key).name;
-      select.appendChild(option);
+      const label = doc.createElement("label");
+      const box = doc.createElement("input");
+      box.setAttribute("type", "checkbox");
+      box.setAttribute("value", key);
+      box.checked = selectedSet.has(key);
+      const name = doc.createElement("span");
+      name.textContent = profileSkillMeta(key).name;
+      label.appendChild(box);
+      label.appendChild(name);
+      picker.appendChild(label);
+      boxes.push({ key, box });
     }
-    select.value = fallback;
-    select.addEventListener("change", () => draw(select.value ?? fallback));
-    picker.appendChild(select);
+    const onChange = () => {
+      const next = boxes.filter((entry) => entry.box.checked === true).map((entry) => entry.key);
+      saveHistorySelection(storage, next);
+      draw(next);
+    };
+    for (const entry of boxes) {
+      entry.box.addEventListener("change", onChange);
+    }
     section.appendChild(picker);
   }
-  draw(fallback);
+  section.appendChild(body);
+  draw(loadHistorySelection(storage, available));
   container2.appendChild(section);
 }
 function renderAdaptiveSection(container2, doc, adaptive) {
@@ -676,7 +734,7 @@ function renderProfileOpenings(container2, doc, openings) {
   }
   container2.appendChild(section);
 }
-function renderProfile(container2, doc, profile) {
+function renderProfile(container2, doc, profile, storage) {
   container2.innerHTML = "";
   const title = doc.createElement("h2");
   title.textContent = "Spelarprofil";
@@ -693,7 +751,7 @@ function renderProfile(container2, doc, profile) {
   const ratingLine = doc.createElement("p");
   ratingLine.textContent = profile.rating === null || profile.rating === void 0 ? "Rating: F\xF6r lite data \xE4nnu." : `Rating: ~${profile.rating} \xB1${profile.uncertainty} (${profile.ratingMoves} drag).`;
   container2.appendChild(ratingLine);
-  renderProfileHistory(container2, doc, profile.history);
+  renderProfileHistory(container2, doc, profile.history, storage);
   renderAdaptiveSection(container2, doc, profile.adaptive);
   renderProfileOpenings(container2, doc, profile.openings);
   for (const skill of profile.skills) {
@@ -2046,9 +2104,10 @@ function startClientGame(container2, doc, options) {
       showScreen("profile");
       if (options?.profileElement) {
         const target = options.profileElement;
+        const historyStorage = viewStorage ?? null;
         void loadProfile().then(
-          (payload) => renderProfile(target, doc, payload === null ? null : profileViewOf(payload)),
-          () => renderProfile(target, doc, null)
+          (payload) => renderProfile(target, doc, payload === null ? null : profileViewOf(payload), historyStorage),
+          () => renderProfile(target, doc, null, historyStorage)
         );
       }
     });

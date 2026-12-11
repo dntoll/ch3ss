@@ -17,7 +17,10 @@ interface Fake extends ElementLike {
   display: string;
   children: Fake[];
   listeners: Record<string, (() => void)[]>;
+  attrs: Record<string, string>;
+  props: Record<string, string>;
   click(): void;
+  fire(type: string): void;
 }
 
 function makeEl(tag: string): Fake {
@@ -27,24 +30,43 @@ function makeEl(tag: string): Fake {
     textContent: null as string | null,
     children: [] as Fake[],
     listeners: {} as Record<string, (() => void)[]>,
-    innerHTML: "",
+    attrs: {} as Record<string, string>,
+    props: {} as Record<string, string>,
+    _html: "",
+    get innerHTML(): string {
+      return this._html;
+    },
+    set innerHTML(value: string) {
+      // Mirror the real DOM: replacing the markup drops the children.
+      this._html = value;
+      this.children.length = 0;
+    },
     checked: false,
     value: "",
     display: "",
     style: {
       setProperty(name: string, value: string): void {
+        el.props[name] = value;
         if (name === "display") el.display = value;
       },
     },
     appendChild(child: unknown): void {
       el.children.push(child as Fake);
     },
-    setAttribute(): void {},
+    setAttribute(name: string, value: string): void {
+      el.attrs[name] = value;
+    },
+    getAttribute(name: string): string | null {
+      return el.attrs[name] ?? null;
+    },
     addEventListener(type: string, listener: () => void): void {
       (el.listeners[type] ??= []).push(listener);
     },
     click(): void {
       for (const listener of el.listeners.click ?? []) listener();
+    },
+    fire(type: string): void {
+      for (const listener of el.listeners[type] ?? []) listener();
     },
   };
   return el as Fake;
@@ -65,16 +87,40 @@ function findSvg(el: Fake): string {
   return own + el.children.map(findSvg).join("");
 }
 
-function findSelect(el: Fake): Fake {
-  if (el.tag === "select") return el;
-  for (const child of el.children) {
-    try {
-      return findSelect(child);
-    } catch {
-      // Not in this subtree.
-    }
-  }
-  throw new Error("no select element rendered");
+function findInputs(el: Fake): Fake[] {
+  const own = el.tag === "input" && el.attrs.type === "checkbox" ? [el] : [];
+  return own.concat(el.children.flatMap(findInputs));
+}
+
+function legendColors(el: Fake): { text: string; color: string }[] {
+  const own =
+    el.tag === "span" && (el.textContent ?? "").startsWith("—")
+      ? [{ text: el.textContent ?? "", color: el.props.color ?? "" }]
+      : [];
+  return own.concat(el.children.flatMap(legendColors));
+}
+
+function strokeColors(svg: string): string[] {
+  return [...svg.matchAll(/stroke="(#[0-9a-fA-F]{6})"/g)].map((match) => match[1].toLowerCase());
+}
+
+function makeStorage(initial: Record<string, string> = {}): {
+  data: Record<string, string>;
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+} {
+  const data = { ...initial };
+  return {
+    data,
+    getItem: (key: string) => data[key] ?? null,
+    setItem: (key: string, value: string) => {
+      data[key] = value;
+    },
+    removeItem: (key: string) => {
+      delete data[key];
+    },
+  };
 }
 
 const doc: DocumentLike = { createElement: (tag: string) => makeEl(tag) };
@@ -96,10 +142,29 @@ function skillView(overrides: Partial<ProfileView["skills"][number]> = {}): Prof
 function historyView(): ProfileView["history"] {
   return {
     points: [
-      { game: 1, moves: 25, rating: 1400, uncertainty: 150, skills: { precision: null, pjassakerhet: null } },
-      { game: 2, moves: 50, rating: 1600, uncertainty: 120, skills: { precision: 0.8, pjassakerhet: 0.7 } },
+      {
+        game: 1,
+        moves: 25,
+        rating: 1400,
+        uncertainty: 150,
+        skills: { pjassakerhet: null, se_hot: null, se_materialvinst: null, se_matt: null, precision: null },
+      },
+      {
+        game: 2,
+        moves: 50,
+        rating: 1600,
+        uncertainty: 120,
+        skills: { pjassakerhet: 0.7, se_hot: 0.6, se_materialvinst: 0.5, se_matt: 0.9, precision: 0.8 },
+      },
+      {
+        game: 3,
+        moves: 75,
+        rating: 1700,
+        uncertainty: 100,
+        skills: { pjassakerhet: 0.75, se_hot: 0.65, se_materialvinst: 0.55, se_matt: 0.85, precision: 0.82 },
+      },
     ],
-    skillKeys: ["pjassakerhet", "precision"],
+    skillKeys: ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"],
   };
 }
 
@@ -188,9 +253,9 @@ describe("profile page rendering", () => {
   });
 
   // REQ: profile_history - the history graph: rating as the main curve
-  // with a selectable skill curve, one point per game, sparse data as a
-  // gap and never as zero.
-  it("renders the ability-over-time graph with rating and a skill selector", () => {
+  // with one curve per checked skill, one point per game, sparse data as
+  // a gap and never as zero.
+  it("renders the ability-over-time graph with rating and skill checkboxes", () => {
     const container = makeEl("div");
     renderProfile(container, doc, profileView());
     const dump = text(container);
@@ -229,13 +294,78 @@ describe("profile page rendering", () => {
     assert.equal(profileViewOf({ ...payload, history: undefined }).history, null);
   });
 
-  it("switches the skill curve when another skill is selected", () => {
+  // REQ: profile_history - five checkboxes replace the old dropdown:
+  // every skill is selected by default, each in its own fixed color
+  // that matches its legend entry.
+  it("shows one checked checkbox per skill, each in its own legend color", () => {
     const container = makeEl("div");
     renderProfile(container, doc, profileView());
-    const select = findSelect(container);
-    select.value = "pjassakerhet";
-    for (const listener of select.listeners.change ?? []) listener();
-    assert.ok(text(container).includes("Pjässäkerhet"), "skill legend follows the selection");
+    const boxes = findInputs(container);
+    assert.equal(boxes.length, 5, "one checkbox per skill");
+    assert.ok(boxes.every((box) => box.checked), "all five skills selected by default");
+    const legend = legendColors(container);
+    assert.equal(legend.length, 6, "rating plus one entry per skill");
+    const skillColors = legend.slice(1).map((entry) => entry.color);
+    assert.equal(new Set(skillColors).size, 5, "each skill has its own color");
+    assert.ok(!skillColors.includes(legend[0].color), "no skill shares the rating color");
+    const strokes = strokeColors(findSvg(container));
+    for (const color of skillColors) {
+      assert.ok(strokes.includes(color), `legend color ${color} matches a drawn curve`);
+    }
+  });
+
+  it("hides a skill when its checkbox is unchecked and keeps the rating", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, profileView());
+    const before = legendColors(container).slice(1).map((entry) => entry.color);
+    const boxes = findInputs(container);
+    const hidden = boxes[1];
+    hidden.checked = false;
+    hidden.fire("change");
+    const legend = legendColors(container);
+    assert.equal(legend.length, 5, "unchecked skill leaves the legend");
+    assert.ok(!legend.map((entry) => entry.color).includes(before[1]), "its color is gone");
+    const strokes = strokeColors(findSvg(container));
+    assert.ok(strokes.includes(legend[0].color), "rating curve stays");
+    assert.ok(!strokes.includes(before[1]), "unchecked curve is hidden");
+    assert.ok(text(container).includes("Pjässäkerhet"), "other skills stay");
+  });
+
+  it("shows only the rating when every skill is unchecked", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, profileView());
+    for (const box of findInputs(container)) {
+      box.checked = false;
+      box.fire("change");
+    }
+    const legend = legendColors(container);
+    assert.equal(legend.length, 1, "only the rating legend remains");
+    assert.ok(text(container).includes("Rating"), "rating legend stays");
+  });
+
+  it("persists the checkbox selection between visits", () => {
+    const storage = makeStorage();
+    const first = makeEl("div");
+    renderProfile(first, doc, profileView(), storage);
+    const boxes = findInputs(first);
+    boxes[0].checked = false;
+    boxes[0].fire("change");
+    assert.ok(
+      Object.values(storage.data).some((raw) => raw.includes("se_hot")),
+      "selection is stored",
+    );
+    const second = makeEl("div");
+    renderProfile(second, doc, profileView(), storage);
+    const restored = findInputs(second);
+    assert.equal(restored.length, 5, "all checkboxes render again");
+    assert.equal(restored[0].checked, false, "unchecked skill stays unchecked");
+    assert.ok(restored.slice(1).every((box) => box.checked), "other skills stay checked");
+    const restoredLegend = legendColors(second);
+    assert.equal(restoredLegend.length, 5, "hidden skill leaves the legend");
+    assert.ok(
+      restoredLegend.every((entry) => !entry.text.includes("Pjässäkerhet")),
+      "hidden skill has no legend entry",
+    );
   });
 });
 

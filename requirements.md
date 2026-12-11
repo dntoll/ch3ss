@@ -998,9 +998,13 @@ resigned status text, board track locking, adaptive note styling).
 
 The player profile page shows ability over time as a line graph under the
 rating summary ("Förmåga över tid"): the Maia rating estimate as the main
-curve with its uncertainty band, plus one selectable skill curve (a
-"Skill i grafen" dropdown offering the five skills by their Swedish
-names, defaulting to Precision). The x-axis is one point per game
+curve with its uncertainty band, always drawn, plus one curve per
+checked skill ("Skills i grafen" checkboxes offering the five skills by
+their Swedish names, all five checked by default). Each skill has a fixed
+color of its own, and the legend repeats every drawn curve in its color.
+An unchecked skill is hidden entirely; with every box unchecked only the
+rating remains. The checkbox choice is saved in the browser's localStorage
+and restored on the next visit. The x-axis is one point per game
 (parties in the order played, cumulative over every clean move up to and
 including that game); the left axis is rating (600–2600) and the right
 axis is skill share (0–100 %). Points reuse the same floors as the
@@ -1010,14 +1014,16 @@ never as zero; an empty history explains itself ("Ingen historik ännu")
 instead of drawing axes. History is aggregated server-side from the
 already stored clean moves (no new engine calls, deterministic like the
 profile itself) and rides along in GET /api/profile; the view renders
-only. Old payloads without history show no graph.
+only (the stored checkbox choice is view setup, not game logic). Old
+payloads without history show no graph.
 
 Covered by: tests/profile_history.test.js (one point per game with
 cumulative rating and skill share, gaps for sparse data, history in the
 stored profile), tests/profile_page.test.ts (graph with rating legend
-and skill selector, empty-history text, switching the skill curve),
-tests/server_profile.test.js (history flows through the session store
-to GET /api/profile).
+and skill checkboxes, per-skill colors matching the legend, hiding
+curves, rating-only with an empty selection, empty-history text,
+selection persisted between visits), tests/server_profile.test.js
+(history flows through the session store to GET /api/profile).
 
 ## coverage_report
 
