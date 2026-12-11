@@ -1910,6 +1910,8 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   }
   // REQ: player_profile - the menu opens the profile page, which loads
   // /api/profile and renders it read-only.
+  // REQ: profile_history - the game store doubles as the graph selection
+  // store so the checkbox choice survives reloads.
   if (options?.profileButtonElement) {
     const button = options.profileButtonElement;
     const loadProfile = options.getProfile ?? fetchProfilePayload;
@@ -1917,9 +1919,11 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       showScreen("profile");
       if (options?.profileElement) {
         const target = options.profileElement;
+        const historyStorage = options?.storage ?? null;
         void loadProfile().then(
-          (payload) => renderProfile(target, doc, payload === null ? null : profileViewOf(payload)),
-          () => renderProfile(target, doc, null),
+          (payload) =>
+            renderProfile(target, doc, payload === null ? null : profileViewOf(payload), historyStorage),
+          () => renderProfile(target, doc, null, historyStorage),
         );
       }
     });

@@ -527,7 +527,7 @@ export function feedbackTarget(
 
 // REQ: profile_history - the history rides along with the profile
 // payload; payloads without it (old tests, sparse profiles) give no
-// graph. Unknown skill keys are dropped so the selector only offers
+// graph. Unknown skill keys are dropped so the checkboxes only offer
 // known skills.
 export function profileHistoryViewOf(
   payload: ProfilePayload,
