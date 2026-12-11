@@ -122,6 +122,15 @@ async function boot(): Promise<void> {
     // toggle in the Engine advice group.
     openingElement: document.getElementById("opening"),
     openingToggleElement: document.getElementById("opening-toggle"),
+    // REQ: opening_knowledge - the drill status line, picker and abort.
+    practiceNoteElement: document.getElementById("practice-note"),
+    drillFamilyElement: document.getElementById("drill-family"),
+    drillColorElement: document.getElementById("drill-color"),
+    drillLineElement: document.getElementById("drill-line"),
+    drillModeElement: document.getElementById("drill-mode"),
+    drillStartElement: document.getElementById("drill-start"),
+    drillStatusElement: document.getElementById("drill-status"),
+    drillAbortElement: document.getElementById("drill-abort"),
     capturedElement: document.getElementById("captured"),
     newGameElement: document.getElementById("new-game"),
     flipElement: document.getElementById("flip-board"),

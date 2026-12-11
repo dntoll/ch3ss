@@ -672,7 +672,19 @@ describe("setup grouping", () => {
     // Engine advice group, labeled Öppningsnamn.
     assert.equal(groupFor("opening-toggle"), advice, "opening toggle joins the Engine advice group");
     assert.match(settings, /Öppningsnamn/);
-    assert.ok(new Set([groupFor("hints"), layers, advice]).size === 3, "distinct groups");
+    // REQ: opening_knowledge - the drill picker (family, color, line,
+    // mode and start) sits in its own Öppningsövning group.
+    const drill = groupFor("drill-family");
+    assert.ok(
+      drill !== -1 &&
+        drill === groupFor("drill-color") &&
+        drill === groupFor("drill-line") &&
+        drill === groupFor("drill-mode") &&
+        drill === groupFor("drill-start"),
+      "drill picker joins the Öppningsövning group",
+    );
+    assert.match(settings, /Öppningsövning/);
+    assert.ok(new Set([groupFor("hints"), layers, advice, drill]).size === 4, "distinct groups");
     assert.ok(groupFor("auto-flip") !== -1, "auto turn sits inside a group");
     const backAt = settings.indexOf('id="settings-menu"');
     assert.ok(backAt > settings.lastIndexOf("</fieldset>"), "back button follows the groups");

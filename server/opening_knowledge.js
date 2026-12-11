@@ -109,10 +109,10 @@ function statOf(attempts, recentN = RECENT_N) {
   };
 }
 
-function colorSplit(rows) {
+function colorSplit(rows, recentN = RECENT_N) {
   const white = rows.filter((row) => row.color === "white");
   const black = rows.filter((row) => row.color === "black");
-  return { white: statOf(white), black: statOf(black), all: statOf(rows) };
+  return { white: statOf(white, recentN), black: statOf(black, recentN), all: statOf(rows, recentN) };
 }
 
 // REQ: opening_knowledge - the drill recommendation for one color: the
@@ -153,7 +153,7 @@ function summarizeFamily(family, rows) {
   const scoped = (rows ?? []).filter((row) => row.familyId === family.id);
   const lines = (family.lines ?? []).map((line) => {
     const lineRows = scoped.filter((row) => row.lineKey === line.key);
-    return { key: line.key, eco: line.eco ?? "", name: line.name, sans: [...(line.sans ?? [])], ...colorSplit(lineRows) };
+    return { key: line.key, eco: line.eco ?? "", name: line.name, sans: [...(line.sans ?? [])], ...colorSplit(lineRows, LINE_RECENT_N) };
   });
   const main = mainLineOf(family.lines ?? []);
   const mainRef = main === null ? null : { key: main.key, name: main.name };

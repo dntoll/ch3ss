@@ -136,6 +136,29 @@ describe("opening aggregation", () => {
     assert.equal(family.mainLine.lineKey, longKey);
   });
 
+  it("uses a 10-attempt recent window per line", () => {
+    const lineKey = "e4 e5 Nf3 Nc6 Bc4 Bc5";
+    const rows = [];
+    for (let index = 0; index < 5; index++) {
+      rows.push(attempt({ lineKey, bookHit: false, lossCp: 300 }));
+    }
+    for (let index = 0; index < 10; index++) {
+      rows.push(attempt({ lineKey, bookHit: true, lossCp: 10 }));
+    }
+    const family = knowledge.summarizeFamily(
+      {
+        id: "italian-game",
+        name: "Italian Game",
+        lines: [{ key: lineKey, eco: "C50", name: "Italian Game", sans: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"] }],
+      },
+      rows,
+    );
+    const line = family.lines.find((entry) => entry.key === lineKey);
+    assert.equal(line.all.occasions, 15);
+    assert.equal(line.all.recentN, 10);
+    assert.equal(line.all.recentBookRate, 1);
+  });
+
   it("recommends the main line without history", () => {
     const lines = [
       { key: "e4 c5", eco: "B40", name: "Sicilian Defense", sans: ["e4", "c5"] },
