@@ -44,12 +44,12 @@ describe("server hint", () => {
 
   beforeEach(async () => {
     dir = tempDir();
-    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines() });
-    logPath = path.join(dir, "coach.jsonl");
     savedKey = process.env.LLM_API_KEY;
     savedLog = process.env.COACH_LOG_PATH;
     delete process.env.LLM_API_KEY;
+    logPath = path.join(dir, "coach.jsonl");
     process.env.COACH_LOG_PATH = logPath;
+    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines() });
     const created = JSON.parse(
       (await handle({ method: "POST", url: "/api/sessions" }, store)).body,
     );
@@ -131,15 +131,15 @@ describe("server hint opening", () => {
 
   beforeEach(async () => {
     dir = tempDir();
+    savedKey = process.env.LLM_API_KEY;
+    savedLog = process.env.COACH_LOG_PATH;
+    delete process.env.LLM_API_KEY;
+    logPath = path.join(dir, "coach.jsonl");
+    process.env.COACH_LOG_PATH = logPath;
     store = createStore(path.join(dir, "sessions.db"), {
       engines: stubEngines(),
       openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
     });
-    logPath = path.join(dir, "coach.jsonl");
-    savedKey = process.env.LLM_API_KEY;
-    savedLog = process.env.COACH_LOG_PATH;
-    delete process.env.LLM_API_KEY;
-    process.env.COACH_LOG_PATH = logPath;
     const created = JSON.parse(
       (await handle({ method: "POST", url: "/api/sessions" }, store)).body,
     );

@@ -49,12 +49,12 @@ describe("server feedback", () => {
   beforeEach(() => {
     dir = tempDir();
     seen = [];
-    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines(seen) });
-    logPath = path.join(dir, "coach.jsonl");
     savedKey = process.env.LLM_API_KEY;
     savedLog = process.env.COACH_LOG_PATH;
     delete process.env.LLM_API_KEY;
+    logPath = path.join(dir, "coach.jsonl");
     process.env.COACH_LOG_PATH = logPath;
+    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines(seen) });
   });
 
   afterEach(() => {
@@ -202,15 +202,15 @@ describe("server feedback opening", () => {
 
   beforeEach(() => {
     dir = tempDir();
+    savedKey = process.env.LLM_API_KEY;
+    savedLog = process.env.COACH_LOG_PATH;
+    delete process.env.LLM_API_KEY;
+    logPath = path.join(dir, "coach.jsonl");
+    process.env.COACH_LOG_PATH = logPath;
     store = createStore(path.join(dir, "sessions.db"), {
       engines: stubEngines([]),
       openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
     });
-    logPath = path.join(dir, "coach.jsonl");
-    savedKey = process.env.LLM_API_KEY;
-    savedLog = process.env.COACH_LOG_PATH;
-    delete process.env.LLM_API_KEY;
-    process.env.COACH_LOG_PATH = logPath;
   });
 
   afterEach(() => {
