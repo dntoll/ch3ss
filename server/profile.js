@@ -20,6 +20,7 @@ const path = require("node:path");
 
 const { toWhiteScore } = require("./coach_facts.js");
 const winPct = require("./win_percent.js");
+const knowledge = require("./opening_knowledge.js");
 
 const PLAYER_ID = "default";
 
@@ -660,6 +661,19 @@ function sqliteBackend(dbPath) {
       "maia_probs TEXT, tags TEXT)",
   );
   db.exec("CREATE TABLE IF NOT EXISTS profile_games (session_id TEXT PRIMARY KEY, game_index INTEGER NOT NULL)");
+  // REQ: opening_knowledge - one row per opening occasion: the player's
+  // own move while the position was still on a book line (parti) or a
+  // drill move (ovning). Book fidelity is stored at record time; the
+  // engine loss is filled by the background queue like profile moves.
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS profile_openings (" +
+      "id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL, session_id TEXT NOT NULL, " +
+      "game_index INTEGER NOT NULL, kind TEXT NOT NULL, color TEXT NOT NULL, " +
+      "family_id TEXT NOT NULL, family_name TEXT NOT NULL, line_key TEXT NOT NULL, line_name TEXT NOT NULL, " +
+      "halfmove INTEGER NOT NULL, fen_before TEXT NOT NULL, fen_after TEXT NOT NULL, " +
+      "from_sq TEXT NOT NULL, to_sq TEXT NOT NULL, san TEXT NOT NULL, book_hit INTEGER NOT NULL, " +
+      "loss_cp REAL, status TEXT NOT NULL, created_at INTEGER NOT NULL)",
+  );
   // Migrations for databases created before loss_wp / maia_probs existed.
   const columns = new Set(
     db
@@ -680,6 +694,24 @@ function sqliteBackend(dbPath) {
   );
   const pendingStmt = db.prepare(
     "SELECT * FROM profile_moves WHERE status = 'pending' AND clean = 1 ORDER BY id ASC LIMIT 1",
+  );
+  // REQ: opening_knowledge - the analysed opening occasions for the
+  // per-family plus global aggregation: practice and games separately,
+  // each with book fidelity and engine loss.
+  const openingRowsStmt = db.prepare(
+    "SELECT id, kind, color, family_id, family_name, line_key, line_name, book_hit, loss_cp, created_at " +
+      "FROM profile_openings WHERE player_id = ? AND status = 'done' ORDER BY id ASC",
+  );
+  const insertOpeningStmt = db.prepare(
+    "INSERT INTO profile_openings (player_id, session_id, game_index, kind, color, family_id, family_name, " +
+      "line_key, line_name, halfmove, fen_before, fen_after, from_sq, to_sq, san, book_hit, loss_cp, status, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending', ?)",
+  );
+  const pendingOpeningStmt = db.prepare(
+    "SELECT * FROM profile_openings WHERE status = 'pending' ORDER BY id ASC LIMIT 1",
+  );
+  const finishOpeningStmt = db.prepare(
+    "UPDATE profile_openings SET status = 'done', loss_cp = ? WHERE id = ?",
   );
   // REQ: profile_history - the history needs per-move game and time, so
   // the profile query carries session, game index and timestamp too.
@@ -707,6 +739,21 @@ function sqliteBackend(dbPath) {
     "INSERT INTO profile_games (session_id, game_index) VALUES (?, ?) " +
       "ON CONFLICT(session_id) DO UPDATE SET game_index = excluded.game_index",
   );
+  // REQ: opening_knowledge - stored attempts become aggregation rows:
+  // kind and color split the scopes, book_hit stays boolean, loss may
+  // still be null when the engine had no answer.
+  const parseOpeningRow = (row) => ({
+    id: row.id,
+    kind: row.kind,
+    color: row.color,
+    familyId: row.family_id,
+    familyName: row.family_name,
+    lineKey: row.line_key,
+    lineName: row.line_name,
+    bookHit: row.book_hit === 1,
+    lossCp: row.loss_cp,
+    createdAt: row.created_at,
+  });
   const parseRow = (row) => ({
     id: row.id,
     sessionId: row.session_id ?? null,
@@ -771,6 +818,49 @@ function sqliteBackend(dbPath) {
     // adaptive "med ångra" flag. A later undone move is unclean either way.
     hasUndone: (sessionId, gameIndex) => hasUndoneStmt.get(sessionId, gameIndex) !== undefined,
     profileRows: (playerId) => profileStmt.all(playerId).map(parseRow),
+    insertOpening: (move) =>
+      Number(
+        insertOpeningStmt.run(
+          move.playerId,
+          move.sessionId,
+          move.gameIndex,
+          move.kind,
+          move.color,
+          move.familyId,
+          move.familyName,
+          move.lineKey,
+          move.lineName,
+          move.halfmove,
+          move.fenBefore,
+          move.fenAfter,
+          move.from,
+          move.to,
+          move.san,
+          move.bookHit ? 1 : 0,
+          move.createdAt,
+        ).lastInsertRowid,
+      ),
+    takePendingOpening: () => {
+      const row = pendingOpeningStmt.get();
+      return row === undefined ? null : row;
+    },
+    finishOpening: (id, lossCp) => {
+      finishOpeningStmt.run(lossCp, id);
+    },
+    failOpening: (id) => {
+      db.prepare("UPDATE profile_openings SET status = 'error' WHERE id = ?").run(id);
+    },
+    // REQ: opening_knowledge - a later undone occasion drops out of the
+    // statistics: pending rows never finish, done rows no longer count.
+    markOpeningUndone: (sessionId, gameIndex, halfmove) => {
+      db
+        .prepare(
+          "UPDATE profile_openings SET status = 'undone' WHERE session_id = ? AND game_index = ? " +
+            "AND halfmove = ? AND status IN ('pending', 'done')",
+        )
+        .run(sessionId, gameIndex, halfmove);
+    },
+    openingRows: (playerId) => openingRowsStmt.all(playerId).map(parseOpeningRow),
     scoredRows: (playerId) => allScoredStmt.all(playerId),
     retagMove: (id, lossCp, lossWp, tags) => {
       db.prepare("UPDATE profile_moves SET loss_cp = ?, loss_wp = ?, tags = ? WHERE id = ?").run(
@@ -795,6 +885,8 @@ function memoryBackend() {
   let nextId = 1;
   const moves = [];
   const games = new Map();
+  let nextOpeningId = 1;
+  const openingsStore = [];
   return {
     insertMove: (move) => {
       const id = nextId++;
@@ -841,6 +933,54 @@ function memoryBackend() {
         }
       }
     },
+    // REQ: opening_knowledge - the memory fallback mirrors the SQLite
+    // opening store so tests and engine-less runs aggregate the same way.
+    insertOpening: (move) => {
+      const id = nextOpeningId++;
+      openingsStore.push({ id, ...move, lossCp: null, status: "pending" });
+      return id;
+    },
+    takePendingOpening: () =>
+      openingsStore.find((entry) => entry.status === "pending") ?? null,
+    finishOpening: (id, lossCp) => {
+      const entry = openingsStore.find((row) => row.id === id);
+      if (entry === undefined) return;
+      entry.status = "done";
+      entry.lossCp = lossCp;
+    },
+    failOpening: (id) => {
+      const entry = openingsStore.find((row) => row.id === id);
+      if (entry !== undefined) entry.status = "error";
+    },
+    // REQ: opening_knowledge - a later undone occasion drops out of the
+    // statistics: pending rows never finish, done rows no longer count.
+    markOpeningUndone: (sessionId, gameIndex, halfmove) => {
+      for (const entry of openingsStore) {
+        if (
+          entry.sessionId === sessionId &&
+          entry.gameIndex === gameIndex &&
+          entry.halfmove === halfmove &&
+          (entry.status === "pending" || entry.status === "done")
+        ) {
+          entry.status = "undone";
+        }
+      }
+    },
+    openingRows: (playerId) =>
+      openingsStore
+        .filter((entry) => entry.playerId === playerId && entry.status === "done")
+        .map((entry) => ({
+          id: entry.id,
+          kind: entry.kind,
+          color: entry.color,
+          familyId: entry.familyId,
+          familyName: entry.familyName,
+          lineKey: entry.lineKey,
+          lineName: entry.lineName,
+          bookHit: entry.bookHit === true,
+          lossCp: entry.lossCp,
+          createdAt: entry.createdAt ?? null,
+        })),
     hasUndone: (sessionId, gameIndex) =>
       moves.some(
         (move) => move.sessionId === sessionId && move.gameIndex === gameIndex && move.undone,
@@ -964,12 +1104,40 @@ function createProfiler({ dbPath, engines }) {
     return answered === 0 ? null : out;
   }
 
+  // REQ: opening_knowledge - engine loss for one opening occasion, from
+  // the same before/after Stockfish answers as the profile moves
+  // (multipv 1, depth 10), off the critical path like everything else.
+  async function processOpeningRow(orow) {
+    const fenBefore = orow.fen_before ?? orow.fenBefore;
+    const fenAfter = orow.fen_after ?? orow.fenAfter;
+    const modules = await loadGameModules();
+    const [stockfishBefore, stockfishAfter] = await Promise.all([
+      analyseFen(fenBefore),
+      analyseFen(fenAfter),
+    ]);
+    const posBefore = modules.fen.parseFen(fenBefore);
+    const posAfter = modules.fen.parseFen(fenAfter);
+    const lossCp = moverLoss(
+      stockfishBefore?.score ?? null,
+      posBefore.turn,
+      stockfishAfter?.score ?? null,
+      posAfter.turn,
+    );
+    backend.finishOpening(orow.id, lossCp);
+  }
+
   async function processOne() {
     if (closed) return;
     let row = null;
+    let orow = null;
     try {
       row = backend.takePending();
-      if (row === null) return;
+      if (row === null) {
+        orow = backend.takePendingOpening();
+        if (orow === null) return;
+        await processOpeningRow(orow);
+        return;
+      }
       const fenBefore = row.fen_before ?? row.fenBefore;
       const fenAfter = row.fen_after ?? row.fenAfter;
       const from = row.from_sq ?? row.from;
@@ -993,6 +1161,13 @@ function createProfiler({ dbPath, engines }) {
       if (row !== null) {
         try {
           backend.failMove(row.id);
+        } catch {
+          // Marking the failure must not break the queue.
+        }
+      }
+      if (orow !== null) {
+        try {
+          backend.failOpening(orow.id);
         } catch {
           // Marking the failure must not break the queue.
         }
@@ -1025,11 +1200,35 @@ function createProfiler({ dbPath, engines }) {
     }
   }
 
+  // REQ: opening_knowledge - the profile carries its opening knowledge:
+  // practice and games separately, per played family plus a global
+  // total, each split into white, black and all.
   function getProfile(playerId = PLAYER_ID) {
-    return { ...buildProfile(playerId, backend.profileRows(playerId)), storage };
+    return {
+      ...buildProfile(playerId, backend.profileRows(playerId)),
+      storage,
+      openings: knowledge.aggregateOpeningAttempts(backend.openingRows(playerId)),
+    };
+  }
+
+  // REQ: opening_knowledge - record one opening occasion. Book fidelity
+  // is decided by the caller at record time; the engine loss is filled
+  // by the background queue. Recording never throws: profiling must not
+  // break the game.
+  function recordOpening(attempt) {
+    try {
+      const id = backend.insertOpening({ ...attempt, playerId: PLAYER_ID });
+      chain = chain.then(() => processOne());
+      return id;
+    } catch {
+      return null;
+    }
   }
 
   return {
+    recordOpening,
+    markOpeningUndone: (sessionId, gameIndex, halfmove) =>
+      backend.markOpeningUndone(sessionId, gameIndex, halfmove),
     recordMove,
     markUndone: (sessionId, gameIndex, halfmove) =>
       backend.markUndone(sessionId, gameIndex, halfmove),

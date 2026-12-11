@@ -8,7 +8,7 @@ import { algebraic, parseSquare } from "./analysis/squares.ts";
 import type { Color, Position } from "./model.ts";
 import { findKing } from "./model.ts";
 import type { GameState, StartGameOptions } from "./controller.ts";
-import { feedbackTarget, fetchProfilePayload, profileViewOf } from "./session_client.ts";
+import { feedbackTarget, fetchOpeningFamilies, fetchOpeningFamilyDetail, fetchProfilePayload, profileViewOf } from "./session_client.ts";
 import type { ProfilePayload } from "./session_client.ts";
 import {
   evalGraphPoints,
@@ -35,6 +35,7 @@ import {
   renderEngineHints,
   renderEvalGraph,
   renderOpeningName,
+  renderPracticeNote,
   renderProfile,
   renderResignButton,
   renderStatus,
@@ -53,6 +54,17 @@ export type ThinClientOptions = Omit<
   // Settings toggle in the Engine advice group.
   readonly openingElement?: ElementLike | null;
   readonly openingToggleElement?: ElementLike | null;
+  // REQ: opening_knowledge - the drill status line in the game and the
+  // drill picker in Settings. The client only renders what the server
+  // answers and posts the picked drill spec with a new game.
+  readonly practiceNoteElement?: ElementLike | null;
+  readonly drillFamilyElement?: ElementLike | null;
+  readonly drillColorElement?: ElementLike | null;
+  readonly drillLineElement?: ElementLike | null;
+  readonly drillModeElement?: ElementLike | null;
+  readonly drillStartElement?: ElementLike | null;
+  readonly drillStatusElement?: ElementLike | null;
+  readonly drillAbortElement?: ElementLike | null;
   readonly sender: ThinSender;
   readonly initial: ServerSession;
   readonly viewStorage?: StartGameOptions["storage"];
@@ -569,6 +581,18 @@ export function startClientGame(
       // here, and the name never marks a move as helped.
       renderOpeningName(options.openingElement, game.showOpeningName ? opening : null);
     }
+    if (options?.practiceNoteElement) {
+      // REQ: opening_knowledge - the drill status line under the
+      // opening name. Rendering only: the server owns the drill.
+      renderPracticeNote(options.practiceNoteElement, game.practice);
+    }
+    if (options?.drillAbortElement) {
+      // REQ: opening_knowledge - the abort button shows only during
+      // an ongoing drill.
+      const ongoing = game.practice !== null && game.practice.status === "ongoing";
+      options.drillAbortElement.style?.setProperty("display", ongoing ? "" : "none");
+      options.drillAbortElement.disabled = !ongoing;
+    }
     if (options?.resignElement) {
       renderResignButton(
         options.resignElement,
@@ -821,7 +845,10 @@ export function startClientGame(
   }
   if (options?.settingsButtonElement) {
     const button = options.settingsButtonElement;
-    button.addEventListener("click", () => showScreen("settings"));
+    button.addEventListener("click", () => {
+      showScreen("settings");
+      void refreshDrillFamilies();
+    });
   }
   if (options?.aboutButtonElement) {
     const button = options.aboutButtonElement;
@@ -914,6 +941,27 @@ export function startClientGame(
       hideConfirm();
     });
   }
+  // REQ: new_game, computer_opponent - adopt a fresh server game:
+  // the server owns the orientation, then the game screen shows.
+  const afterNewGame = (answer: ServerSession | null): void => {
+    if (answer === null || !adoptAnswer(answer)) return;
+    // REQ: flip_board - a new computer game opens from the human's
+    // side: the server owns the fresh orientation, not the stale
+    // client view. Auto turn is untouched.
+    if (answer.state.mode === "vs-computer") {
+      game = { ...game, orientation: answer.state.orientation };
+      persistPrefs();
+    }
+    render();
+    syncModeElement();
+    syncLevelElement();
+    syncEngineElement();
+    syncRatingElement();
+    syncChallengeElement();
+    showScreen("game");
+    scheduleComputerMove();
+    refreshHints();
+  };
   // REQ: new_game, computer_opponent
   if (options?.newGameElement) {
     const button = options.newGameElement;
@@ -936,25 +984,7 @@ export function startClientGame(
         challenge: options?.challengeElement
           ? parseChallenge(options.challengeElement.value)
           : game.adaptiveChallenge,
-      }).then((answer) => {
-        if (answer === null || !adoptAnswer(answer)) return;
-        // REQ: new_game, computer_opponent, flip_board - a new computer
-        // game opens from the human's side: the server owns the fresh
-        // orientation, not the stale client view. Auto turn is untouched.
-        if (answer.state.mode === "vs-computer") {
-          game = { ...game, orientation: answer.state.orientation };
-          persistPrefs();
-        }
-        render();
-        syncModeElement();
-        syncLevelElement();
-        syncEngineElement();
-        syncRatingElement();
-        syncChallengeElement();
-        showScreen("game");
-        scheduleComputerMove();
-        refreshHints();
-      });
+      }).then(afterNewGame);
     };
     button.addEventListener("click", () => {
       // REQ: adaptive_opponent - starting over mid-game with 4+ own
@@ -1076,9 +1106,107 @@ export function startClientGame(
       refreshFeedback();
     });
   }
+  // REQ: opening_knowledge - the drill picker in Settings: the book
+  // families, the recommended line for the picked color, and the
+  // drill start as a vs-computer game carrying the drill spec. The
+  // server resolves the line and plays the replies; a manual abort
+  // ends the drill without recording the unplayed moves as misses.
+  const drillStatus = (text: string): void => {
+    if (options?.drillStatusElement) options.drillStatusElement.textContent = text;
+  };
+  const drillSelectValue = (element: ElementLike | null | undefined): string =>
+    typeof element?.value === "string" ? element.value : "";
+  const refreshDrillRecommendation = async (): Promise<void> => {
+    const familyId = drillSelectValue(options?.drillFamilyElement);
+    if (familyId === "") return;
+    const color = drillSelectValue(options?.drillColorElement) === "black" ? "black" : "white";
+    const detail = await fetchOpeningFamilyDetail(netFetch, familyId);
+    if (detail === null) {
+      drillStatus("Kunde inte ladda linjer för familjen.");
+      return;
+    }
+    const pick = color === "black" ? detail.recommended.black : detail.recommended.white;
+    const shown = pick ?? detail.mainLine;
+    drillStatus(
+      shown === null
+        ? "Ingen linje att öva i familjen."
+        : `Rekommenderad linje: ${shown.lineName} (${pick?.reason === "svagaste" ? "din svagaste" : "huvudlinje"}).`,
+    );
+  };
+  const refreshDrillFamilies = async (): Promise<void> => {
+    const select = options?.drillFamilyElement;
+    if (select === null || select === undefined) return;
+    const families = await fetchOpeningFamilies(netFetch);
+    if (families === null) {
+      drillStatus("Kunde inte ladda öppningsfamiljer.");
+      return;
+    }
+    select.innerHTML = "";
+    for (const family of families) {
+      const option = doc.createElement("option");
+      option.setAttribute("value", family.id);
+      option.textContent = `${family.name} (${family.lines} linjer)`;
+      select.appendChild(option);
+    }
+    if (families.length === 0) drillStatus("Inga öppningsfamiljer i boken ännu.");
+    else await refreshDrillRecommendation();
+  };
+  if (options?.drillFamilyElement) {
+    options.drillFamilyElement.addEventListener("change", () => void refreshDrillRecommendation());
+  }
+  if (options?.drillColorElement) {
+    options.drillColorElement.addEventListener("change", () => void refreshDrillRecommendation());
+  }
+  if (options?.drillStartElement) {
+    const button = options.drillStartElement;
+    button.addEventListener("click", () => {
+      const familyId = drillSelectValue(options?.drillFamilyElement);
+      if (familyId === "") {
+        drillStatus("Välj en öppningsfamilj först.");
+        return;
+      }
+      const humanColor: Color =
+        drillSelectValue(options?.drillColorElement) === "black" ? "black" : "white";
+      const lineSource = drillSelectValue(options?.drillLineElement) === "huvudlinje" ? "huvudlinje" : "rekommenderad";
+      const drillMode = drillSelectValue(options?.drillModeElement) === "avbryt" ? "avbryt" : "fortsatt";
+      drillStatus("Startar övning …");
+      void sender({
+        type: "newGame",
+        mode: "vs-computer",
+        humanColor,
+        aiLevel: game.aiLevel,
+        opponent: game.opponent,
+        maiaRating: game.maiaRating,
+        challenge: game.adaptiveChallenge,
+        practice: { familyId, color: humanColor, mode: drillMode, lineSource },
+      }).then((answer) => {
+        if (answer === null) {
+          drillStatus("Kunde inte starta övningen.");
+          return;
+        }
+        drillStatus("");
+        afterNewGame(answer);
+      });
+    });
+  }
+  if (options?.drillAbortElement) {
+    const button = options.drillAbortElement;
+    button.addEventListener("click", () => {
+      if (game.practice === null || game.practice.status !== "ongoing") return;
+      void sender({ type: "abortPractice" }).then((answer) => {
+        if (answer === null || !adoptAnswer(answer)) return;
+        render();
+        scheduleComputerMove();
+        refreshHints();
+      });
+    });
+  }
   scheduleComputerMove();
   // Fetch hints for a loaded game whose analysis is already in hand.
   refreshHints();
+  // REQ: opening_knowledge - the drill picker needs the book families
+  // before Settings opens.
+  void refreshDrillFamilies();
   const stop = (): void => {
     if (computerTimer !== undefined) {
       clearTimeout(computerTimer);

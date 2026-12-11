@@ -148,6 +148,37 @@ export interface GameState {
   readonly blackVerdict: string | null;
   readonly past: PositionSnapshot[];
   readonly future: PositionSnapshot[];
+  // REQ: opening_knowledge - the server-owned drill state: family, line,
+  // color, abort/continue mode and progress. Null means an ordinary game;
+  // the view only renders it. The controller never computes book moves.
+  readonly practice: PracticeState | null;
+}
+
+// REQ: opening_knowledge - the drill as the clients see it. Owned and
+// advanced by the server; both clients render it and start it from
+// Settings, and neither computes book moves itself.
+export type PracticeMode = "avbryt" | "fortsatt";
+
+export type PracticeStatus = "ongoing" | "done-complete" | "done-deviation" | "aborted";
+
+export interface PracticeAttempt {
+  readonly bookHit: boolean;
+  readonly expectedSan: string | null;
+  readonly playedSan: string | null;
+}
+
+export interface PracticeState {
+  readonly familyId: string;
+  readonly familyName: string;
+  readonly lineKey: string;
+  readonly lineName: string;
+  readonly sans: readonly string[];
+  readonly playerColor: Color;
+  readonly mode: PracticeMode;
+  readonly totalPlayerPlies: number;
+  readonly playerPliesDone: number;
+  readonly status: PracticeStatus;
+  readonly lastAttempt: PracticeAttempt | null;
 }
 
 // REQ: select_piece, move_piece_ui, en_passant, game_end, flip_board, control_hints, computer_opponent, smart_hints, hint_layers, engine_opponent, engine_hints
@@ -201,6 +232,7 @@ export function createGame(): GameState {
     coachIsDemo: false,
     coachDebug: null,
     tipLevel: 0,
+    practice: null,
     animation: null,
     lastMove: null,
     lastMoveSan: null,
@@ -377,6 +409,9 @@ export function advanceAfterMove(
     selected: null,
     legalTargets: [],
     enPassantTarget,
+    // REQ: opening_knowledge - a move keeps the drill; the server
+    // advances and ends it, the client never recomputes it.
+    practice: state.practice ?? null,
     castlingRights: rights,
     status: outcome.outcome,
     winner: outcome.outcome === "checkmate" ? state.turn : null,
@@ -992,6 +1027,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       blackVerdict,
       past: validHistory(save.past),
       future: validHistory(save.future),
+      practice: null,
     };
   } catch {
     return null;

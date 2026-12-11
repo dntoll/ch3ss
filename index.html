@@ -37,6 +37,8 @@
 <button id="redo" type="button">Redo</button>
 <button id="tip-button" type="button">Tips</button>
 <button id="resign" type="button">Ge upp</button>
+<!-- REQ: opening_knowledge - ends an ongoing drill early without recording the unplayed moves as misses. -->
+<button id="drill-abort" type="button">Avbryt övning</button>
 <button id="game-menu" type="button">Menu</button>
 </div>
 <div id="confirm-dialog" aria-label="Bekräfta">
@@ -49,6 +51,8 @@
 <p id="status" role="status"></p>
 <!-- REQ: opening_names - the known opening name under the turn marker. -->
 <p id="opening" aria-label="Öppningsnamn"></p>
+<!-- REQ: opening_knowledge - the drill status line: family, color, progress and the last attempt. -->
+<p id="practice-note" aria-label="Övningsstatus"></p>
 <p id="adaptive-note" aria-label="Adaptive opponent"></p>
 <div id="eval-graph" aria-label="Evaluation graph"></div>
 <div id="engine-hints" aria-label="Engine hints"></div>
@@ -89,6 +93,39 @@
 <label><input id="opening-toggle" type="checkbox" checked> Öppningsnamn</label>
 <label><input id="coach-debug" type="checkbox"> Coach debug</label>
 </div>
+</fieldset>
+<!-- REQ: opening_knowledge - the drill picker: family, color to play, line and what a deviation does. -->
+<fieldset class="menu-group">
+<legend>Öppningsövning</legend>
+<div class="form-row">
+<label>Familj
+<select id="drill-family" aria-label="Öppningsfamilj"></select>
+</label>
+<label>Färg
+<select id="drill-color" aria-label="Färg att öva">
+<option value="white" selected>Vit</option>
+<option value="black">Svart</option>
+</select>
+</label>
+</div>
+<div class="form-row">
+<label>Linje
+<select id="drill-line" aria-label="Linje att öva">
+<option value="rekommenderad" selected>Rekommenderad</option>
+<option value="huvudlinje">Huvudlinje</option>
+</select>
+</label>
+<label>Vid avvikelse
+<select id="drill-mode" aria-label="Vid avvikelse från boken">
+<option value="fortsatt" selected>Fortsätt med motorfeedback</option>
+<option value="avbryt">Avbryt övningen</option>
+</select>
+</label>
+</div>
+<div class="form-row">
+<button id="drill-start" type="button">Starta övning</button>
+</div>
+<p id="drill-status" aria-label="Övningsstatus"></p>
 </fieldset>
 <div class="menu-row">
 <button id="settings-menu" type="button">Menu</button>

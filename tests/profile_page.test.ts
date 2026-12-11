@@ -118,6 +118,7 @@ function profileView(): ProfileView {
       skillView({ key: "se_hot", name: "Se hot", occasions: 3, rate: 1, recentRate: null, recentN: 3 }),
     ],
     adaptive: null,
+    openings: null,
   };
 }
 

@@ -1,4 +1,5 @@
 import { BOARD_SIZE, FILES, isOnBoard } from "./model.ts";
+import type { PracticeState } from "./controller.ts";
 import type {
   Board,
   CapturedSummary,
@@ -527,6 +528,35 @@ export interface ProfileHistoryView {
   readonly skillKeys: readonly string[];
 }
 
+export interface ProfileOpeningStatView {
+  readonly occasions: number;
+  readonly bookRate: number | null;
+  readonly recentBookRate: number | null;
+  readonly recentN: number;
+  readonly avgLossCp: number | null;
+}
+
+export interface ProfileOpeningSplitView {
+  readonly white: ProfileOpeningStatView;
+  readonly black: ProfileOpeningStatView;
+  readonly all: ProfileOpeningStatView;
+}
+
+export interface ProfileOpeningFamilyView extends ProfileOpeningSplitView {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface ProfileOpeningKindView {
+  readonly total: ProfileOpeningSplitView;
+  readonly families: readonly ProfileOpeningFamilyView[];
+}
+
+export interface ProfileOpeningsView {
+  readonly parti: ProfileOpeningKindView;
+  readonly ovning: ProfileOpeningKindView;
+}
+
 export interface ProfileView {
   readonly cleanMoves: number;
   readonly rating: number | null;
@@ -535,6 +565,7 @@ export interface ProfileView {
   readonly history: ProfileHistoryView | null;
   readonly skills: readonly ProfileSkillView[];
   readonly adaptive: ProfileAdaptiveView | null;
+  readonly openings: ProfileOpeningsView | null;
 }
 
 export interface ProfileAdaptiveGameView {
@@ -812,6 +843,94 @@ function renderAdaptiveSection(
   container.appendChild(section);
 }
 
+// REQ: opening_knowledge - the drill status line in the game: family,
+// color and progress while ongoing, praise for a book move, the
+// expected move after a deviation, and the end state. Rendering only:
+// the server owns the drill.
+export function renderPracticeNote(element: ElementLike, practice: PracticeState | null): void {
+  if (practice === null || practice === undefined) {
+    element.textContent = "";
+    return;
+  }
+  if (practice.status === "aborted") {
+    element.textContent = "Övningen avbruten.";
+    return;
+  }
+  if (practice.status === "done-complete") {
+    element.textContent = `Övning klar: ${practice.familyName} spelad till slutet.`;
+    return;
+  }
+  if (practice.status === "done-deviation") {
+    const expected = practice.lastAttempt?.expectedSan ?? null;
+    element.textContent =
+      expected === null
+        ? "Övningen avslutad vid avvikelse från boken."
+        : `Övningen avslutad vid avvikelse från boken. Rätt drag var ${expected}.`;
+    return;
+  }
+  const color = practice.playerColor === "black" ? "svart" : "vit";
+  let text = `Övning: ${practice.familyName} som ${color} – drag ${practice.playerPliesDone}/${practice.totalPlayerPlies}.`;
+  const attempt = practice.lastAttempt;
+  if (attempt !== null && attempt !== undefined) {
+    text += attempt.bookHit
+      ? " Rätt – du följde boken."
+      : ` Avvek från boken${attempt.expectedSan ? ` (rätt var ${attempt.expectedSan})` : ""}.`;
+  }
+  element.textContent = text;
+}
+
+function openingStatText(stat: ProfileOpeningStatView): string {
+  if (stat.occasions === 0) return "Inga registrerade drag ännu.";
+  const loss = stat.avgLossCp === null || stat.avgLossCp === undefined ? "" : ` Snittförlust ${stat.avgLossCp} cp.`;
+  return (
+    `Andel i boken totalt ${profilePercent(stat.bookRate)} (${stat.occasions} tillfällen). ` +
+    `Senaste ${profilePercent(stat.recentBookRate)} (${stat.recentN}).${loss}`
+  );
+}
+
+// REQ: opening_knowledge - progress over time on the profile page: the
+// global total plus one trend row per played family, games (Partier)
+// and practice (Övning) apart. Rendering only: every number arrives
+// precomputed with the profile payload.
+export function renderProfileOpenings(
+  container: ElementLike,
+  doc: DocumentLike,
+  openings: ProfileOpeningsView | null,
+): void {
+  if (openings === null || openings === undefined) return;
+  const section = doc.createElement("section");
+  section.className = "profile-openings";
+  const heading = doc.createElement("h3");
+  heading.textContent = "Öppningskunskap";
+  section.appendChild(heading);
+  const kinds: [string, ProfileOpeningKindView][] = [
+    ["Partier", openings.parti],
+    ["Övning", openings.ovning],
+  ];
+  for (const [title, kind] of kinds) {
+    const kindHeading = doc.createElement("h4");
+    kindHeading.textContent = title;
+    section.appendChild(kindHeading);
+    const total = doc.createElement("p");
+    total.textContent = `Totalt: ${openingStatText(kind.total.all)}`;
+    section.appendChild(total);
+    if (kind.families.length === 0) {
+      const empty = doc.createElement("p");
+      empty.textContent = "Inga familjer ännu.";
+      section.appendChild(empty);
+      continue;
+    }
+    for (const family of kind.families) {
+      const row = doc.createElement("p");
+      row.textContent =
+        `${family.name}: ${openingStatText(family.all)} ` +
+        `Vit: ${openingStatText(family.white)} Svart: ${openingStatText(family.black)}`;
+      section.appendChild(row);
+    }
+  }
+  container.appendChild(section);
+}
+
 export function renderProfile(container: ElementLike, doc: DocumentLike, profile: ProfileView | null): void {
   container.innerHTML = "";
   const title = doc.createElement("h2");
@@ -836,6 +955,10 @@ export function renderProfile(container: ElementLike, doc: DocumentLike, profile
   // the rating summary, before the per-skill details.
   renderProfileHistory(container, doc, profile.history);
   renderAdaptiveSection(container, doc, profile.adaptive);
+  // REQ: opening_knowledge - the openings trend sits with the other
+  // profile sections, games and practice apart. Absent for old
+  // payloads without openings.
+  renderProfileOpenings(container, doc, profile.openings);
   for (const skill of profile.skills) {
     const section = doc.createElement("section");
     section.className = "profile-skill";

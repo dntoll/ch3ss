@@ -898,6 +898,27 @@ function replyLines(reply, input, pieces) {
   return lines;
 }
 
+// REQ: opening_knowledge - the commented move as an opening occasion:
+// the family, whether it stayed on the book, and the engine-judged
+// quality of a deviation, so the coach praises good deviations instead
+// of only correcting them. History facts only, like the rest.
+function openingKnowledgeLines(knowledge) {
+  if (knowledge === null || knowledge === undefined) return [];
+  const lines = [
+    "",
+    "# Öppningskunskap",
+    `- Öppningsfamilj: ${knowledge.familyName}.`,
+    `- Följde boken: ${knowledge.bookHit === true ? "ja" : "nej"}.`,
+  ];
+  if (knowledge.bookHit !== true && typeof knowledge.lossCp === "number") {
+    const quality = knowledge.verdict === "bra" ? "bra" : "svag";
+    lines.push(
+      `- Avvikelsen var ${quality} enligt motorn (förlust cirka ${Math.round(knowledge.lossCp)} centipawns).`,
+    );
+  }
+  return lines;
+}
+
 // REQ: coach_feedback - the full feedback prompt: instructions, the
 // player, the weak-skill profile snippet, the player's last move with
 // its verdict and consequences, and the opponent's reply. The before-move
@@ -918,6 +939,7 @@ function buildFeedbackPrompt(input) {
     // player's move (history): the current name would hint at next moves
     // and is banned from this prompt like every other current fact.
     ...openingLines("Före draget", input.openingBefore),
+    ...openingKnowledgeLines(input.openingKnowledge),
     "",
     "# Ditt senaste drag",
     `Ställning före draget (FEN): ${input.fenBefore}`,
@@ -996,6 +1018,9 @@ function feedbackKeyOf(input, providerName) {
         // REQ: opening_names - the toggle changes the prompt, so on and
         // off never share a cache entry.
         openingBefore: input.openingBefore ?? null,
+        // REQ: opening_knowledge - the occasion changes the prompt, so
+        // different families and fidelities never share a cache entry.
+        openingKnowledge: input.openingKnowledge ?? null,
         level: input.level,
         maiaRating: input.maiaRating,
         humanColor: input.humanColor,

@@ -8,7 +8,14 @@ import type { GameState } from "./controller.ts";
 import type { StorageLike } from "./controller.ts";
 import type { PositionPayload } from "./position_payload.ts";
 import { profileSkillMeta } from "./view.ts";
-import type { ProfileView } from "./view.ts";
+import type {
+  ProfileOpeningFamilyView,
+  ProfileOpeningKindView,
+  ProfileOpeningSplitView,
+  ProfileOpeningStatView,
+  ProfileOpeningsView,
+  ProfileView,
+} from "./view.ts";
 import { parseFen } from "./analysis/fen.ts";
 
 export const SESSION_ID_KEY = "chess-session-id";
@@ -52,7 +59,19 @@ export type ServerAction =
       readonly opponent?: string;
       readonly maiaRating?: number;
       readonly challenge?: string;
+      // REQ: opening_knowledge - the drill spec for a practice game:
+      // which family, which color, whether a deviation ends the drill
+      // and whether to play the recommended or the main line.
+      readonly practice?: {
+        readonly familyId: string;
+        readonly color: string;
+        readonly mode: string;
+        readonly lineSource: string;
+      };
     }
+  // REQ: opening_knowledge - ending a drill early: the played moves
+  // stay recorded, the unplayed rest never counts as misses.
+  | { readonly type: "abortPractice" }
   | {
       readonly type: "settings";
       readonly patch: { readonly aiLevel?: number; readonly opponent?: string; readonly maiaRating?: number };
@@ -369,6 +388,111 @@ export interface ProfilePayload {
   readonly skills: Record<string, ProfileSkillPayload>;
   readonly history?: ProfileHistoryPayload | null;
   readonly adaptive?: ProfileAdaptivePayload | null;
+  readonly openings?: ProfileOpeningsPayload | null;
+}
+
+// REQ: opening_knowledge - the openings section of the profile
+// payload: practice (ovning) and real games (parti) apart, each a
+// global total plus one entry per played family. Lines and the
+// recommendation ride along for the drill picker; the profile view
+// reads only the totals.
+export interface ProfileOpeningStatPayload {
+  readonly occasions: unknown;
+  readonly bookRate: unknown;
+  readonly recentBookRate: unknown;
+  readonly recentN: unknown;
+  readonly avgLossCp: unknown;
+}
+
+export interface ProfileOpeningFamilyPayload {
+  readonly id: unknown;
+  readonly name: unknown;
+  readonly white: unknown;
+  readonly black: unknown;
+  readonly all: unknown;
+}
+
+export interface ProfileOpeningKindPayload {
+  readonly total: unknown;
+  readonly families: unknown;
+}
+
+export interface ProfileOpeningsPayload {
+  readonly parti: unknown;
+  readonly ovning: unknown;
+}
+
+// REQ: opening_knowledge - the drill picker data: every book family
+// with its line count, and one family with its lines, main line and
+// per-color recommendation.
+export interface OpeningFamilyListEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly lines: number;
+}
+
+export interface OpeningLineEntry {
+  readonly key: string;
+  readonly eco: string;
+  readonly name: string;
+  readonly sans: readonly string[];
+}
+
+export interface OpeningRecommendation {
+  readonly lineKey: string;
+  readonly lineName: string;
+  readonly reason: string;
+}
+
+export interface OpeningFamilyDetail {
+  readonly family: { readonly id: string; readonly name: string };
+  readonly lines: readonly OpeningLineEntry[];
+  readonly mainLine: { readonly lineKey: string; readonly lineName: string } | null;
+  readonly recommended: {
+    readonly white: OpeningRecommendation | null;
+    readonly black: OpeningRecommendation | null;
+  };
+}
+
+async function readJson(fetchFn: FetchFn, url: string): Promise<unknown> {
+  try {
+    const response = await fetchFn(url, { cache: "no-store" });
+    if (!response.ok) return null;
+    return (await response.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+export async function fetchOpeningFamilies(
+  fetchFn: FetchFn = fetch,
+  base = "",
+): Promise<readonly OpeningFamilyListEntry[] | null> {
+  const body = await readJson(fetchFn, `${base}/api/openings/families`);
+  if (!Array.isArray(body)) return null;
+  const families: OpeningFamilyListEntry[] = [];
+  for (const entry of body) {
+    if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string") return null;
+    families.push({ id: entry.id, name: entry.name, lines: typeof entry.lines === "number" ? entry.lines : 0 });
+  }
+  return families;
+}
+
+export async function fetchOpeningFamilyDetail(
+  fetchFn: FetchFn,
+  familyId: string,
+  base = "",
+): Promise<OpeningFamilyDetail | null> {
+  const body = await readJson(fetchFn, `${base}/api/openings/lines?family=${encodeURIComponent(familyId)}`);
+  if (!isRecord(body) || !isRecord(body.family) || !Array.isArray(body.lines) || !isRecord(body.recommended)) {
+    return null;
+  }
+  if (typeof body.family.id !== "string" || typeof body.family.name !== "string") return null;
+  return body as unknown as OpeningFamilyDetail;
 }
 
 const PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
@@ -423,12 +547,66 @@ export function profileHistoryViewOf(
   return { points, skillKeys: known };
 }
 
+// REQ: opening_knowledge - the openings trend rides along with the
+// profile payload and tolerates old payloads without it. Invalid
+// numbers fall back to empty scopes, never to zeros that look
+// measured.
+function openingStatViewOf(value: unknown): ProfileOpeningStatView {
+  const empty: ProfileOpeningStatView = {
+    occasions: 0,
+    bookRate: null,
+    recentBookRate: null,
+    recentN: 0,
+    avgLossCp: null,
+  };
+  if (!isRecord(value)) return empty;
+  const rate = (key: string): number | null =>
+    typeof value[key] === "number" ? (value[key] as number) : null;
+  return {
+    occasions: typeof value.occasions === "number" ? value.occasions : 0,
+    bookRate: rate("bookRate"),
+    recentBookRate: rate("recentBookRate"),
+    recentN: typeof value.recentN === "number" ? value.recentN : 0,
+    avgLossCp: rate("avgLossCp"),
+  };
+}
+
+function openingSplitViewOf(value: unknown): ProfileOpeningSplitView {
+  const empty = openingStatViewOf(null);
+  if (!isRecord(value)) return { white: empty, black: empty, all: empty };
+  return {
+    white: openingStatViewOf(value.white),
+    black: openingStatViewOf(value.black),
+    all: openingStatViewOf(value.all),
+  };
+}
+
+function openingKindViewOf(value: unknown): ProfileOpeningKindView {
+  const emptyTotal = openingSplitViewOf(null);
+  if (!isRecord(value)) return { total: emptyTotal, families: [] };
+  const families: ProfileOpeningFamilyView[] = [];
+  if (Array.isArray(value.families)) {
+    for (const entry of value.families) {
+      if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string") continue;
+      families.push({ id: entry.id, name: entry.name, ...openingSplitViewOf(entry) });
+    }
+  }
+  return { total: openingSplitViewOf(value.total), families };
+}
+
+export function profileOpeningsViewOf(payload: ProfilePayload): ProfileOpeningsView | null {
+  const openings = payload.openings ?? null;
+  if (!isRecord(openings)) return null;
+  return { parti: openingKindViewOf(openings.parti), ovning: openingKindViewOf(openings.ovning) };
+}
+
 // REQ: adaptive_opponent - the Motståndare section rides along with the
 // profile payload and tolerates payloads without it.
 export function profileViewOf(payload: ProfilePayload): ProfileView {
   const adaptive = payload.adaptive ?? null;
   return {
     cleanMoves: payload.cleanMoves,
+    openings: profileOpeningsViewOf(payload),
     rating: payload.ratingEstimate.rating,
     uncertainty: payload.ratingEstimate.uncertainty,
     ratingMoves: payload.ratingEstimate.moves,
