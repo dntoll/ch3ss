@@ -1148,8 +1148,12 @@ export function startClientGame(
       option.textContent = `${family.name} (${family.lines} linjer)`;
       select.appendChild(option);
     }
-    if (families.length === 0) drillStatus("Inga öppningsfamiljer i boken ännu.");
-    else await refreshDrillRecommendation();
+    if (families.length === 0) {
+      drillStatus("Inga öppningsfamiljer i boken ännu.");
+      return;
+    }
+    select.value = families[0].id;
+    await refreshDrillRecommendation();
   };
   if (options?.drillFamilyElement) {
     options.drillFamilyElement.addEventListener("change", () => void refreshDrillRecommendation());
