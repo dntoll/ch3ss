@@ -518,6 +518,60 @@ async function tagMove(input) {
   return computeTags(modules, input);
 }
 
+// REQ: profile_history - history over time: one point per game (parti),
+// in first-played order, from already stored clean moves without new
+// engine calls. Each point carries the cumulative move count, the
+// cumulative rating estimate (null under 20 moves, a gap in the graph)
+// and the cumulative per-skill share (null under 10 occasions, a gap in
+// the graph). Sparse data is never zero. Pure function of the rows.
+const HISTORY_MIN_SKILL_OCCASIONS = 10;
+
+function buildHistory(rows) {
+  const ordered = [...rows].sort((a, b) => a.id - b.id);
+  const keyOf = (row) => `${row.sessionId ?? ""} ${row.gameIndex ?? 0}`;
+  // One point per game, ordered by when the game last contributed a clean
+  // move; each point is cumulative over every clean move up to and
+  // including that game.
+  const lastPos = new Map();
+  const meta = new Map();
+  ordered.forEach((row, index) => {
+    const key = keyOf(row);
+    lastPos.set(key, index);
+    if (!meta.has(key)) meta.set(key, { sessionId: row.sessionId ?? null, gameIndex: row.gameIndex ?? 0 });
+  });
+  const keys = [...lastPos.keys()].sort((a, b) => lastPos.get(a) - lastPos.get(b));
+  const points = [];
+  for (const key of keys) {
+    const end = lastPos.get(key) + 1;
+    const cumulative = ordered.slice(0, end);
+    const estimate = estimateRating(cumulative);
+    const skills = {};
+    for (const skill of SKILLS) {
+      let occasions = 0;
+      let successes = 0;
+      for (const row of cumulative) {
+        const tag = row.tags?.[skill];
+        if (tag?.occasion === true) {
+          occasions += 1;
+          if (tag.success === true) successes += 1;
+        }
+      }
+      skills[skill] = occasions < HISTORY_MIN_SKILL_OCCASIONS ? null : successes / occasions;
+    }
+    points.push({
+      game: points.length + 1,
+      sessionId: meta.get(key).sessionId,
+      gameIndex: meta.get(key).gameIndex,
+      moves: cumulative.length,
+      createdAt: ordered[end - 1]?.createdAt ?? null,
+      rating: estimate.rating,
+      uncertainty: estimate.uncertainty,
+      skills,
+    });
+  }
+  return points;
+}
+
 // REQ: player_profile - deterministic aggregation over the analysed clean
 // moves: per skill occasions, successes, overall share, share over the
 // last 50 occasions, and the 5 latest failures as examples (FEN, played
@@ -552,12 +606,17 @@ function buildProfile(playerId, rows) {
   const losses = ordered.map((row) => row.lossCp).filter((loss) => typeof loss === "number");
   const avgLossCp = losses.length === 0 ? null : losses.reduce((a, b) => a + b, 0) / losses.length;
   const roundedAvg = avgLossCp === null ? null : Math.round(avgLossCp * 10) / 10;
+  // REQ: profile_history - the profile carries its own history: one
+  // cumulative point per game, recomputed from the same rows, so rebuilds
+  // stay deterministic without new engine calls. Shaped as { points,
+  // skillKeys } to match the client's ProfileHistoryPayload.
   return {
     playerId,
     cleanMoves: ordered.length,
     avgLossCp: roundedAvg,
     ratingEstimate: estimateRating(ordered),
     skills,
+    history: { points: buildHistory(ordered), skillKeys: [...SKILLS] },
   };
 }
 
@@ -622,8 +681,10 @@ function sqliteBackend(dbPath) {
   const pendingStmt = db.prepare(
     "SELECT * FROM profile_moves WHERE status = 'pending' AND clean = 1 ORDER BY id ASC LIMIT 1",
   );
+  // REQ: profile_history - the history needs per-move game and time, so
+  // the profile query carries session, game index and timestamp too.
   const profileStmt = db.prepare(
-    "SELECT id, loss_cp, loss_wp, maia_probs, tags FROM profile_moves WHERE player_id = ? AND clean = 1 AND status = 'done' ORDER BY id ASC",
+    "SELECT id, session_id, game_index, created_at, loss_cp, loss_wp, maia_probs, tags FROM profile_moves WHERE player_id = ? AND clean = 1 AND status = 'done' ORDER BY id ASC",
   );
   const allScoredStmt = db.prepare(
     "SELECT id, fen_before, fen_after, from_sq, to_sq, stockfish_before, stockfish_after FROM profile_moves " +
@@ -648,6 +709,9 @@ function sqliteBackend(dbPath) {
   );
   const parseRow = (row) => ({
     id: row.id,
+    sessionId: row.session_id ?? null,
+    gameIndex: row.game_index ?? 0,
+    createdAt: row.created_at ?? null,
     lossCp: row.loss_cp,
     lossWp: row.loss_wp,
     maiaLevels: row.maia_probs === null ? null : JSON.parse(row.maia_probs),
@@ -786,6 +850,9 @@ function memoryBackend() {
         .filter((move) => move.playerId === playerId && move.clean && move.status === "done")
         .map((move) => ({
           id: move.id,
+          sessionId: move.sessionId ?? null,
+          gameIndex: move.gameIndex ?? 0,
+          createdAt: move.createdAt ?? null,
           lossCp: move.lossCp,
           lossWp: move.lossWp,
           maiaLevels: move.maiaLevels,
@@ -991,9 +1058,11 @@ module.exports = {
   SKILLS,
   MAIA_LEVELS,
   MAIA_MIN_MOVES,
+  HISTORY_MIN_SKILL_OCCASIONS,
   isCleanMove,
   moverLoss,
   estimateRating,
+  buildHistory,
   migrateHoverShown,
   computeTags,
   tagMove,

@@ -4,6 +4,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { startGame } from "../src/controller.ts";
+import { profileViewOf } from "../src/session_client.ts";
 import type { ProfilePayload } from "../src/session_client.ts";
 import { createInitialBoard } from "../src/model.ts";
 import type { Board } from "../src/model.ts";
@@ -59,6 +60,23 @@ function countClass(el: Fake, name: string): number {
   return self + el.children.reduce((sum, child) => sum + countClass(child, name), 0);
 }
 
+function findSvg(el: Fake): string {
+  const own = el.innerHTML.includes("<svg") ? el.innerHTML : "";
+  return own + el.children.map(findSvg).join("");
+}
+
+function findSelect(el: Fake): Fake {
+  if (el.tag === "select") return el;
+  for (const child of el.children) {
+    try {
+      return findSelect(child);
+    } catch {
+      // Not in this subtree.
+    }
+  }
+  throw new Error("no select element rendered");
+}
+
 const doc: DocumentLike = { createElement: (tag: string) => makeEl(tag) };
 
 function skillView(overrides: Partial<ProfileView["skills"][number]> = {}): ProfileView["skills"][number] {
@@ -75,6 +93,16 @@ function skillView(overrides: Partial<ProfileView["skills"][number]> = {}): Prof
   };
 }
 
+function historyView(): ProfileView["history"] {
+  return {
+    points: [
+      { game: 1, moves: 25, rating: 1400, uncertainty: 150, skills: { precision: null, pjassakerhet: null } },
+      { game: 2, moves: 50, rating: 1600, uncertainty: 120, skills: { precision: 0.8, pjassakerhet: 0.7 } },
+    ],
+    skillKeys: ["pjassakerhet", "precision"],
+  };
+}
+
 function profileView(): ProfileView {
   const board: Board = createInitialBoard();
   return {
@@ -82,6 +110,7 @@ function profileView(): ProfileView {
     rating: 1600,
     uncertainty: 120,
     ratingMoves: 25,
+    history: historyView(),
     skills: [
       skillView({
         examples: [{ board, played: "Sxd4 (springare c6 slår springare d4)", best: "e5 (bonde e7→e5)" }],
@@ -155,6 +184,57 @@ describe("profile page rendering", () => {
     const container = makeEl("div");
     renderProfile(container, doc, profileView());
     assert.ok(!text(container).includes("Motståndare"), "no section without data");
+  });
+
+  // REQ: profile_history - the history graph: rating as the main curve
+  // with a selectable skill curve, one point per game, sparse data as a
+  // gap and never as zero.
+  it("renders the ability-over-time graph with rating and a skill selector", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, profileView());
+    const dump = text(container);
+    assert.ok(dump.includes("Förmåga över tid"), "section heading");
+    assert.ok(dump.includes("Rating"), "rating legend");
+    assert.ok(dump.includes("Precision"), "default skill legend");
+    const svg = findSvg(container);
+    assert.ok(svg.includes("<svg"), "an svg graph is rendered");
+    assert.ok(!svg.includes(",0 "), "sparse values are gaps, never zero lines");
+  });
+
+  it("explains an empty history instead of drawing axes", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, { ...profileView(), history: { points: [], skillKeys: [] } });
+    assert.ok(text(container).includes("Ingen historik ännu"), "empty history explained");
+    assert.equal(findSvg(container), "", "no graph without points");
+  });
+
+  // REQ: profile_history - the payload history maps to the view, and
+  // payloads without history give no graph.
+  it("maps payload history to the view and tolerates its absence", () => {
+    const payload: ProfilePayload = {
+      cleanMoves: 50,
+      ratingEstimate: { rating: 1600, uncertainty: 120, moves: 50 },
+      skills: {},
+      history: {
+        points: [
+          { game: 1, moves: 25, rating: null, uncertainty: null, skills: { precision: null } },
+          { game: 2, moves: 50, rating: 1600, uncertainty: 120, skills: { precision: 0.8 } },
+        ],
+      },
+    };
+    const view = profileViewOf(payload);
+    assert.equal(view.history?.points.length, 2);
+    assert.deepEqual(view.history?.skillKeys, ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"]);
+    assert.equal(profileViewOf({ ...payload, history: undefined }).history, null);
+  });
+
+  it("switches the skill curve when another skill is selected", () => {
+    const container = makeEl("div");
+    renderProfile(container, doc, profileView());
+    const select = findSelect(container);
+    select.value = "pjassakerhet";
+    for (const listener of select.listeners.change ?? []) listener();
+    assert.ok(text(container).includes("Pjässäkerhet"), "skill legend follows the selection");
   });
 });
 
