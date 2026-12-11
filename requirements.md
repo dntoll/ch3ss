@@ -1129,7 +1129,9 @@ can always be chosen instead. White and Black are tracked separately.
 
 Practice is its own drill started from Settings: pick a family, a color
 (white or black), a line (recommended or main line) and whether a
-deviation ends the drill or continues with engine feedback. The drill
+deviation ends the drill or continues with engine feedback. The first
+family is selected automatically when the families load, so its
+recommended line shows at once and the drill can start directly. The drill
 plays the whole book line from the start position with automatic
 opponent replies from the same line; the player's moves are assessed
 with both measures and feed the practice statistics. Aborting the drill
@@ -1143,5 +1145,5 @@ classification, aggregation, weakest and main lines),
 tests/server_openings.test.js (families and lines endpoints, game and
 practice recording through the session, forced book replies, abort,
 profile payload), tests/coach_opening.test.js (feedback prompt section),
-tests/opening_client.test.ts (settings drill start, practice note,
-profile openings section).
+tests/opening_client.test.ts (settings drill start, family auto-select,
+practice note, profile openings section).

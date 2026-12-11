@@ -204,6 +204,74 @@ describe("drill placement", () => {
   });
 });
 
+describe("drill family auto-select", () => {
+  it("selects the first family and shows its recommended line", async () => {
+    const { default: fs } = await import("node:fs");
+    const { default: os } = await import("node:os");
+    const { default: path } = await import("node:path");
+    const { createStore } = await import("../server/sessions.js");
+    const { startClientGame } = await import("../src/client_game.ts");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chess-drill-"));
+    const store = createStore(path.join(dir, "sessions.db"));
+    try {
+      const id = (await store.create()).id;
+      const record = await store.get(id);
+      assert.ok(record !== null && record.analysis);
+      const fetchFn = (async (url: string) => {
+        if (url === "/api/openings/families") {
+          return {
+            ok: true,
+            json: async () => [
+              { id: "italian-game", name: "Italian Game", lines: 2 },
+              { id: "sicilian-defense", name: "Sicilian Defense", lines: 3 },
+            ],
+          };
+        }
+        assert.equal(url, "/api/openings/lines?family=italian-game");
+        return {
+          ok: true,
+          json: async () => ({
+            family: { id: "italian-game", name: "Italian Game" },
+            lines: [{ key: "e4 e5", eco: "C50", name: "Italian Game", sans: ["e4", "e5"] }],
+            mainLine: { lineKey: "e4 e5", lineName: "Italian Game" },
+            recommended: {
+              white: { lineKey: "e4 e5", lineName: "Italian Game", reason: "huvudlinje" },
+              black: null,
+            },
+          }),
+        };
+      }) as unknown as typeof fetch;
+      const family = makeEl();
+      family.value = "";
+      const color = makeEl();
+      color.value = "white";
+      const status = makeEl();
+      const container = makeEl();
+      const stop = startClientGame(container, makeDoc(), {
+        sender: async () => null,
+        initial: { id, state: record.state, analysis: record.analysis },
+        fetchAnalysis: async () => null,
+        fetchFn,
+        drillFamilyElement: family,
+        drillColorElement: color,
+        drillStatusElement: status,
+      } as Parameters<typeof startClientGame>[2]);
+      try {
+        for (let i = 0; i < 50 && (family.value !== "italian-game" || !status.textContent?.includes("Rekommenderad linje")); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.equal(family.value, "italian-game");
+        assert.match(status.textContent ?? "", /Rekommenderad linje/);
+      } finally {
+        stop();
+      }
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("opening picker fetches", () => {
   it("reads families and one family detail", async () => {
     const fetchFn = (async (url: string) => {

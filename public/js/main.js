@@ -613,6 +613,69 @@ function renderAdaptiveSection(container2, doc, adaptive) {
   }
   container2.appendChild(section);
 }
+function renderPracticeNote(element, practice) {
+  if (practice === null || practice === void 0) {
+    element.textContent = "";
+    return;
+  }
+  if (practice.status === "aborted") {
+    element.textContent = "\xD6vningen avbruten.";
+    return;
+  }
+  if (practice.status === "done-complete") {
+    element.textContent = `\xD6vning klar: ${practice.familyName} spelad till slutet.`;
+    return;
+  }
+  if (practice.status === "done-deviation") {
+    const expected = practice.lastAttempt?.expectedSan ?? null;
+    element.textContent = expected === null ? "\xD6vningen avslutad vid avvikelse fr\xE5n boken." : `\xD6vningen avslutad vid avvikelse fr\xE5n boken. R\xE4tt drag var ${expected}.`;
+    return;
+  }
+  const color = practice.playerColor === "black" ? "svart" : "vit";
+  let text = `\xD6vning: ${practice.familyName} som ${color} \u2013 drag ${practice.playerPliesDone}/${practice.totalPlayerPlies}.`;
+  const attempt = practice.lastAttempt;
+  if (attempt !== null && attempt !== void 0) {
+    text += attempt.bookHit ? " R\xE4tt \u2013 du f\xF6ljde boken." : ` Avvek fr\xE5n boken${attempt.expectedSan ? ` (r\xE4tt var ${attempt.expectedSan})` : ""}.`;
+  }
+  element.textContent = text;
+}
+function openingStatText(stat) {
+  if (stat.occasions === 0) return "Inga registrerade drag \xE4nnu.";
+  const loss = stat.avgLossCp === null || stat.avgLossCp === void 0 ? "" : ` Snittf\xF6rlust ${stat.avgLossCp} cp.`;
+  return `Andel i boken totalt ${profilePercent(stat.bookRate)} (${stat.occasions} tillf\xE4llen). Senaste ${profilePercent(stat.recentBookRate)} (${stat.recentN}).${loss}`;
+}
+function renderProfileOpenings(container2, doc, openings) {
+  if (openings === null || openings === void 0) return;
+  const section = doc.createElement("section");
+  section.className = "profile-openings";
+  const heading = doc.createElement("h3");
+  heading.textContent = "\xD6ppningskunskap";
+  section.appendChild(heading);
+  const kinds = [
+    ["Partier", openings.parti],
+    ["\xD6vning", openings.ovning]
+  ];
+  for (const [title, kind] of kinds) {
+    const kindHeading = doc.createElement("h4");
+    kindHeading.textContent = title;
+    section.appendChild(kindHeading);
+    const total = doc.createElement("p");
+    total.textContent = `Totalt: ${openingStatText(kind.total.all)}`;
+    section.appendChild(total);
+    if (kind.families.length === 0) {
+      const empty = doc.createElement("p");
+      empty.textContent = "Inga familjer \xE4nnu.";
+      section.appendChild(empty);
+      continue;
+    }
+    for (const family of kind.families) {
+      const row = doc.createElement("p");
+      row.textContent = `${family.name}: ${openingStatText(family.all)} Vit: ${openingStatText(family.white)} Svart: ${openingStatText(family.black)}`;
+      section.appendChild(row);
+    }
+  }
+  container2.appendChild(section);
+}
 function renderProfile(container2, doc, profile) {
   container2.innerHTML = "";
   const title = doc.createElement("h2");
@@ -632,6 +695,7 @@ function renderProfile(container2, doc, profile) {
   container2.appendChild(ratingLine);
   renderProfileHistory(container2, doc, profile.history);
   renderAdaptiveSection(container2, doc, profile.adaptive);
+  renderProfileOpenings(container2, doc, profile.openings);
   for (const skill of profile.skills) {
     const section = doc.createElement("section");
     section.className = "profile-skill";
@@ -830,6 +894,36 @@ async function fetchSessionState(fetchFn, id, base = "") {
     return null;
   }
 }
+async function readJson(fetchFn, url) {
+  try {
+    const response = await fetchFn(url, { cache: "no-store" });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+function isRecord(value) {
+  return typeof value === "object" && value !== null;
+}
+async function fetchOpeningFamilies(fetchFn = fetch, base = "") {
+  const body = await readJson(fetchFn, `${base}/api/openings/families`);
+  if (!Array.isArray(body)) return null;
+  const families = [];
+  for (const entry of body) {
+    if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string") return null;
+    families.push({ id: entry.id, name: entry.name, lines: typeof entry.lines === "number" ? entry.lines : 0 });
+  }
+  return families;
+}
+async function fetchOpeningFamilyDetail(fetchFn, familyId, base = "") {
+  const body = await readJson(fetchFn, `${base}/api/openings/lines?family=${encodeURIComponent(familyId)}`);
+  if (!isRecord(body) || !isRecord(body.family) || !Array.isArray(body.lines) || !isRecord(body.recommended)) {
+    return null;
+  }
+  if (typeof body.family.id !== "string" || typeof body.family.name !== "string") return null;
+  return body;
+}
 var PROFILE_SKILL_ORDER = ["pjassakerhet", "se_hot", "se_materialvinst", "se_matt", "precision"];
 function feedbackTarget(state) {
   const past = state.past;
@@ -856,10 +950,55 @@ function profileHistoryViewOf(payload) {
   );
   return { points, skillKeys: known };
 }
+function openingStatViewOf(value) {
+  const empty = {
+    occasions: 0,
+    bookRate: null,
+    recentBookRate: null,
+    recentN: 0,
+    avgLossCp: null
+  };
+  if (!isRecord(value)) return empty;
+  const rate = (key) => typeof value[key] === "number" ? value[key] : null;
+  return {
+    occasions: typeof value.occasions === "number" ? value.occasions : 0,
+    bookRate: rate("bookRate"),
+    recentBookRate: rate("recentBookRate"),
+    recentN: typeof value.recentN === "number" ? value.recentN : 0,
+    avgLossCp: rate("avgLossCp")
+  };
+}
+function openingSplitViewOf(value) {
+  const empty = openingStatViewOf(null);
+  if (!isRecord(value)) return { white: empty, black: empty, all: empty };
+  return {
+    white: openingStatViewOf(value.white),
+    black: openingStatViewOf(value.black),
+    all: openingStatViewOf(value.all)
+  };
+}
+function openingKindViewOf(value) {
+  const emptyTotal = openingSplitViewOf(null);
+  if (!isRecord(value)) return { total: emptyTotal, families: [] };
+  const families = [];
+  if (Array.isArray(value.families)) {
+    for (const entry of value.families) {
+      if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string") continue;
+      families.push({ id: entry.id, name: entry.name, ...openingSplitViewOf(entry) });
+    }
+  }
+  return { total: openingSplitViewOf(value.total), families };
+}
+function profileOpeningsViewOf(payload) {
+  const openings = payload.openings ?? null;
+  if (!isRecord(openings)) return null;
+  return { parti: openingKindViewOf(openings.parti), ovning: openingKindViewOf(openings.ovning) };
+}
 function profileViewOf(payload) {
   const adaptive = payload.adaptive ?? null;
   return {
     cleanMoves: payload.cleanMoves,
+    openings: profileOpeningsViewOf(payload),
     rating: payload.ratingEstimate.rating,
     uncertainty: payload.ratingEstimate.uncertainty,
     ratingMoves: payload.ratingEstimate.moves,
@@ -1665,6 +1804,14 @@ function startClientGame(container2, doc, options) {
     if (options?.openingElement) {
       renderOpeningName(options.openingElement, game.showOpeningName ? opening : null);
     }
+    if (options?.practiceNoteElement) {
+      renderPracticeNote(options.practiceNoteElement, game.practice);
+    }
+    if (options?.drillAbortElement) {
+      const ongoing = game.practice !== null && game.practice.status === "ongoing";
+      options.drillAbortElement.style?.setProperty("display", ongoing ? "" : "none");
+      options.drillAbortElement.disabled = !ongoing;
+    }
     if (options?.resignElement) {
       renderResignButton(
         options.resignElement,
@@ -1883,7 +2030,10 @@ function startClientGame(container2, doc, options) {
   }
   if (options?.settingsButtonElement) {
     const button = options.settingsButtonElement;
-    button.addEventListener("click", () => showScreen("settings"));
+    button.addEventListener("click", () => {
+      showScreen("settings");
+      void refreshDrillFamilies();
+    });
   }
   if (options?.aboutButtonElement) {
     const button = options.aboutButtonElement;
@@ -1960,6 +2110,22 @@ function startClientGame(container2, doc, options) {
       hideConfirm();
     });
   }
+  const afterNewGame = (answer) => {
+    if (answer === null || !adoptAnswer(answer)) return;
+    if (answer.state.mode === "vs-computer") {
+      game = { ...game, orientation: answer.state.orientation };
+      persistPrefs();
+    }
+    render();
+    syncModeElement();
+    syncLevelElement();
+    syncEngineElement();
+    syncRatingElement();
+    syncChallengeElement();
+    showScreen("game");
+    scheduleComputerMove();
+    refreshHints();
+  };
   if (options?.newGameElement) {
     const button = options.newGameElement;
     const sendNewGame = () => {
@@ -1974,22 +2140,7 @@ function startClientGame(container2, doc, options) {
         opponent: options?.engineElement ? parseOpponentKind(options.engineElement.value) : game.opponent,
         maiaRating: options?.ratingElement ? parseMaiaRating(options.ratingElement.value) : game.maiaRating,
         challenge: options?.challengeElement ? parseChallenge(options.challengeElement.value) : game.adaptiveChallenge
-      }).then((answer) => {
-        if (answer === null || !adoptAnswer(answer)) return;
-        if (answer.state.mode === "vs-computer") {
-          game = { ...game, orientation: answer.state.orientation };
-          persistPrefs();
-        }
-        render();
-        syncModeElement();
-        syncLevelElement();
-        syncEngineElement();
-        syncRatingElement();
-        syncChallengeElement();
-        showScreen("game");
-        scheduleComputerMove();
-        refreshHints();
-      });
+      }).then(afterNewGame);
     };
     button.addEventListener("click", () => {
       if (game.adaptive === true && game.status === "playing" && humanPlies() >= 4) {
@@ -2090,8 +2241,99 @@ function startClientGame(container2, doc, options) {
       refreshFeedback();
     });
   }
+  const drillStatus = (text) => {
+    if (options?.drillStatusElement) options.drillStatusElement.textContent = text;
+  };
+  const drillSelectValue = (element) => typeof element?.value === "string" ? element.value : "";
+  const refreshDrillRecommendation = async () => {
+    const familyId = drillSelectValue(options?.drillFamilyElement);
+    if (familyId === "") return;
+    const color = drillSelectValue(options?.drillColorElement) === "black" ? "black" : "white";
+    const detail = await fetchOpeningFamilyDetail(netFetch, familyId);
+    if (detail === null) {
+      drillStatus("Kunde inte ladda linjer f\xF6r familjen.");
+      return;
+    }
+    const pick = color === "black" ? detail.recommended.black : detail.recommended.white;
+    const shown = pick ?? detail.mainLine;
+    drillStatus(
+      shown === null ? "Ingen linje att \xF6va i familjen." : `Rekommenderad linje: ${shown.lineName} (${pick?.reason === "svagaste" ? "din svagaste" : "huvudlinje"}).`
+    );
+  };
+  const refreshDrillFamilies = async () => {
+    const select = options?.drillFamilyElement;
+    if (select === null || select === void 0) return;
+    const families = await fetchOpeningFamilies(netFetch);
+    if (families === null) {
+      drillStatus("Kunde inte ladda \xF6ppningsfamiljer.");
+      return;
+    }
+    select.innerHTML = "";
+    for (const family of families) {
+      const option = doc.createElement("option");
+      option.setAttribute("value", family.id);
+      option.textContent = `${family.name} (${family.lines} linjer)`;
+      select.appendChild(option);
+    }
+    if (families.length === 0) {
+      drillStatus("Inga \xF6ppningsfamiljer i boken \xE4nnu.");
+      return;
+    }
+    select.value = families[0].id;
+    await refreshDrillRecommendation();
+  };
+  if (options?.drillFamilyElement) {
+    options.drillFamilyElement.addEventListener("change", () => void refreshDrillRecommendation());
+  }
+  if (options?.drillColorElement) {
+    options.drillColorElement.addEventListener("change", () => void refreshDrillRecommendation());
+  }
+  if (options?.drillStartElement) {
+    const button = options.drillStartElement;
+    button.addEventListener("click", () => {
+      const familyId = drillSelectValue(options?.drillFamilyElement);
+      if (familyId === "") {
+        drillStatus("V\xE4lj en \xF6ppningsfamilj f\xF6rst.");
+        return;
+      }
+      const humanColor = drillSelectValue(options?.drillColorElement) === "black" ? "black" : "white";
+      const lineSource = drillSelectValue(options?.drillLineElement) === "huvudlinje" ? "huvudlinje" : "rekommenderad";
+      const drillMode = drillSelectValue(options?.drillModeElement) === "avbryt" ? "avbryt" : "fortsatt";
+      drillStatus("Startar \xF6vning \u2026");
+      void sender({
+        type: "newGame",
+        mode: "vs-computer",
+        humanColor,
+        aiLevel: game.aiLevel,
+        opponent: game.opponent,
+        maiaRating: game.maiaRating,
+        challenge: game.adaptiveChallenge,
+        practice: { familyId, color: humanColor, mode: drillMode, lineSource }
+      }).then((answer) => {
+        if (answer === null) {
+          drillStatus("Kunde inte starta \xF6vningen.");
+          return;
+        }
+        drillStatus("");
+        afterNewGame(answer);
+      });
+    });
+  }
+  if (options?.drillAbortElement) {
+    const button = options.drillAbortElement;
+    button.addEventListener("click", () => {
+      if (game.practice === null || game.practice.status !== "ongoing") return;
+      void sender({ type: "abortPractice" }).then((answer) => {
+        if (answer === null || !adoptAnswer(answer)) return;
+        render();
+        scheduleComputerMove();
+        refreshHints();
+      });
+    });
+  }
   scheduleComputerMove();
   refreshHints();
+  void refreshDrillFamilies();
   const stop = () => {
     if (computerTimer !== void 0) {
       clearTimeout(computerTimer);
@@ -2254,6 +2496,15 @@ async function boot() {
     // toggle in the Engine advice group.
     openingElement: document.getElementById("opening"),
     openingToggleElement: document.getElementById("opening-toggle"),
+    // REQ: opening_knowledge - the drill status line, picker and abort.
+    practiceNoteElement: document.getElementById("practice-note"),
+    drillFamilyElement: document.getElementById("drill-family"),
+    drillColorElement: document.getElementById("drill-color"),
+    drillLineElement: document.getElementById("drill-line"),
+    drillModeElement: document.getElementById("drill-mode"),
+    drillStartElement: document.getElementById("drill-start"),
+    drillStatusElement: document.getElementById("drill-status"),
+    drillAbortElement: document.getElementById("drill-abort"),
     capturedElement: document.getElementById("captured"),
     newGameElement: document.getElementById("new-game"),
     flipElement: document.getElementById("flip-board"),
