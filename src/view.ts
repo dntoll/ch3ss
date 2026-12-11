@@ -495,15 +495,8 @@ function centerPercent(file: number, row: number, flipped: boolean): [number, nu
 }
 
 // REQ: player_profile - the profile page view: clean moves, the Maia
-// rating, per-skill rates, and the latest failures as small read-only
-// boards with the played and better moves. Rendering only; the
-// controller fetches the payload and parses the example positions.
-export interface ProfileExampleView {
-  readonly board: Board | null;
-  readonly played: string | null;
-  readonly best: string | null;
-}
-
+// rating and per-skill rates, with no example boards. Rendering only; the
+// controller fetches the payload.
 export interface ProfileSkillView {
   readonly key: string;
   readonly name: string;
@@ -512,7 +505,6 @@ export interface ProfileSkillView {
   readonly rate: number | null;
   readonly recentRate: number | null;
   readonly recentN: number;
-  readonly examples: readonly ProfileExampleView[];
 }
 
 export interface ProfileHistoryPointView {
@@ -980,22 +972,6 @@ export function renderProfile(container: ElementLike, doc: DocumentLike, profile
       const recent = doc.createElement("p");
       recent.textContent = `Senaste 50: ${profilePercent(skill.recentRate)} (${skill.recentN}).`;
       section.appendChild(recent);
-      for (const example of skill.examples) {
-        const figure = doc.createElement("div");
-        figure.className = "profile-example";
-        if (example.board !== null) {
-          const boardEl = doc.createElement("div");
-          boardEl.className = "profile-board";
-          renderBoard(example.board, boardEl, doc);
-          figure.appendChild(boardEl);
-        }
-        const caption = doc.createElement("p");
-        const played = example.played ?? "–";
-        const best = example.best ?? "–";
-        caption.textContent = `Spelat: ${played} Bättre: ${best}`;
-        figure.appendChild(caption);
-        section.appendChild(figure);
-      }
     }
     container.appendChild(section);
   }

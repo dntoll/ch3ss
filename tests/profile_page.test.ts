@@ -1,13 +1,11 @@
 // REQ: player_profile - the profile page: reached from the menu, it shows
-// clean moves, the Maia rating, per-skill rates and the latest failures as
-// small read-only boards; sparse skills say "för lite data".
+// clean moves, the Maia rating and per-skill rates with no example boards;
+// sparse skills say "för lite data".
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { startGame } from "../src/controller.ts";
 import { profileViewOf } from "../src/session_client.ts";
 import type { ProfilePayload } from "../src/session_client.ts";
-import { createInitialBoard } from "../src/model.ts";
-import type { Board } from "../src/model.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 import { renderProfile } from "../src/view.ts";
 import type { ProfileView } from "../src/view.ts";
@@ -88,7 +86,6 @@ function skillView(overrides: Partial<ProfileView["skills"][number]> = {}): Prof
     rate: 0.75,
     recentRate: 0.8,
     recentN: 10,
-    examples: [],
     ...overrides,
   };
 }
@@ -104,7 +101,6 @@ function historyView(): ProfileView["history"] {
 }
 
 function profileView(): ProfileView {
-  const board: Board = createInitialBoard();
   return {
     cleanMoves: 25,
     rating: 1600,
@@ -112,9 +108,7 @@ function profileView(): ProfileView {
     ratingMoves: 25,
     history: historyView(),
     skills: [
-      skillView({
-        examples: [{ board, played: "Sxd4 (springare c6 slår springare d4)", best: "e5 (bonde e7→e5)" }],
-      }),
+      skillView(),
       skillView({ key: "se_hot", name: "Se hot", occasions: 3, rate: 1, recentRate: null, recentN: 3 }),
     ],
     adaptive: null,
@@ -123,7 +117,7 @@ function profileView(): ProfileView {
 }
 
 describe("profile page rendering", () => {
-  it("shows rating, skills and read-only example boards", () => {
+  it("shows rating and skills with no example boards", () => {
     const container = makeEl("div");
     renderProfile(container, doc, profileView());
     const dump = text(container);
@@ -132,13 +126,12 @@ describe("profile page rendering", () => {
     assert.ok(dump.includes("1600"), "rating estimate");
     assert.ok(dump.includes("Pjässäkerhet"), "skill name");
     assert.ok(dump.includes("75"), "overall rate as percent");
-    assert.ok(
-      dump.includes("Sxd4 (springare c6 slår springare d4)"),
-      "played move in Swedish SAN",
-    );
     assert.ok(dump.includes("För lite data"), "sparse skill says too little data");
-    assert.equal(countClass(container, "square"), 64, "one small board with 64 squares");
-    assert.equal(countClass(container, "profile-example"), 1, "one example");
+    assert.equal(countClass(container, "square"), 0, "no example boards");
+    assert.equal(countClass(container, "profile-example"), 0, "no example figures");
+    assert.equal(countClass(container, "profile-board"), 0, "no profile boards");
+    assert.ok(!dump.includes("Spelat:"), "no played-move caption");
+    assert.ok(!dump.includes("Bättre:"), "no better-move caption");
   });
 
   it("says too little data without a rating and explains a load failure", () => {
