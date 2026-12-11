@@ -13,6 +13,7 @@ export interface OpeningEntry {
 
 export interface OpeningBook {
   readonly byKey: Map<string, OpeningEntry>;
+  readonly onLine: Set<string>;
   readonly maxLen: number;
 }
 

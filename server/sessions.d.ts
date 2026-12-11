@@ -108,6 +108,6 @@ export declare function createStore(
     engines?: EngineBackends;
     // REQ: opening_names - injected book rows for tests; undefined loads
     // the generated data file, null plays nameless.
-    openings?: { byKey: Map<string, { eco: string; name: string }>; maxLen: number } | null;
+    openings?: { byKey: Map<string, { eco: string; name: string }>; onLine: Set<string>; maxLen: number } | null;
   },
 ): SessionStore;
