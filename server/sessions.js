@@ -8,6 +8,8 @@ const coachFacts = require("./coach_facts.js");
 const openingsModule = require("./openings.js");
 const profileModule = require("./profile.js");
 const adaptiveModule = require("./adaptive.js");
+const knowledgeModule = require("./opening_knowledge.js");
+const winPct = require("./win_percent.js");
 
 function resolveStockfishCommand() {
   if (process.env.STOCKFISH_PATH) return process.env.STOCKFISH_PATH;
@@ -258,6 +260,61 @@ async function computerReply(modules, backends, state) {
   ) {
     fail("ILLEGAL", "not the computer's turn");
   }
+  // REQ: opening_knowledge - drill replies come from the same book line
+  // while the history is still on it, so the drill plays the whole line
+  // with automatic opponent moves. Off the line (fortsatt mode after a
+  // deviation) the reply falls through to the normal engine path.
+  const practice = state.practice ?? null;
+  if (practice !== null && practice.status === "ongoing") {
+    const sans = openingsModule.historySans(state);
+    if (
+      sans.length < practice.sans.length &&
+      sans.every(
+        (san, index) =>
+          openingsModule.normalizeSan(san) === openingsModule.normalizeSan(practice.sans[index]),
+      )
+    ) {
+      const expected = practice.sans[sans.length];
+      let legal = [];
+      try {
+        legal = model.allLegalMoves(
+          state.board,
+          state.turn,
+          state.enPassantTarget,
+          state.castlingRights,
+        );
+      } catch {
+        legal = [];
+      }
+      for (const move of legal) {
+        let name;
+        try {
+          name = modules.san.toSan(
+            state.board,
+            move,
+            state.enPassantTarget,
+            state.castlingRights,
+          );
+        } catch {
+          continue;
+        }
+        if (openingsModule.normalizeSan(name) === openingsModule.normalizeSan(expected)) {
+          // The controller rebuilds the state and drops the drill, so it
+          // is carried over explicitly.
+          return {
+            ...controller.advanceAfterMove(
+              state,
+              move.fromFile,
+              move.fromRow,
+              move.toFile,
+              move.toRow,
+            ),
+            practice,
+          };
+        }
+      }
+    }
+  }
   const fen = model.toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
   let uci = null;
   if (state.opponent === "classic") {
@@ -297,7 +354,19 @@ async function computerReply(modules, backends, state) {
       ? candidate
       : modules.engineClient.chooseRandomMove(all);
   if (move === null) fail("ILLEGAL", "no legal moves");
-  return controller.advanceAfterMove(state, move.fromFile, move.fromRow, move.toFile, move.toRow);
+  const replied = controller.advanceAfterMove(
+    state,
+    move.fromFile,
+    move.fromRow,
+    move.toFile,
+    move.toRow,
+  );
+  // A drill continues across engine replies (fortsatt mode off the line);
+  // the controller rebuild drops it, so carry it explicitly.
+  if ((state.practice ?? null) !== null && (replied.practice ?? null) === null) {
+    return { ...replied, practice: state.practice };
+  }
+  return replied;
 }
 
 function coordsToUci(move) {
@@ -381,6 +450,9 @@ function checkNewGame(body) {
     opponent: "classic",
     maiaRating: 1500,
     challenge: "even",
+    // REQ: opening_knowledge - a drill starts like a normal game plus a
+    // validated practice spec; null means an ordinary game.
+    practice: null,
   };
   if (body.mode !== undefined) {
     if (body.mode !== "two-player" && body.mode !== "vs-computer") fail("INVALID", "unknown mode");
@@ -420,6 +492,37 @@ function checkNewGame(body) {
       fail("INVALID", "maiaRating must be 600-2600");
     }
     picks.maiaRating = body.maiaRating;
+  }
+  // REQ: opening_knowledge - the drill spec: which family, which color,
+  // whether a deviation ends the drill or continues, and whether to play
+  // the recommended (weakest) line or the main line. A drill needs a
+  // vs-computer game as the practised color; anything else is rejected.
+  if (body.practice !== undefined) {
+    const spec = body.practice;
+    if (typeof spec !== "object" || spec === null || Array.isArray(spec)) {
+      fail("INVALID", "practice must be an object");
+    }
+    if (typeof spec.familyId !== "string" || spec.familyId.length === 0) {
+      fail("INVALID", "practice needs a familyId");
+    }
+    if (spec.color !== "white" && spec.color !== "black") {
+      fail("INVALID", "practice color must be white or black");
+    }
+    if (spec.mode !== "avbryt" && spec.mode !== "fortsatt") {
+      fail("INVALID", "practice mode must be avbryt or fortsatt");
+    }
+    if (spec.lineSource !== "rekommenderad" && spec.lineSource !== "huvudlinje") {
+      fail("INVALID", "practice lineSource must be rekommenderad or huvudlinje");
+    }
+    if (picks.mode !== "vs-computer" || picks.humanColor !== spec.color) {
+      fail("INVALID", "practice needs a vs-computer game as the practised color");
+    }
+    picks.practice = {
+      familyId: spec.familyId,
+      color: spec.color,
+      mode: spec.mode,
+      lineSource: spec.lineSource,
+    };
   }
   return picks;
 }
@@ -461,10 +564,57 @@ function otherSide(color) {
   return color === "white" ? "black" : "white";
 }
 
-function recordPlayerMove(modules, profiler, id, state, next, extras) {
+// REQ: opening_knowledge - the named book entry for a SAN order: the
+// longest entry matching a prefix of the order, or null when no prefix
+// is named. Game recording and the drill use it for the family and the
+// line; the aggregation itself needs no book.
+function entryFor(book, sans) {
+  if (book === null || book === undefined || !(book.byKey instanceof Map)) return null;
+  const moves = (sans ?? [])
+    .map((san) => openingsModule.normalizeSan(san))
+    .filter((san) => san.length > 0);
+  for (let len = moves.length; len >= 1; len--) {
+    const key = moves.slice(0, len).join(" ");
+    const found = book.byKey.get(key);
+    if (found !== undefined) {
+      return { key, eco: found.eco, name: found.name, sans: key.split(" ") };
+    }
+  }
+  return null;
+}
+
+// REQ: opening_knowledge - White-normalised centipawns for one engine
+// score, mates as a large edge, for the drill and feedback quality.
+function whiteCp(score, turn) {
+  const white = coachFacts.toWhiteScore(score, turn);
+  if (white === null || white === undefined) return null;
+  if (white.mate !== null && white.mate !== undefined) {
+    return white.mate > 0 ? 2000 : -2000;
+  }
+  if (white.cp === null || white.cp === undefined) return null;
+  return Math.max(-2000, Math.min(2000, white.cp));
+}
+
+// REQ: opening_knowledge - the SAN the drill expects at this history
+// length, or null when the drill already left its line.
+function drillExpected(practice, sans) {
+  if (practice === null || practice === undefined || practice.status !== "ongoing") return null;
+  if (sans.length >= practice.sans.length) return null;
+  for (let i = 0; i < sans.length; i++) {
+    if (openingsModule.normalizeSan(sans[i]) !== openingsModule.normalizeSan(practice.sans[i])) {
+      return null;
+    }
+  }
+  return practice.sans[sans.length];
+}
+
+function recordPlayerMove(modules, profiler, id, state, next, extras, book, isPractice) {
   try {
     const mover = state.turn;
     if (state.mode !== "vs-computer" || mover !== state.humanColor) return;
+    // REQ: opening_knowledge - drill moves never feed the skill profile
+    // or the game statistics: the drill records them as ovning instead.
+    if (isPractice === true) return;
     const fenBefore = modules.model.toFen(
       state.board,
       state.turn,
@@ -499,9 +649,170 @@ function recordPlayerMove(modules, profiler, id, state, next, extras) {
       flags: { ...extras.flags, afterUndo: state.future.length > 0 },
       coachShown: extras.coachShown,
     });
+    // REQ: opening_knowledge - one game occasion for the same clean move
+    // while the pre-move position is still on a book line: book fidelity
+    // now, engine quality in the background, per family plus the global
+    // total. Unclean moves and post-book moves record nothing.
+    const clean = profileModule.isCleanMove(
+      { ...extras.flags, afterUndo: state.future.length > 0 },
+      extras.coachShown,
+      false,
+    );
+    if (clean === true) {
+      const sansBefore = openingsModule.historySans(state);
+      if (openingsModule.staysOnBook(book, sansBefore)) {
+        const playedSan = next.lastMoveSan;
+        if (typeof playedSan === "string" && playedSan.length > 0) {
+          const extended = [...sansBefore, playedSan];
+          const entry = entryFor(book, extended) ?? entryFor(book, sansBefore);
+          const family =
+            entry === null
+              ? { id: "okand", name: "Okänd" }
+              : knowledgeModule.familyOf(entry.eco, entry.name);
+          profiler.recordOpening({
+            sessionId: id,
+            gameIndex: profiler.gameIndexOf(id),
+            kind: "parti",
+            color: mover,
+            familyId: family.id,
+            familyName: family.name,
+            lineKey: entry === null ? extended.join(" ") : entry.key,
+            lineName: entry === null ? "Okänd linje" : openingsModule.formatOpening(entry),
+            halfmove: state.past.length + 1,
+            fenBefore,
+            fenAfter,
+            from: action.from,
+            to: action.to,
+            san: playedSan,
+            bookHit: openingsModule.staysOnBook(book, extended),
+            createdAt: Date.now(),
+          });
+        }
+      }
+    }
   } catch {
     // Profiling must never break the game.
   }
+}
+
+// REQ: opening_knowledge - one drill occasion: the player's drill move is
+// always recorded as ovning with the drill's family and line (the drill
+// has no help layers to dirty it). Avbryt mode ends the drill on the
+// first deviation; fortsatt mode keeps playing to the end of the line
+// and the post-move feedback judges the deviation. Manual aborts record
+// no misses for the unplayed moves. Returns the next state with the
+// drill advanced, or null when no drill is ongoing.
+function applyPracticeAttempt(modules, profiler, book, id, state, next, action) {
+  const practice = state.practice ?? null;
+  if (practice === null || practice.status !== "ongoing") return null;
+  const mover = state.turn;
+  if (mover !== practice.playerColor) return null;
+  const sansBefore = openingsModule.historySans(state);
+  const expected = drillExpected(practice, sansBefore);
+  const playedSan = next.lastMoveSan;
+  const bookHit =
+    expected !== null &&
+    typeof playedSan === "string" &&
+    openingsModule.normalizeSan(playedSan) === openingsModule.normalizeSan(expected);
+  const fenBefore = modules.model.toFen(
+    state.board,
+    state.turn,
+    state.castlingRights,
+    state.enPassantTarget,
+  );
+  const fenAfter = modules.model.toFen(
+    next.board,
+    next.turn,
+    next.castlingRights,
+    next.enPassantTarget,
+  );
+  try {
+    profiler.recordOpening({
+      sessionId: id,
+      gameIndex: profiler.gameIndexOf(id),
+      kind: "ovning",
+      color: mover,
+      familyId: practice.familyId,
+      familyName: practice.familyName,
+      lineKey: practice.lineKey,
+      lineName: practice.lineName,
+      halfmove: state.past.length + 1,
+      fenBefore,
+      fenAfter,
+      from: action.from,
+      to: action.to,
+      san: typeof playedSan === "string" ? playedSan : "",
+      bookHit,
+      createdAt: Date.now(),
+    });
+  } catch {
+    // Profiling must never break the game.
+  }
+  const playerPliesDone = practice.playerPliesDone + 1;
+  let status = practice.status;
+  if (bookHit !== true && practice.mode === "avbryt") {
+    status = "done-deviation";
+  } else if (playerPliesDone >= practice.totalPlayerPlies) {
+    status = "done-complete";
+  }
+  return {
+    ...next,
+    practice: {
+      ...practice,
+      playerPliesDone,
+      status,
+      lastAttempt: {
+        bookHit,
+        expectedSan: expected,
+        playedSan: typeof playedSan === "string" ? playedSan : null,
+      },
+    },
+  };
+}
+
+// REQ: opening_knowledge - resolve the drill line for a validated practice
+// spec: rekommenderad means the weakest practised line (game statistics
+// first, otherwise practice statistics), huvudlinje the longest book
+// line. Without a book every spec is rejected.
+function resolvePractice(book, profiler, spec) {
+  const families = knowledgeModule.listFamilies(book);
+  const family = families.find((entry) => entry.id === spec.familyId);
+  if (family === undefined) fail("INVALID", "unknown opening family");
+  const main = knowledgeModule.mainLineOf(family.lines);
+  if (main === null) fail("INVALID", "opening family has no lines");
+  let line = main;
+  if (spec.lineSource === "rekommenderad") {
+    const openings = profiler.getProfile().openings;
+    for (const kind of ["parti", "ovning"]) {
+      const summary = openings?.[kind]?.families.find((entry) => entry.id === spec.familyId);
+      if (summary === undefined) continue;
+      const pick = knowledgeModule.pickLine(summary.lines, spec.color, null);
+      if (pick !== null && pick.reason === "svagaste") {
+        const found = family.lines.find((candidate) => candidate.key === pick.lineKey);
+        if (found !== undefined) {
+          line = found;
+          break;
+        }
+      }
+    }
+  }
+  const totalPlayerPlies = line.sans.filter(
+    (_, index) => (index % 2 === 0 ? "white" : "black") === spec.color,
+  ).length;
+  if (totalPlayerPlies === 0) fail("INVALID", "nothing to practice in this line");
+  return {
+    familyId: family.id,
+    familyName: family.name,
+    lineKey: line.key,
+    lineName: openingsModule.formatOpening({ eco: line.eco, name: line.name }),
+    sans: [...line.sans],
+    playerColor: spec.color,
+    mode: spec.mode,
+    totalPlayerPlies,
+    playerPliesDone: 0,
+    status: "ongoing",
+    lastAttempt: null,
+  };
 }
 
 function applyValidatedMove(modules, state, from, to) {
@@ -855,6 +1166,41 @@ function createStore(dbPath, overrides = {}) {
     const beforeSans = history
       .map((entry) => entry.san)
       .slice(0, Math.max(0, history.length - (preReply !== null ? 2 : 1)));
+    // REQ: opening_knowledge - the commented move as an opening occasion:
+    // the family, whether it stayed on the book, and the engine-judged
+    // quality from the same two analyses. Only while the pre-move
+    // position is still in the book, and gated by the opening toggle
+    // like the opening name.
+    let openingKnowledge = null;
+    if (showOpening !== false) {
+      const book = bookOf();
+      if (book !== null && book !== undefined && openingsModule.staysOnBook(book, beforeSans)) {
+        const playedSan = preReply !== null ? preReply.lastMoveSan : state.lastMoveSan;
+        const extended =
+          typeof playedSan === "string" && playedSan.length > 0
+            ? [...beforeSans, playedSan]
+            : [...beforeSans];
+        const entry = entryFor(book, extended) ?? entryFor(book, beforeSans);
+        if (entry !== null) {
+          const mover = preMove.turn;
+          const midTurn = preReply !== null ? preReply.turn : state.turn;
+          const scoreBefore = beforeAnalysis?.stockfish?.score ?? null;
+          const scoreMid = midAnalysis?.stockfish?.score ?? null;
+          const lossCp = profileModule.moverLoss(scoreBefore, mover, scoreMid, midTurn);
+          const lossWp = winPct.winPctLoss(
+            whiteCp(scoreBefore, mover),
+            mover,
+            whiteCp(scoreMid, midTurn),
+          );
+          openingKnowledge = {
+            familyName: knowledgeModule.familyOf(entry.eco, entry.name).name,
+            bookHit: openingsModule.staysOnBook(book, extended),
+            lossCp,
+            verdict: winPct.classifyLoss(lossWp),
+          };
+        }
+      }
+    }
     return {
       sessionId: null,
       fenBefore,
@@ -864,6 +1210,7 @@ function createStore(dbPath, overrides = {}) {
         showOpening === false
           ? undefined
           : openingsModule.formatOpening(openingsModule.lookupOpening(bookOf(), beforeSans)),
+      openingKnowledge,
       move,
       reply,
       ended: window.ended,
@@ -1057,16 +1404,47 @@ function createStore(dbPath, overrides = {}) {
             }
             const extras = checkMoveExtras(action);
             const next = applyValidatedMove(modules, state, action.from, action.to);
-            recordPlayerMove(modules, profiler, id, state, next, { ...extras, action });
-            maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next });
-            return done(next);
+            // REQ: opening_knowledge - a drill move counts as ovning with
+            // the drill advanced; any other own move feeds the skills and
+            // the game statistics as usual.
+            const practiced = applyPracticeAttempt(
+              modules,
+              profiler,
+              bookOf(),
+              id,
+              state,
+              next,
+              action,
+            );
+            let final = practiced ?? next;
+            // A finished or aborted drill stays visible on the game; the
+            // controller rebuild drops it, so carry it explicitly. Later
+            // moves then count as games, not drills.
+            if ((final.practice ?? null) === null && (state.practice ?? null) !== null) {
+              final = { ...final, practice: state.practice };
+            }
+            recordPlayerMove(
+              modules,
+              profiler,
+              id,
+              state,
+              final,
+              { ...extras, action },
+              bookOf(),
+              practiced !== null,
+            );
+            maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next: final });
+            return done(final);
           }
           case "undo": {
             if (state.past.length === 0) fail("ILLEGAL", "nothing to undo");
             const next = modules.controller.undoMove(state);
             // REQ: player_profile - a later undone move is not clean.
+            // REQ: opening_knowledge - a later undone occasion drops out
+            // of the opening statistics the same way.
             try {
               profiler.markUndone(id, profiler.gameIndexOf(id), next.past.length + 1);
+              profiler.markOpeningUndone(id, profiler.gameIndexOf(id), next.past.length + 1);
             } catch {
               // Profiling must never break the game.
             }
@@ -1141,7 +1519,27 @@ function createStore(dbPath, overrides = {}) {
             }
             const picks = checkNewGame(action);
             const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);
-            return done(modules.controller.startNewGame(state, picks, adaptiveStart));
+            const fresh = modules.controller.startNewGame(state, picks, adaptiveStart);
+            // REQ: opening_knowledge - a drill starts from the start
+            // position with the resolved line and automatic replies; an
+            // ordinary game carries no drill.
+            if (picks.practice !== null && picks.practice !== undefined) {
+              return done({
+                ...fresh,
+                practice: resolvePractice(bookOf(), profiler, picks.practice),
+              });
+            }
+            return done(fresh);
+          }
+          // REQ: opening_knowledge - aborting a drill ends it without
+          // recording the unplayed moves as misses; the game continues
+          // normally and later moves count as games, not drills.
+          case "abortPractice": {
+            const practice = state.practice ?? null;
+            if (practice === null || practice.status !== "ongoing") {
+              fail("ILLEGAL", "no ongoing practice");
+            }
+            return done({ ...state, practice: { ...practice, status: "aborted" } });
           }
           case "computerMove": {
             return computerReply(modules, backends, state).then((next) => {
@@ -1169,6 +1567,64 @@ function createStore(dbPath, overrides = {}) {
 
     engineAnalysis(id, options) {
       return engineAnalysis(id, options);
+    },
+
+    // REQ: opening_knowledge - the drill picker data: every book family
+    // with its line count, without any player statistics.
+    openingFamilies() {
+      const book = bookOf();
+      if (book === null || book === undefined) return [];
+      return knowledgeModule
+        .listFamilies(book)
+        .map((family) => ({ id: family.id, name: family.name, lines: family.lines.length }));
+    },
+
+    // REQ: opening_knowledge - one family with its lines, the main line,
+    // and the per-color recommendation (weakest practised line from game
+    // statistics first, otherwise practice statistics, otherwise the main
+    // line). Null when the book is missing or the family is unknown.
+    openingFamilyDetail(familyId) {
+      const book = bookOf();
+      if (book === null || book === undefined) return null;
+      const family = knowledgeModule
+        .listFamilies(book)
+        .find((entry) => entry.id === familyId);
+      if (family === undefined) return null;
+      const openings = profiler.getProfile().openings;
+      const recommended = {};
+      for (const color of ["white", "black"]) {
+        let pick = null;
+        for (const kind of ["parti", "ovning"]) {
+          const summary = openings?.[kind]?.families.find((entry) => entry.id === familyId);
+          if (summary === undefined) continue;
+          const candidate = knowledgeModule.pickLine(summary.lines, color, null);
+          if (candidate !== null && candidate.reason === "svagaste") {
+            pick = candidate;
+            break;
+          }
+        }
+        if (pick === null) {
+          const main = knowledgeModule.mainLineOf(family.lines);
+          pick =
+            main === null
+              ? null
+              : { lineKey: main.key, lineName: main.name, reason: "huvudlinje" };
+        }
+        recommended[color] = pick;
+      }
+      const main = knowledgeModule.mainLineOf(family.lines);
+      return {
+        family: { id: family.id, name: family.name },
+        lines: family.lines.map((line) => ({
+          key: line.key,
+          eco: line.eco,
+          name: line.name,
+          sans: [...line.sans],
+        })),
+        mainLine:
+          main === null ? null : { lineKey: main.key, lineName: main.name },
+        recommended,
+      };
     },
 
     // REQ: player_profile - the deterministic profile over the analysed

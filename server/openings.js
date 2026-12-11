@@ -67,6 +67,21 @@ function buildBook(rows) {
   return { byKey, onLine, maxLen };
 }
 
+// REQ: opening_knowledge - whether a SAN order is still on a book line:
+// a full entry or a proper prefix of one. Unlike the name lookup this
+// stays true on unnamed mid-line prefixes, so an occasion counts while
+// the position is in the book even when no entry names it exactly.
+function staysOnBook(book, sans) {
+  if (book === null || book === undefined) return false;
+  const moves = (sans ?? []).map(normalizeSan).filter((san) => san.length > 0);
+  // The starting position is on every non-empty book line: the first
+  // move of the game is always an occasion.
+  if (moves.length === 0) return book.maxLen > 0;
+  if (moves.length > book.maxLen) return false;
+  const full = moves.join(" ");
+  return book.byKey.get(full) !== undefined || book.onLine.has(full);
+}
+
 // REQ: opening_names - the name for a position still on a book line: the
 // full SAN order names its own entry, a mid-line position names its
 // longest named prefix, and a transposition through another move order
@@ -92,6 +107,8 @@ function formatOpening(entry) {
   return `${entry.eco} · ${entry.name}`;
 }
 
+// REQ: opening_knowledge - historySans is reused for occasions: the
+// pre-move order decides whether the position is still in the book.
 // The SAN order leading to a session position: every past snapshot names
 // the move that arrived at it, and lastMoveSan names the latest one.
 function historySans(state) {
@@ -149,6 +166,7 @@ module.exports = {
   normalizeSan,
   parseTsv,
   buildBook,
+  staysOnBook,
   lookupOpening,
   formatOpening,
   historySans,

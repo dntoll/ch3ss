@@ -145,6 +145,37 @@ function sessionRoute(url, method) {
   return null;
 }
 
+// REQ: opening_knowledge - read-only drill picker routes: the book
+// families and one family's lines with the per-color recommendation.
+function openingRoute(url, method) {
+  if (method !== "GET") return null;
+  if (url === "/api/openings/families") return { kind: "families" };
+  if (url === "/api/openings/lines" || url.startsWith("/api/openings/lines?")) {
+    return { kind: "lines" };
+  }
+  return null;
+}
+
+function handleOpeningRoute(route, req, res, store) {
+  if (route.kind === "families") {
+    sessionJson(res, 200, store.openingFamilies());
+    return;
+  }
+  let family = null;
+  try {
+    family = new URL(req.url, "http://localhost").searchParams.get("family");
+  } catch {
+    family = null;
+  }
+  if (typeof family !== "string" || family.length === 0) {
+    sessionJson(res, 400, { error: "family is required" });
+    return;
+  }
+  const detail = store.openingFamilyDetail(family);
+  if (detail === null) sessionJson(res, 404, { error: "unknown family" });
+  else sessionJson(res, 200, detail);
+}
+
 function sessionJson(res, status, body) {
   res.writeHead(status, {
     "Content-Type": "application/json",
@@ -411,6 +442,12 @@ function watchTrumpetRestart() {
 
 function requestHandler(req, res, store, limiter) {
   if (handleTrumpetRoute(req, res)) return;
+  // REQ: opening_knowledge - the drill picker reads families and lines.
+  const opening = openingRoute(req.url, req.method);
+  if (opening !== null) {
+    handleOpeningRoute(opening, req, res, store ?? sessionStore());
+    return;
+  }
   // REQ: player_profile - debug JSON endpoint: the deterministic profile
   // over the analysed clean moves. No UI change in this phase besides this.
   if (req.url === "/api/profile" && req.method === "GET") {

@@ -1102,3 +1102,46 @@ carried across new games), tests/view.test.ts (opening row render and
 settings grouping), tests/thin_client.test.ts (row shows and hides
 with the toggle, never dirties the move, hint and feedback carry the
 toggle).
+
+## opening_knowledge
+
+The player learns known openings over time, measured and trained. Every
+own move played while the position is still on a book line
+(`staysOnBook` in `server/openings.js`) is one occasion carrying both
+measures: book fidelity (did the move stay on a book line) and
+engine-judged quality (centipawn loss from the mover's perspective, good
+within 50 cp). Together they give three states: book move, good
+deviation and weak deviation, so the coach praises good deviations
+instead of only correcting them.
+
+Occasions aggregate per opening family (the coarse group from the book
+name before the colon, e.g. "Sicilian Defense: Najdorf" belongs to
+"Sicilian Defense") plus a global total, each split into white, black
+and all, and practice (ovning) and real games (parti) are tracked
+separately with the same two measures. Every scope reports occasions,
+overall book share and a sliding recent share (last 20 at family and
+global level, last 10 per line), plus mean engine loss — the same
+total-plus-recent shape as the skills, without a new diagram. Weakest
+means lowest recent book fidelity on a line with at least 3 attempts;
+lines without history never count as weakest. The drill recommends the
+weakest line when one qualifies, otherwise the longest main line, which
+can always be chosen instead. White and Black are tracked separately.
+
+Practice is its own drill started from Settings: pick a family, a color
+(white or black), a line (recommended or main line) and whether a
+deviation ends the drill or continues with engine feedback. The drill
+plays the whole book line from the start position with automatic
+opponent replies from the same line; the player's moves are assessed
+with both measures and feed the practice statistics. Aborting the drill
+ends it without recording the unplayed moves as misses. Progress shows
+on the profile page with trend per family plus the global total,
+separate for practice and games. Coach texts are in Swedish and all game
+logic stays on the server; the view only renders.
+
+Covered by: tests/opening_knowledge.test.js (families, fidelity,
+classification, aggregation, weakest and main lines),
+tests/server_openings.test.js (families and lines endpoints, game and
+practice recording through the session, forced book replies, abort,
+profile payload), tests/coach_opening.test.js (feedback prompt section),
+tests/opening_client.test.ts (settings drill start, practice note,
+profile openings section).
