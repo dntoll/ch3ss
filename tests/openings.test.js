@@ -61,6 +61,21 @@ describe("opening book", () => {
     });
   });
 
+  it("returns null once the line leaves the book, without falling back", () => {
+    const book = openings.buildBook(openings.parseTsv(TSV));
+    // 6.Bc4 d6 deviates from both Italian lines above: no book line
+    // starts this way, so no shorter prefix may linger on the row.
+    assert.equal(
+      openings.lookupOpening(book, ["e4", "e5", "Nf3", "Nc6", "Bc4", "d6"]),
+      null,
+    );
+    assert.equal(openings.lookupOpening(book, ["e4", "e5", "Nf3", "Nf6"]), null);
+    assert.equal(
+      openings.openingForState(book, stateOf(["e4", "e5", "Nf3", "Nc6", "Bc4", "d6"])),
+      null,
+    );
+  });
+
   it("returns null at the starting position and outside the book", () => {
     const book = openings.buildBook(openings.parseTsv(TSV));
     assert.equal(openings.lookupOpening(book, []), null);

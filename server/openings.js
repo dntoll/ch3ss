@@ -1,6 +1,7 @@
 // REQ: opening_names - the opening book: Lichess opening names (ECO code,
-// English name, SAN move order) matched as the longest SAN prefix from the
-// starting position. The generated data file (data/openings.json,
+// English name, SAN move order) shown while the position is still on a
+// book line; once the order leaves every book line the answer is null.
+// The generated data file (data/openings.json,
 // gitignored) is read lazily and cached; a missing or unreadable file
 // answers null everywhere so the game plays nameless, never failing.
 const fs = require("node:fs");
@@ -47,28 +48,38 @@ function parseTsv(text) {
 }
 
 // REQ: opening_names - the lookup index: every book line keyed by its full
-// normalized SAN order, remembering the longest line for the walk down.
+// normalized SAN order, plus every proper prefix of every line so the
+// lookup can tell a position still on a book line from one that left it.
 function buildBook(rows) {
   const byKey = new Map();
+  const onLine = new Set();
   let maxLen = 0;
   for (const row of rows ?? []) {
     if (row === null || row === undefined) continue;
     const sans = (row.sans ?? []).map(normalizeSan).filter((san) => san.length > 0);
     if (!ECO_RE.test(row.eco) || typeof row.name !== "string" || sans.length === 0) continue;
     byKey.set(sans.join(" "), { eco: row.eco, name: row.name });
+    for (let len = 1; len < sans.length; len++) {
+      onLine.add(sans.slice(0, len).join(" "));
+    }
     if (sans.length > maxLen) maxLen = sans.length;
   }
-  return { byKey, maxLen };
+  return { byKey, onLine, maxLen };
 }
 
-// REQ: opening_names - longest normalized SAN prefix from the starting
-// position. A transposition through another move order only matches up
-// to the shared prefix, so it gets no (or a shorter) name.
+// REQ: opening_names - the name for a position still on a book line: the
+// full SAN order names its own entry, a mid-line position names its
+// longest named prefix, and a transposition through another move order
+// gets no (or a shorter) name. Once the order is no prefix of any book
+// line the position left the book and the answer is null, so no older
+// name lingers on the row.
 function lookupOpening(book, sans) {
   if (book === null || book === undefined) return null;
   const moves = (sans ?? []).map(normalizeSan).filter((san) => san.length > 0);
-  const top = Math.min(moves.length, book.maxLen);
-  for (let len = top; len >= 1; len--) {
+  if (moves.length === 0 || moves.length > book.maxLen) return null;
+  const full = moves.join(" ");
+  if (book.byKey.get(full) === undefined && !book.onLine.has(full)) return null;
+  for (let len = moves.length; len >= 1; len--) {
     const found = book.byKey.get(moves.slice(0, len).join(" "));
     if (found !== undefined) return found;
   }

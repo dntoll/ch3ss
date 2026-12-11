@@ -1025,12 +1025,15 @@ build fails clearly instead of shipping nameless. A missing book file
 at runtime is graceful: the server answers no name and the view shows
 nothing, never an error.
 
-Matching is the longest prefix of the SAN move order from the starting
-position (both sides normalize trailing `+`, `#`, `?` and `!` before
-comparing). A transposition through another move order gets no (or a
-shorter) name, and outside the book nothing shows. The starting
-position has no name. Names stay in English (opening names are not
-translated); the shown and prompted form is `ECO · Name`, for example
+Matching starts from the starting position (both sides normalize
+trailing `+`, `#`, `?` and `!` before comparing). A position still on
+a book line shows a name: the full SAN order names its own entry and
+a mid-line position names its longest named prefix. A transposition
+through another move order gets no (or a shorter) name, and once the
+move order is no prefix of any book line the position left the book
+and nothing shows — no older name lingers. The starting position has
+no name. Names stay in English (opening names are not translated);
+the shown and prompted form is `ECO · Name`, for example
 `C50 · Italian Game`.
 
 The server derives the name from the move history and answers it with
@@ -1058,8 +1061,8 @@ feedback caches key the opening state, so on and off never share
 entries.
 
 Covered by: tests/openings.test.js (TSV parsing, SAN normalization,
-longest-prefix match, transpositions, start position, formatting, lazy
-load without a book file), tests/openings_build.test.js (pin shape,
+on-line match, leaving the book clears the name, transpositions, start
+position, formatting, lazy load without a book file), tests/openings_build.test.js (pin shape,
 skip-when-present, clear offline failure, rows from TSV text),
 tests/coach_hint.test.js (hint `Aktuell:`
 section, toggle off byte-identical, level 1 without squares or moves),
