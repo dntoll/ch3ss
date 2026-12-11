@@ -343,6 +343,22 @@ export interface ProfileAdaptivePayload {
   readonly tooLittleData: boolean;
 }
 
+// REQ: profile_history - one cumulative point per game: the rating
+// estimate so far (null under 20 moves) and the per-skill shares so far
+// (null under 10 occasions). Sparse data stays null, never zero.
+export interface ProfileHistoryPointPayload {
+  readonly game: number;
+  readonly moves: number;
+  readonly rating: number | null;
+  readonly uncertainty: number | null;
+  readonly skills: Record<string, number | null>;
+}
+
+export interface ProfileHistoryPayload {
+  readonly points: readonly ProfileHistoryPointPayload[];
+  readonly skillKeys?: readonly string[];
+}
+
 export interface ProfilePayload {
   readonly cleanMoves: number;
   readonly ratingEstimate: {
@@ -351,6 +367,7 @@ export interface ProfilePayload {
     readonly moves: number;
   };
   readonly skills: Record<string, ProfileSkillPayload>;
+  readonly history?: ProfileHistoryPayload | null;
   readonly adaptive?: ProfileAdaptivePayload | null;
 }
 
@@ -384,6 +401,28 @@ export function feedbackTarget(
   );
 }
 
+// REQ: profile_history - the history rides along with the profile
+// payload; payloads without it (old tests, sparse profiles) give no
+// graph. Unknown skill keys are dropped so the selector only offers
+// known skills.
+export function profileHistoryViewOf(
+  payload: ProfilePayload,
+): ProfileView["history"] {
+  const history = payload.history ?? null;
+  if (history === null || history === undefined) return null;
+  const points = (history.points ?? []).map((point) => ({
+    game: point.game,
+    moves: point.moves,
+    rating: point.rating ?? null,
+    uncertainty: point.uncertainty ?? null,
+    skills: { ...(point.skills ?? {}) },
+  }));
+  const known = PROFILE_SKILL_ORDER.filter(
+    (key) => (history.skillKeys ?? PROFILE_SKILL_ORDER).includes(key),
+  );
+  return { points, skillKeys: known };
+}
+
 // REQ: adaptive_opponent - the Motståndare section rides along with the
 // profile payload and tolerates payloads without it.
 export function profileViewOf(payload: ProfilePayload): ProfileView {
@@ -393,6 +432,7 @@ export function profileViewOf(payload: ProfilePayload): ProfileView {
     rating: payload.ratingEstimate.rating,
     uncertainty: payload.ratingEstimate.uncertainty,
     ratingMoves: payload.ratingEstimate.moves,
+    history: profileHistoryViewOf(payload),
     adaptive:
       adaptive === null
         ? null

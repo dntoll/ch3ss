@@ -100,6 +100,11 @@ describe("server player profile", () => {
     assert.equal(profile.avgLossCp, 0);
     assert.equal(profile.skills.precision.occasions, 1);
     assert.equal(profile.skills.precision.successes, 1);
+    // REQ: profile_history - the stored profile carries one cumulative
+    // history point per game.
+    assert.equal(profile.history.length, 1);
+    assert.equal(profile.history[0].moves, 1);
+    assert.equal(profile.history[0].rating, null);
 
     const res = await handle({ method: "GET", url: "/api/profile" }, store);
     assert.equal(res.status, 200);
