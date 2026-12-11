@@ -262,7 +262,9 @@ The host keeps the public port and starts Trumpet (`.local-tools/trumpet`)
 as a subprocess on loopback (`127.0.0.1:3400`). `/trumpet` redirects to
 `/trumpet/`; `/trumpet/` and all subpaths are proxied with path, query,
 method, body, `Host`, and `Origin` preserved, before any other route. The
-route is unreachable when the backend is down (502). Trumpet's
+route is unreachable when the backend is down (502). The proxy target
+defaults to `127.0.0.1:3400` but follows `TRUMPET_HOST`/`TRUMPET_PORT` when
+set, so tests can point it at a port where nothing listens. Trumpet's
 `restart` control file (`.trumpet-state/restart-control`) is watched: on
 request only the Trumpet subprocess restarts, never the host. Trumpet
 paths share the host's private-network protection; Trumpet itself rejects

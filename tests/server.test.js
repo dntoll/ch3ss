@@ -71,6 +71,41 @@ describe("client version", () => {
 });
 
 // REQ: trumpet_hosting
+// The proxy target is configurable so this test never depends on whether
+// anything listens on the default Trumpet port: it points the proxy at a
+// port the test itself just held and released.
+async function closedLoopbackPort() {
+  const net = require("node:net");
+  try {
+    const held = net.createServer();
+    await new Promise((resolve, reject) => {
+      held.once("error", reject);
+      held.listen(0, "127.0.0.1", resolve);
+    });
+    const port = held.address().port;
+    await new Promise((resolve) => held.close(resolve));
+    return port;
+  } catch {
+    // Listening sockets are blocked here: use a port that refuses connects.
+    for (let port = 49152; port < 49252; port++) {
+      if (await isRefused(port)) return port;
+    }
+    throw new Error("no closed loopback port found");
+  }
+}
+
+function isRefused(port) {
+  const net = require("node:net");
+  return new Promise((resolve) => {
+    const socket = net.connect(port, "127.0.0.1");
+    socket.once("connect", () => {
+      socket.end();
+      resolve(false);
+    });
+    socket.once("error", () => resolve(true));
+  });
+}
+
 describe("trumpet hosting", () => {
   it("redirects /trumpet to /trumpet/", async () => {
     const seen = await handle({ method: "GET", url: "/trumpet" });
@@ -85,14 +120,19 @@ describe("trumpet hosting", () => {
   });
 
   it("answers 502 when the Trumpet backend is down", async () => {
-    const seen = await handle({
-      method: "GET",
-      url: "/trumpet/",
-      headers: {},
-      on() {},
-      pipe() {},
-    });
-    assert.equal(seen.status, 502);
+    process.env.TRUMPET_PORT = String(await closedLoopbackPort());
+    try {
+      const seen = await handle({
+        method: "GET",
+        url: "/trumpet/",
+        headers: {},
+        on() {},
+        pipe() {},
+      });
+      assert.equal(seen.status, 502);
+    } finally {
+      delete process.env.TRUMPET_PORT;
+    }
   });
 });
 
