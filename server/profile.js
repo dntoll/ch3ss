@@ -608,14 +608,15 @@ function buildProfile(playerId, rows) {
   const roundedAvg = avgLossCp === null ? null : Math.round(avgLossCp * 10) / 10;
   // REQ: profile_history - the profile carries its own history: one
   // cumulative point per game, recomputed from the same rows, so rebuilds
-  // stay deterministic without new engine calls.
+  // stay deterministic without new engine calls. Shaped as { points,
+  // skillKeys } to match the client's ProfileHistoryPayload.
   return {
     playerId,
     cleanMoves: ordered.length,
     avgLossCp: roundedAvg,
     ratingEstimate: estimateRating(ordered),
     skills,
-    history: buildHistory(ordered),
+    history: { points: buildHistory(ordered), skillKeys: [...SKILLS] },
   };
 }
 

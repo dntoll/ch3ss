@@ -115,15 +115,67 @@ describe("profile history", () => {
       await profiler.processQueue();
       const profile = profiler.getProfile();
       assert.equal(profile.cleanMoves, 2);
-      assert.equal(profile.history.length, 2);
+      assert.equal(profile.history.points.length, 2);
       assert.deepEqual(
-        profile.history.map((point) => point.moves),
+        profile.history.points.map((point) => point.moves),
         [1, 2],
       );
       assert.deepEqual(
-        profile.history.map((point) => point.rating),
+        profile.history.points.map((point) => point.rating),
         [null, null],
       );
+    } finally {
+      profiler.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("exposes history as { points, skillKeys } matching the client payload", async () => {
+    const { createProfiler } = require("../server/profile.js");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chess-profile-history-shape-"));
+    const stockfish = {
+      async analyse() {
+        return { score: { cp: 0, mate: null }, best: null, lines: [] };
+      },
+    };
+    const maia = {
+      async analyse() {
+        return { probs: [] };
+      },
+    };
+    const profiler = createProfiler({ dbPath: path.join(dir, "profile.db"), engines: { stockfish, maia } });
+    try {
+      profiler.recordMove({
+        sessionId: "s",
+        gameIndex: 0,
+        halfmove: 1,
+        color: "white",
+        fenBefore: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+        from: "e2",
+        to: "e4",
+        san: "e4",
+        opponent: "classic",
+        aiLevel: 1,
+        maiaRating: 1500,
+        createdAt: 1000,
+        thinkMs: 0,
+        flags: {},
+        coachShown: false,
+      });
+      await profiler.processQueue();
+      const profile = profiler.getProfile();
+      // REQ: profile_history - the client reads history.points, so the
+      // server must expose that shape (not a bare array).
+      assert.ok(Array.isArray(profile.history.points), "history.points is an array");
+      assert.equal(profile.history.points.length, 1);
+      assert.deepEqual(profile.history.skillKeys, [
+        "pjassakerhet",
+        "se_hot",
+        "se_materialvinst",
+        "se_matt",
+        "precision",
+      ]);
     } finally {
       profiler.close();
       fs.rmSync(dir, { recursive: true, force: true });
