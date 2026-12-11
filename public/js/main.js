@@ -2198,8 +2198,12 @@ function startClientGame(container2, doc, options) {
       option.textContent = `${family.name} (${family.lines} linjer)`;
       select.appendChild(option);
     }
-    if (families.length === 0) drillStatus("Inga \xF6ppningsfamiljer i boken \xE4nnu.");
-    else await refreshDrillRecommendation();
+    if (families.length === 0) {
+      drillStatus("Inga \xF6ppningsfamiljer i boken \xE4nnu.");
+      return;
+    }
+    select.value = families[0].id;
+    await refreshDrillRecommendation();
   };
   if (options?.drillFamilyElement) {
     options.drillFamilyElement.addEventListener("change", () => void refreshDrillRecommendation());
