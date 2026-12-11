@@ -775,77 +775,9 @@ function renderProfile(container2, doc, profile, storage) {
       const recent = doc.createElement("p");
       recent.textContent = `Senaste 50: ${profilePercent(skill.recentRate)} (${skill.recentN}).`;
       section.appendChild(recent);
-      for (const example of skill.examples) {
-        const figure = doc.createElement("div");
-        figure.className = "profile-example";
-        if (example.board !== null) {
-          const boardEl = doc.createElement("div");
-          boardEl.className = "profile-board";
-          renderBoard(example.board, boardEl, doc);
-          figure.appendChild(boardEl);
-        }
-        const caption = doc.createElement("p");
-        const played = example.played ?? "\u2013";
-        const best = example.best ?? "\u2013";
-        caption.textContent = `Spelat: ${played} B\xE4ttre: ${best}`;
-        figure.appendChild(caption);
-        section.appendChild(figure);
-      }
     }
     container2.appendChild(section);
   }
-}
-
-// src/analysis/fen.ts
-var FEN_PIECE = {
-  k: { type: "king", color: "black" },
-  q: { type: "queen", color: "black" },
-  r: { type: "rook", color: "black" },
-  b: { type: "bishop", color: "black" },
-  n: { type: "knight", color: "black" },
-  p: { type: "pawn", color: "black" },
-  K: { type: "king", color: "white" },
-  Q: { type: "queen", color: "white" },
-  R: { type: "rook", color: "white" },
-  B: { type: "bishop", color: "white" },
-  N: { type: "knight", color: "white" },
-  P: { type: "pawn", color: "white" }
-};
-function parseFen(fen) {
-  const parts = fen.trim().split(/\s+/);
-  if (parts.length < 4) throw new Error(`Invalid FEN: ${fen}`);
-  const [placement, active, castling, enPassant] = parts;
-  const ranks = placement.split("/");
-  if (ranks.length !== BOARD_SIZE) throw new Error(`Invalid FEN: ${fen}`);
-  const board = [];
-  for (const rank of ranks) {
-    const row = [];
-    for (const char of rank) {
-      if (char >= "1" && char <= "8") {
-        for (let i = 0; i < Number(char); i++) row.push(null);
-      } else {
-        const found = FEN_PIECE[char];
-        if (found === void 0) throw new Error(`Invalid FEN: ${fen}`);
-        row.push({ type: found.type, color: found.color });
-      }
-    }
-    if (row.length !== BOARD_SIZE) throw new Error(`Invalid FEN: ${fen}`);
-    board.push(row);
-  }
-  if (active !== "w" && active !== "b") throw new Error(`Invalid FEN: ${fen}`);
-  if (!/^(-|[KQkq]+)$/.test(castling)) throw new Error(`Invalid FEN: ${fen}`);
-  const castlingRights = {
-    whiteKingside: castling.includes("K"),
-    whiteQueenside: castling.includes("Q"),
-    blackKingside: castling.includes("k"),
-    blackQueenside: castling.includes("q")
-  };
-  return {
-    board,
-    turn: active === "w" ? "white" : "black",
-    castlingRights,
-    enPassantTarget: enPassant === "-" ? null : parseSquare(enPassant)
-  };
 }
 
 // src/session_client.ts
@@ -1081,16 +1013,7 @@ function profileViewOf(payload) {
         occasions: skill?.occasions ?? 0,
         rate: skill?.rate ?? null,
         recentRate: skill?.recentRate ?? null,
-        recentN: skill?.recentN ?? 0,
-        examples: (skill?.examples ?? []).map((example) => {
-          let board = null;
-          try {
-            board = parseFen(example.fen).board;
-          } catch {
-            board = null;
-          }
-          return { board, played: example.played, best: example.best };
-        })
+        recentN: skill?.recentN ?? 0
       };
     })
   };

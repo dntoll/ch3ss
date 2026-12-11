@@ -282,6 +282,16 @@ function handleSessionRoute(route, req, res, store) {
 // body, Host and Origin preserved). /trumpet without slash redirects.
 const TRUMPET_HOST = "127.0.0.1";
 const TRUMPET_PORT = 3400;
+
+// REQ: trumpet_hosting - the proxy target is configurable for tests: the
+// test for a down backend points it at a port where nothing listens.
+function trumpetTarget() {
+  const port = Number(process.env.TRUMPET_PORT);
+  return {
+    host: process.env.TRUMPET_HOST || TRUMPET_HOST,
+    port: Number.isInteger(port) && port > 0 && port < 65536 ? port : TRUMPET_PORT,
+  };
+}
 const TRUMPET_DIR = path.join(__dirname, ".local-tools", "trumpet");
 const TRUMPET_RESTART_CONTROL = path.join(__dirname, ".trumpet-state", "restart-control");
 const TRUMPET_MAX_BODY = 25 * 1024 * 1024;
@@ -304,10 +314,11 @@ function handleTrumpetRoute(req, res) {
     res.end();
     return true;
   }
+  const target = trumpetTarget();
   const proxy = http.request(
     {
-      host: TRUMPET_HOST,
-      port: TRUMPET_PORT,
+      host: target.host,
+      port: target.port,
       method: req.method,
       path: url,
       headers: { ...req.headers, connection: "close" },
@@ -372,7 +383,7 @@ function startTrumpet() {
   }
   trumpetChild = spawn("npm", ["start"], {
     cwd: TRUMPET_DIR,
-    env: { ...process.env, PORT: String(TRUMPET_PORT) },
+    env: { ...process.env, PORT: String(trumpetTarget().port) },
     stdio: ["ignore", "inherit", "inherit"],
     detached: true,
   });

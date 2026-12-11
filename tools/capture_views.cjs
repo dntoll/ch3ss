@@ -19,7 +19,7 @@ const VIEWS = [
   { id: "game", title: "Game", description: "Fresh game with the standard starting position, White to move." },
   { id: "settings", title: "Settings", description: "Default board and hint preferences, including the off-by-default Preview toggle and the post-move feedback toggle." },
   { id: "about", title: "About", description: "Engine credits and third-party license notes." },
-  { id: "profile", title: "Player profile", description: "Player profile with per-skill shares and failed examples rendered as small read-only boards." },
+  { id: "profile", title: "Player profile", description: "Player profile with clean move count, Maia rating and per-skill shares; no example boards, keeping the profile compact." },
 ];
 
 async function main() {

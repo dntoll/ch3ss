@@ -16,7 +16,6 @@ import type {
   ProfileOpeningsView,
   ProfileView,
 } from "./view.ts";
-import { parseFen } from "./analysis/fen.ts";
 
 export const SESSION_ID_KEY = "chess-session-id";
 
@@ -327,7 +326,7 @@ export async function fetchSessionState(
 }
 
 // REQ: player_profile - the profile page payload: the /api/profile JSON
-// plus the parsed example boards for the view.
+// as the server sends it.
 export interface ProfileExamplePayload {
   readonly fen: string;
   readonly played: string | null;
@@ -635,15 +634,6 @@ export function profileViewOf(payload: ProfilePayload): ProfileView {
         rate: skill?.rate ?? null,
         recentRate: skill?.recentRate ?? null,
         recentN: skill?.recentN ?? 0,
-        examples: (skill?.examples ?? []).map((example) => {
-          let board = null;
-          try {
-            board = parseFen(example.fen).board;
-          } catch {
-            board = null;
-          }
-          return { board, played: example.played, best: example.best };
-        }),
       };
     }),
   };

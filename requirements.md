@@ -262,7 +262,9 @@ The host keeps the public port and starts Trumpet (`.local-tools/trumpet`)
 as a subprocess on loopback (`127.0.0.1:3400`). `/trumpet` redirects to
 `/trumpet/`; `/trumpet/` and all subpaths are proxied with path, query,
 method, body, `Host`, and `Origin` preserved, before any other route. The
-route is unreachable when the backend is down (502). Trumpet's
+route is unreachable when the backend is down (502). The proxy target
+defaults to `127.0.0.1:3400` but follows `TRUMPET_HOST`/`TRUMPET_PORT` when
+set, so tests can point it at a port where nothing listens. Trumpet's
 `restart` control file (`.trumpet-state/restart-control`) is watched: on
 request only the Trumpet subprocess restarts, never the host. Trumpet
 paths share the host's private-network protection; Trumpet itself rejects
@@ -875,9 +877,9 @@ engine calls. GET /api/profile returns the profile as JSON.
 A profile page (menu button Spelarprofil) renders the payload read-only:
 clean move count, the Maia rating with uncertainty and move count (or
 "too little data" under 20 moves), and per skill the Swedish name, a
-short explanation, the overall and last-50 shares with occasion counts,
-and the latest failures as small read-only boards with the played and
-better moves in Swedish SAN with piece names. Skills with fewer than 10
+short explanation and the overall and last-50 shares with occasion
+counts. The page shows no example boards and no played/better move
+captions, keeping the profile compact. Skills with fewer than 10
 occasions show as "too little data".
 The coach prompt carries a "# Spelarprofil" section built server-side
 from the profile: rating and clean move count (or too little data),
@@ -902,9 +904,9 @@ tests/profile_rating.test.js (Maia estimate from constructed
 probabilities: argmax, 20-move floor, smoothing, flat-posterior
 uncertainty, per-move storage through the background queue, total Maia
 failure excluded from the rating),
-tests/profile_page.test.ts (rendering: rating, skills, read-only example
-boards, too-little-data states; navigation from the menu and back, load
-on open),
+tests/profile_page.test.ts (rendering: rating, skills, no example
+boards or played/better captions, too-little-data states; navigation
+from the menu and back, load on open),
 tests/coach_profile.test.js (prompt with empty profile, with a weak
 material skill plus a winning capture, instruction wording, no internal
 keys, cache key changes with the profile),
