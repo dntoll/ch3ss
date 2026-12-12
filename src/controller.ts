@@ -54,7 +54,9 @@ export type GameMode = "two-player" | "vs-computer";
 // REQ: engine_opponent - which engine answers for the computer side.
 // Classic is the bundled js-chess-engine; the others run behind the
 // Engine interface in Web Workers.
-export type OpponentKind = "classic" | "stockfish" | "maia" | "maia-adaptive";
+// REQ: coach_game - the coach answers through the model, picked in the
+// same opponent control as the engines.
+export type OpponentKind = "classic" | "stockfish" | "maia" | "maia-adaptive" | "coach";
 
 // REQ: adaptive_opponent - how far above or below an even game the adaptive
 // opponent aims: easier (-200), even (+0), or harder (+200).
@@ -1289,10 +1291,11 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       computerTimer = undefined;
     }
     if (state.mode === "vs-computer" && state.turn !== state.humanColor && state.status === "playing") {
-      if (state.opponent === "classic") {
+      if (state.opponent === "classic" || state.opponent === "coach") {
         const sender = options?.serverSend ?? null;
         if (sender !== null) {
           // REQ: server_analysis - the classic reply is computed on the server.
+          // REQ: coach_game - the coach reply is computed on the server too.
           void sender({ type: "computerMove" }).then((adopted) => {
             if (adopted === null) {
               console.warn("server action failed; keeping the last known position");
@@ -1306,6 +1309,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           });
           return;
         }
+        // REQ: coach_game - the coach needs the model on the server and
+        // has no local fallback: without a session it cannot move.
+        if (state.opponent === "coach") return;
         const choose = chooseClassic();
         computerTimer = setTimeout(
           () => {

@@ -9,7 +9,7 @@ import {
 } from "../src/engine_client.ts";
 import { parseMaiaRating, parseOpponentKind } from "../src/option_parsers.ts";
 import { buildPositionPayload } from "../src/position_payload.ts";
-import type { GameState } from "../src/controller.ts";
+import type { GameState, OpponentKind } from "../src/controller.ts";
 import type { DocumentLike, ElementLike } from "../src/view.ts";
 import { applyMove, createInitialBoard } from "../src/model.ts";
 import type { Engine } from "../src/engines/types.ts";
@@ -589,7 +589,7 @@ describe("engine game flow", () => {
       maiaHintsElement: maiaHints,
       engineHintsElement: engineHints,
       computerDelayMs: 5,
-      createEngine: (kind: "classic" | "stockfish" | "maia" | "maia-adaptive") => {
+      createEngine: (kind: OpponentKind) => {
         created.push(kind);
         return kind === "stockfish" ? trackingStockfish : maia;
       },
