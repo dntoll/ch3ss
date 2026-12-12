@@ -265,15 +265,20 @@ body {
   min-height: 1.5em;
 }
 
-/* REQ: adaptive_opponent - the picked-level note reads like the status
-   line: same font and style. A separate rule so the #status rule keeps
-   its shape. */
+/* REQ: adaptive_opponent - the picked-level note above the board: a
+   tiny muted line with almost no margin, hidden when empty, so the
+   board and coach feedback fit without scrolling. */
 #adaptive-note {
-  color: #f7f7f7;
+  color: #999;
   font-family: system-ui, sans-serif;
-  font-size: 18px;
+  font-size: 12px;
   text-align: center;
-  min-height: 1.5em;
+  margin: 0 0 2px;
+  min-height: 0;
+}
+
+#adaptive-note:empty {
+  display: none;
 }
 
 /* REQ: robustness - the offline banner is visible and hidden by the
