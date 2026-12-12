@@ -1495,6 +1495,90 @@ function createStore(dbPath, overrides = {}) {
     };
   }
 
+  // REQ: coach_game - Swedish notation and a brief opening mention on
+  // both coach texts. Translation is idempotent, so stubbed and real
+  // coaches end up the same; the opening name stays English inside the
+  // Swedish sentence and is only added when the line is in the book.
+  function swedishCoachText(text) {
+    try {
+      return coachModule.swedishFreeText(text);
+    } catch {
+      return text;
+    }
+  }
+  function withOpeningMention(text, snapshot) {
+    if (typeof text !== "string" || text.length === 0) return text;
+    if (text.includes("Öppning:")) return text;
+    let opening = null;
+    try {
+      opening = openingsModule.openingForState(bookOf(), snapshot);
+    } catch {
+      opening = null;
+    }
+    if (typeof opening !== "string" || opening.length === 0) return text;
+    return `${text} Öppning: ${opening}.`;
+  }
+
+  // REQ: coach_game - the first of the two loading steps: a comment on
+  // the player's just-played move, before the coach answers. The window
+  // covers the single pending player move (no reply yet), so the text
+  // stays on screen when the reply loads second. An LLM failure blocks
+  // without moving.
+  async function coachCommentGame(id, modules, state) {
+    if (
+      state.coachGame !== true ||
+      state.mode !== "vs-computer" ||
+      state.status !== "playing" ||
+      state.turn === state.humanColor
+    ) {
+      fail("ILLEGAL", "no player move to comment");
+    }
+    const past = state.past ?? [];
+    if (past.length === 0 || state.lastMoveSan === null || state.lastMoveSan === undefined) {
+      fail("ILLEGAL", "no player move to comment");
+    }
+    const fen = modules.model.toFen(
+      state.board,
+      state.turn,
+      state.castlingRights,
+      state.enPassantTarget,
+    );
+    if (state.feedbackText !== null && state.feedbackText !== undefined && state.feedbackFen === fen) {
+      return state;
+    }
+    const window = { preMove: past[past.length - 1], preReply: null, ended: false };
+    const controller = trackController(id);
+    try {
+      const facts = await feedbackFacts(
+        modules,
+        state,
+        window,
+        controller,
+        state.showOpeningName !== false,
+      );
+      let advice;
+      try {
+        advice = await coach.feedback({ ...facts, sessionId: id });
+      } catch (error) {
+        if (error?.code) throw error;
+        fail("UNAVAILABLE", "coach is unavailable");
+      }
+      const text = withOpeningMention(
+        swedishCoachText(typeof advice?.text === "string" ? advice.text : ""),
+        state,
+      );
+      return {
+        ...state,
+        feedbackText: text.length > 0 ? text : null,
+        feedbackFen: text.length > 0 ? fen : state.feedbackFen ?? null,
+        feedbackIsDemo: advice?.fake === true,
+        feedbackDebug: advice?.debug ?? null,
+      };
+    } finally {
+      untrackController(id, controller);
+    }
+  }
+
   // REQ: coach_game - the coach's reply after the player's move: a short
   // wait, one engine or book candidate picked by the model on the
   // player's level, a helpful comment on the player's move plus a comment
@@ -1615,22 +1699,33 @@ function createStore(dbPath, overrides = {}) {
       played.toFile,
       played.toRow,
     );
+    const hadFeedback =
+      typeof state.feedbackText === "string" && state.feedbackText.length > 0
+        ? {
+            text: state.feedbackText,
+            fake: state.feedbackIsDemo === true,
+            debug: state.feedbackDebug ?? null,
+            fen: state.feedbackFen ?? null,
+          }
+        : null;
     let feedback = null;
     try {
-      const window = feedbackWindow(replied);
-      if (window !== null) {
-        const controller = trackController(id);
-        try {
-          const facts = await feedbackFacts(
-            modules,
-            replied,
-            window,
-            controller,
-            replied.showOpeningName !== false,
-          );
-          feedback = await coach.feedback({ ...facts, sessionId: id });
-        } finally {
-          untrackController(id, controller);
+      if (hadFeedback === null) {
+        const window = feedbackWindow(replied);
+        if (window !== null) {
+          const controller = trackController(id);
+          try {
+            const facts = await feedbackFacts(
+              modules,
+              replied,
+              window,
+              controller,
+              replied.showOpeningName !== false,
+            );
+            feedback = await coach.feedback({ ...facts, sessionId: id });
+          } finally {
+            untrackController(id, controller);
+          }
         }
       }
     } catch {
@@ -1643,19 +1738,32 @@ function createStore(dbPath, overrides = {}) {
       replied.castlingRights,
       replied.enPassantTarget,
     );
-    const advice = [choice.comment, choice.watch].filter(
+    const rawAdvice = [choice.comment, choice.watch].filter(
       (part) => typeof part === "string" && part.length > 0,
     ).join(" ");
+    const advice = swedishCoachText(rawAdvice);
+    const keptFeedbackText =
+      hadFeedback !== null
+        ? hadFeedback.text
+        : typeof feedback?.text === "string"
+          ? withOpeningMention(swedishCoachText(feedback.text), replied)
+          : null;
+    const keptFeedbackFen =
+      hadFeedback !== null
+        ? hadFeedback.fen
+        : feedback === null
+          ? null
+          : fenNow;
     return {
       ...replied,
       coachGame: true,
       coachFocus: state.coachFocus ?? null,
       coachNote: state.coachNote ?? null,
       coachLineKey: state.coachLineKey ?? null,
-      feedbackText: typeof feedback?.text === "string" ? feedback.text : null,
-      feedbackFen: feedback === null ? null : fenNow,
-      feedbackIsDemo: feedback?.fake === true,
-      feedbackDebug: feedback?.debug ?? null,
+      feedbackText: keptFeedbackText,
+      feedbackFen: keptFeedbackFen,
+      feedbackIsDemo: hadFeedback !== null ? hadFeedback.fake : feedback?.fake === true,
+      feedbackDebug: hadFeedback !== null ? hadFeedback.debug : feedback?.debug ?? null,
       coachAdvice: advice.length > 0 ? advice : null,
       coachFen: fenNow,
       coachIsDemo: choice.fake === true,
@@ -1896,6 +2004,12 @@ function createStore(dbPath, overrides = {}) {
               fail("ILLEGAL", "no ongoing practice");
             }
             return done({ ...state, practice: { ...practice, status: "aborted" } });
+          }
+          case "coachComment": {
+            rejectLegacyCoach(state);
+            // REQ: coach_game - the first loading step: the comment on
+            // the player's move, kept on screen when the reply loads.
+            return coachCommentGame(id, modules, state).then((next) => done(next));
           }
           case "computerMove": {
             rejectLegacyCoach(state);

@@ -1181,9 +1181,15 @@ board hints automatically (pins, hanging pieces, threats, overload and
 control tints) for what it comments on, waits about two seconds
 (`COACH_MOVE_DELAY_MS`, default 2000), then answers with one of the
 engines' or the opening book's moves on the player's level, commenting
-on its own move and what the player should watch for. Feedback reads
+on its own move as the opponent in first person to the player
+(Swedish jag-form, e.g. "Jag spelade ... för att ..., se upp för ...";
+the player is "du") and what the player should watch for. Feedback reads
 chronologically: first the comment on the player's move, then the comment
-on the coach's reply. The player may
+on the coach's reply. Both coach texts use Swedish notation (S for
+knight, L for bishop, T for rook, D for queen, K for king; squares like
+e4 unchanged). Whenever the position matches a book line, the feedback
+names the opening briefly in English inside the Swedish sentence
+(e.g. "Öppning: C50 · Italian Game."). The player may
 take back moves (undo) to try again for learning. Coach games are
 separate training games: the player's moves never feed the profile,
 the opening statistics or the adaptive record, so the rating is
@@ -1191,12 +1197,20 @@ untouched. Games end by the standard rules with no separate lesson
 report. While the model is down the coach mode is blocked (503 on the
 failing action) until it answers again.
 
+The player's move comment loads first and the coach's reply loads
+second: the feedback area shows a small spinner with the text "Coachen
+tänker…" for each step, the first comment stays on screen when the
+second loads, and the board is locked for new moves during both loads
+until the coach's move is shown.
+
 Covered by: tests/coach_choice.test.js (setup and move prompts and
-strict answer parsing), tests/coach_game.test.js (LLM-chosen color and
+strict answer parsing, Swedish free-text notation), tests/coach_game.test.js (LLM-chosen color and
 level note, adaptive level baked in, reply with both comments and hint
-layers, training separation from profile and adaptive record, undo for
-learning, blocked reply and setup while the model is down, rejected
-coach opponent in new games and settings patches with 410 for stored
-legacy coach games, real coach with an injected provider),
+layers, Swedish notation and opening mention, two-step coachComment
+without overwriting the first step, training separation from profile
+and adaptive record, undo for learning, blocked reply and setup while
+the model is down, rejected coach opponent in new games and settings
+patches with 410 for stored legacy coach games, real coach with an
+injected provider),
 tests/hints.test.ts (chronological feedback-before-coach order),
 tests/requirements.test.js (the documented name resolves).

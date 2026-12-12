@@ -289,7 +289,10 @@ export function renderEngineHints(
   for (const [className, text] of rows) {
     if (text === null) continue;
     const row = doc.createElement("div");
-    row.className = className;
+    // REQ: coach_game - the thinking spinner rows share the feedback
+    // area: a "Coachen tänker…" text gets the thinking class for the
+    // CSS spinner. Rendering only, no game logic.
+    row.className = text.startsWith("Coachen tänker") ? `${className} thinking` : className;
     row.textContent = text;
     element.appendChild(row);
   }
