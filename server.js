@@ -273,6 +273,11 @@ function handleSessionRoute(route, req, res, store) {
           // REQ: coach_game - while the model is down the coach mode is
           // blocked until it answers again.
           else if (error?.code === "UNAVAILABLE") sessionJson(res, 503, { error: "coach is unavailable" });
+          // REQ: coach_game - stored games with the removed coach
+          // opponent cannot continue: 410 with a pointer to Öva.
+          else if (error?.code === "GONE") {
+            sessionJson(res, 410, { error: "gammalt coachparti: starta ett nytt coachparti under Öva" });
+          }
           else sessionJson(res, 500, { error: "could not apply action" });
         },
       ),

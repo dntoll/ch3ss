@@ -1167,8 +1167,9 @@ practice note, profile openings section).
 
 ## coach_game
 
-A training mode "Spela mot coachen" (opponent `coach` in vs-computer
-games, picked in the same opponent control as the engines). The coach
+A training mode "Spela mot coachen", started from Öva with one
+`Starta coachparti` button and no selectors (the model picks color,
+opening and moves). The coach
 reads the player profile and the adaptive rating as its level input.
 At game start the model picks the human's color, the training opening
 (within the opening book after the player's weaknesses) and a learning

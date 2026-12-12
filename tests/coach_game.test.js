@@ -1,7 +1,10 @@
-// REQ: coach_game - the training game against the coach: LLM-chosen
-// color and opening from the profile, engine/book moves on the player's
-// level with a delay, automatic comments and board hints, undo for
-// learning, no rating impact, and a blocked mode while the LLM is down.
+// REQ: coach_game - the training game against the coach, started from
+// Öva with one button: LLM-chosen color and opening from the profile,
+// engine/book moves on the player's level with a delay, automatic
+// comments and board hints, undo for learning, no rating impact, and a
+// blocked mode while the LLM is down. The old engine opponent "coach"
+// is gone: it is rejected in new games and settings, and stored games
+// with it answer 410 instead of continuing.
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -133,8 +136,8 @@ describe("coach game", () => {
       mode: "vs-computer",
       humanColor: "white",
       aiLevel: 3,
-      opponent: "coach",
       maiaRating: 1500,
+      coach: true,
       ...overrides,
     });
   }
@@ -144,7 +147,7 @@ describe("coach game", () => {
     assert.equal(res.status, 200);
     const state = JSON.parse(res.body).state;
     assert.equal(state.mode, "vs-computer");
-    assert.equal(state.opponent, "coach");
+    assert.equal(state.opponent, "classic");
     assert.equal(state.humanColor, "white");
     assert.equal(state.coachGame, true);
     assert.equal(state.coachFocus, "Se matt");
@@ -168,10 +171,10 @@ describe("coach game", () => {
         await play({ type: "undo" });
         await play({ type: "undo" });
       }
-      const res = await play({ type: "newGame", mode: "vs-computer", humanColor: "white", opponent: "coach" });
+      const res = await play({ type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true });
       assert.equal(res.status, 200);
       const state = JSON.parse(res.body).state;
-      assert.equal(state.opponent, "coach");
+      assert.equal(state.opponent, "classic");
       assert.equal(state.coachGame, true);
     } finally {
       rated.close();
@@ -197,7 +200,7 @@ describe("coach game", () => {
       const res = await handle(
         { method: "POST", url: `/api/sessions/${created.id}/actions` },
         withLine,
-        { type: "newGame", mode: "vs-computer", humanColor: "white", opponent: "coach" },
+        { type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true },
       );
       assert.equal(res.status, 200);
       const body = JSON.parse(res.body);
@@ -280,7 +283,7 @@ describe("coach game", () => {
       const other = created.id;
       const play = (body) =>
         handle({ method: "POST", url: `/api/sessions/${other}/actions` }, failing, body);
-      const started = await play({ type: "newGame", mode: "vs-computer", humanColor: "white", opponent: "coach" });
+      const started = await play({ type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true });
       assert.equal(started.status, 200);
       await play({ type: "move", from: "e2", to: "e4" });
       const before = JSON.parse((await play({ type: "move", from: "e7", to: "e5" })).body ?? "{}");
@@ -310,7 +313,7 @@ describe("coach game", () => {
       const res = await handle(
         { method: "POST", url: `/api/sessions/${created.id}/actions` },
         failing,
-        { type: "newGame", mode: "vs-computer", humanColor: "white", opponent: "coach" },
+        { type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true },
       );
       assert.equal(res.status, 503);
     } finally {
@@ -318,9 +321,16 @@ describe("coach game", () => {
     }
   });
 
-  it("accepts coach in new games and settings, still rejecting unknown opponents", async () => {
+  it("rejects the removed coach opponent in new games and settings", async () => {
     const bad = await startCoach({ opponent: "borg" });
     assert.equal(bad.status, 400);
+    const legacy = await action({
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      opponent: "coach",
+    });
+    assert.equal(legacy.status, 400);
     const normal = await action({
       type: "newGame",
       mode: "vs-computer",
@@ -329,8 +339,39 @@ describe("coach game", () => {
     });
     assert.equal(normal.status, 200);
     const patched = await action({ type: "settings", patch: { opponent: "coach" } });
-    assert.equal(patched.status, 200);
-    assert.equal(JSON.parse(patched.body).state.opponent, "coach");
+    assert.equal(patched.status, 400);
+  });
+
+  it("rejects coach games outside vs-computer and together with practice", async () => {
+    const twoPlayer = await startCoach({ mode: "two-player" });
+    assert.equal(twoPlayer.status, 400);
+    const withPractice = await startCoach({
+      practice: { familyId: "italian", color: "white", mode: "fortsatt", lineSource: "rekommenderad" },
+    });
+    assert.equal(withPractice.status, 400);
+  });
+
+  it("answers 410 for stored games with the removed coach opponent", async () => {
+    const started = await startCoach();
+    assert.equal(started.status, 200);
+    const record = await store.get(id);
+    assert.ok(record !== null);
+    const legacy = { ...record.state, opponent: "coach" };
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(path.join(dir, "sessions.db"));
+    try {
+      db.prepare("UPDATE sessions SET state = ? WHERE id = ?").run(JSON.stringify(legacy), id);
+    } finally {
+      db.close();
+    }
+    const moved = await action({ type: "move", from: "e2", to: "e4" });
+    assert.equal(moved.status, 410);
+    assert.match(JSON.parse(moved.body).error ?? "", /Öva/);
+    const replied = await action({ type: "computerMove" });
+    assert.equal(replied.status, 410);
+    assert.match(JSON.parse(replied.body).error ?? "", /Öva/);
+    const undone = await action({ type: "undo" });
+    assert.equal(undone.status, 410);
   });
 
   it("uses the real coach with a fake provider when no key is set", async () => {
@@ -344,7 +385,7 @@ describe("coach game", () => {
       const res = await handle(
         { method: "POST", url: `/api/sessions/${created.id}/actions` },
         real,
-        { type: "newGame", mode: "vs-computer", humanColor: "white", opponent: "coach" },
+        { type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true },
       );
       assert.equal(res.status, 200);
       assert.equal(JSON.parse(res.body).state.coachGame, true);

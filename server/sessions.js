@@ -127,7 +127,7 @@ function maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev, next, re
     if (prev.status !== "playing" || next.status === "playing") return;
     if (next.adaptive !== true) return;
     // REQ: coach_game - training games never touch the adaptive record.
-    if (next.opponent === "coach") return;
+    if (next.coachGame === true) return;
     const result = adaptiveModule.gameResult(next);
     if (result === null) return;
     let withUndo = false;
@@ -407,6 +407,15 @@ function checkFound(session) {
   return session;
 }
 
+// REQ: coach_game - the old engine opponent "coach" is gone: stored
+// games with it cannot continue. They fail instead of starting over or
+// silently migrating to another opponent.
+function rejectLegacyCoach(state) {
+  if (state.opponent === "coach") {
+    fail("GONE", "gammalt coachparti: starta ett nytt coachparti under Öva");
+  }
+}
+
 // Strict where the server is authoritative: anything outside the known
 // values is a 400, never silently coerced.
 function checkSettingsPatch(patch) {
@@ -426,13 +435,13 @@ function checkSettingsPatch(patch) {
     out.aiLevel = patch.aiLevel;
   }
   if (patch.opponent !== undefined) {
-    // REQ: coach_game - the coach is a valid opponent for new games and
-    // settings patches alike.
+    // The old coach opponent is gone: coach games start from Öva with
+    // the coach flag instead, so "coach" is rejected like any unknown
+    // opponent. REQ: coach_game
     if (
       patch.opponent !== "classic" &&
       patch.opponent !== "stockfish" &&
-      patch.opponent !== "maia" &&
-      patch.opponent !== "coach"
+      patch.opponent !== "maia"
     ) {
       fail("INVALID", "unknown opponent");
     }
@@ -462,6 +471,9 @@ function checkNewGame(body) {
     // REQ: opening_knowledge - a drill starts like a normal game plus a
     // validated practice spec; null means an ordinary game.
     practice: null,
+    // REQ: coach_game - a training game against the coach, started from
+    // Öva with one button: the model picks color, opening and moves.
+    coachGame: false,
   };
   if (body.mode !== undefined) {
     if (body.mode !== "two-player" && body.mode !== "vs-computer") fail("INVALID", "unknown mode");
@@ -480,18 +492,26 @@ function checkNewGame(body) {
     picks.aiLevel = body.aiLevel;
   }
   if (body.opponent !== undefined) {
-    // REQ: coach_game - the coach is a valid opponent for new games and
-    // settings patches alike.
+    // The old coach opponent is gone: coach games start from Öva with
+    // the coach flag instead, so "coach" is rejected like any unknown
+    // opponent. REQ: coach_game
     if (
       body.opponent !== "classic" &&
       body.opponent !== "stockfish" &&
       body.opponent !== "maia" &&
-      body.opponent !== "maia-adaptive" &&
-      body.opponent !== "coach"
+      body.opponent !== "maia-adaptive"
     ) {
       fail("INVALID", "unknown opponent");
     }
     picks.opponent = body.opponent;
+  }
+  if (body.coach !== undefined) {
+    // REQ: coach_game - the Öva button starts a training game with the
+    // coach flag; the model picks the color, so any valid color may be
+    // sent. A coach game is always vs-computer and never a drill.
+    if (body.coach !== true) fail("INVALID", "coach must be true");
+    if (picks.mode !== "vs-computer") fail("INVALID", "coach needs a vs-computer game");
+    picks.coachGame = true;
   }
   if (body.challenge !== undefined) {
     if (body.challenge !== "easier" && body.challenge !== "even" && body.challenge !== "harder") {
@@ -529,6 +549,9 @@ function checkNewGame(body) {
     if (picks.mode !== "vs-computer" || picks.humanColor !== spec.color) {
       fail("INVALID", "practice needs a vs-computer game as the practised color");
     }
+    // REQ: coach_game - a training game is never a drill: the model
+    // picks the opening itself.
+    if (picks.coachGame === true) fail("INVALID", "coach games cannot carry practice");
     picks.practice = {
       familyId: spec.familyId,
       color: spec.color,
@@ -1699,6 +1722,7 @@ function createStore(dbPath, overrides = {}) {
         const done = (next) => withAnalysis(write(id, next));
         switch (action.type) {
           case "move": {
+            rejectLegacyCoach(state);
             if (
               typeof action.from !== "string" ||
               typeof action.to !== "string" ||
@@ -1728,10 +1752,24 @@ function createStore(dbPath, overrides = {}) {
             if ((final.practice ?? null) === null && (state.practice ?? null) !== null) {
               final = { ...final, practice: state.practice };
             }
+            // REQ: coach_game - the controller rebuild drops the
+            // server-only training markers, so carry them explicitly.
+            // The per-reply layers go stale with the new position: the
+            // next reply sets them again.
+            if ((state.coachGame ?? false) === true && (final.coachGame ?? false) !== true) {
+              final = {
+                ...final,
+                coachGame: true,
+                coachFocus: state.coachFocus ?? null,
+                coachNote: state.coachNote ?? null,
+                coachLineKey: state.coachLineKey ?? null,
+                coachLayers: null,
+              };
+            }
             // REQ: coach_game - training games are separate: the player's
             // moves never feed the profile, the opening statistics or the
             // adaptive record, so the rating is untouched.
-            if (final.opponent !== "coach") {
+            if (final.coachGame !== true) {
               recordPlayerMove(
                 modules,
                 profiler,
@@ -1747,6 +1785,7 @@ function createStore(dbPath, overrides = {}) {
             return done(final);
           }
           case "undo": {
+            rejectLegacyCoach(state);
             if (state.past.length === 0) fail("ILLEGAL", "nothing to undo");
             const next = modules.controller.undoMove(state);
             // REQ: player_profile - a later undone move is not clean.
@@ -1761,6 +1800,7 @@ function createStore(dbPath, overrides = {}) {
             return done(next);
           }
           case "redo": {
+            rejectLegacyCoach(state);
             if (state.future.length === 0) fail("ILLEGAL", "nothing to redo");
             return done(modules.controller.redoMove(state));
           }
@@ -1830,7 +1870,7 @@ function createStore(dbPath, overrides = {}) {
             const picks = checkNewGame(action);
             // REQ: coach_game - a coach game starts through the model,
             // which picks the color, opening and focus.
-            if (picks.opponent === "coach") {
+            if (picks.coachGame === true) {
               return coachSetupGame(id, modules, state, picks).then((next) => done(next));
             }
             const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);
@@ -1857,9 +1897,10 @@ function createStore(dbPath, overrides = {}) {
             return done({ ...state, practice: { ...practice, status: "aborted" } });
           }
           case "computerMove": {
+            rejectLegacyCoach(state);
             // REQ: coach_game - the coach answers through the model with
             // comments and automatic hints.
-            if (state.opponent === "coach") {
+            if (state.coachGame === true) {
               return coachReplyGame(id, modules, state).then((next) => {
                 maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next });
                 return done(next);
