@@ -150,8 +150,9 @@ describe("engine hint rows", () => {
     assert.equal(element.children.length, 0);
   });
 
-  // REQ: coach_feedback
-  it("renders the teacher row after the engine rows", () => {
+  // REQ: coach_feedback - the coach text sits above the other help, so
+  // the teacher row renders before the engine rows.
+  it("renders the teacher row before the engine rows", () => {
     const element = makeFakeElement();
     renderEngineHints(element, fakeDoc, {
       stockfish: "Mistake — Black is winning",
@@ -159,8 +160,8 @@ describe("engine hint rows", () => {
       coach: "Bra spelat!",
     });
     assert.equal(element.children.length, 2);
-    assert.equal(element.children[1].className, "engine-hint coach-hint");
-    assert.equal(element.children[1].textContent, "Bra spelat!");
+    assert.equal(element.children[0].className, "engine-hint coach-hint");
+    assert.equal(element.children[0].textContent, "Bra spelat!");
   });
 
   // REQ: coach_feedback
@@ -168,6 +169,23 @@ describe("engine hint rows", () => {
     const element = makeFakeElement();
     renderEngineHints(element, fakeDoc, { stockfish: null, maia: null, coach: null });
     assert.equal(element.children.length, 0);
+  });
+
+  // REQ: coach_feedback - the coach text sits above the other help so it
+  // needs no scroll on mobile: coach and feedback rows render first.
+  it("renders the coach and feedback rows before the engine rows", () => {
+    const element = makeFakeElement();
+    renderEngineHints(element, fakeDoc, {
+      stockfish: "Mistake — Black is winning",
+      maia: "Most players at 1500 play e4 (64%)",
+      coach: "Bra spelat!",
+      feedback: "1. e4 var starkt.",
+    });
+    assert.equal(element.children.length, 4);
+    assert.equal(element.children[0].className, "engine-hint coach-hint");
+    assert.equal(element.children[1].className, "engine-hint feedback-hint");
+    assert.equal(element.children[2].className, "engine-hint stockfish-hint");
+    assert.equal(element.children[3].className, "engine-hint maia-hint");
   });
 });
 

@@ -264,7 +264,9 @@ export interface EngineHintTexts {
   readonly stockfish: string | null;
   readonly maia: string | null;
   // REQ: coach_feedback - post-move feedback renders as its own row; the
-  // hint answer keeps the coach row (tip button, step B).
+  // hint answer keeps the coach row (tip button, step B). Both coach
+  // rows render before the engine rows so the coach text sits above the
+  // other help and needs no scroll on mobile.
   readonly coach?: string | null;
   readonly feedback?: string | null;
 }
@@ -276,10 +278,10 @@ export function renderEngineHints(
 ): void {
   element.innerHTML = "";
   const rows: [string, string | null][] = [
-    ["engine-hint stockfish-hint", hints.stockfish],
-    ["engine-hint maia-hint", hints.maia],
     ["engine-hint coach-hint", hints.coach ?? null],
     ["engine-hint feedback-hint", hints.feedback ?? null],
+    ["engine-hint stockfish-hint", hints.stockfish],
+    ["engine-hint maia-hint", hints.maia],
   ];
   for (const [className, text] of rows) {
     if (text === null) continue;
