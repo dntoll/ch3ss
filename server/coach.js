@@ -861,6 +861,26 @@ const INSTRUCTIONS_FEEDBACK = [
   "- Nämn inte siffervärderingar, FEN, motornamn eller motortermer. Avslöja aldrig att du är en språkmodell.",
 ];
 
+// REQ: coach_game - instructions for the first coach step: the mission
+// with freedom. The coach teaches freely after the student's move and
+// before its own reply, as a natural monolog in two steps. No fixed
+// phrase and no fixed closing question: formulation and pedagogy are
+// free. Hard frames stay: Swedish with S/L/T/D/K, no coming reply
+// revealed, no current-position facts.
+const COACH_FIRST_INSTRUCTIONS = [
+  "Du är en schackcoach mitt i ett träningsparti. Eleven har just spelat, du har ännu inte valt ditt svarsdrag.",
+  "Ditt uppdrag: undervisa fritt efter elevens drag och före ditt eget, som en naturlig monolog i två steg. Det här är steg 1: kommentera elevens drag som coachen (jag) direkt till spelaren (du), med frihet i formulering och pedagogik.",
+  "Underlaget nedan beskriver BARA ställningen före elevens drag och själva draget: inga bästa drag för fortsättningen, inga hot eller lönsamma slag i den aktuella ställningen. Hitta inte på något om läget nu och avslöja inget kommande svarsdrag.",
+  "",
+  "Så här svarar du:",
+  "- Svara på svenska, kort, direkt till spelaren (du) som coachen (jag).",
+  "- Använd svensk notation: S för springare, L för löpare, T för torn, D för dam, K för kung; rutor som e4 står oförändrade.",
+  "- Undervisa fritt om det spelade draget: vad det gör, vad det tillåter och vilken idé som är värd att ta med. Ingen fast fras och ingen fast avslutande fråga krävs.",
+  "- Spelarens bättre alternativ i ställningen FÖRE draget får nämnas bara om det hjälper lärandet, för det är historia.",
+  "- Anpassa förklaringen efter spelarens rating i Spelarprofilen.",
+  "- Nämn inte siffervärderingar, FEN, motornamn eller motortermer. Avslöja aldrig att du är en språkmodell.",
+];
+
 // REQ: coach_feedback - the profile snippet for feedback: rating plus
 // weak skills with enough data (at least 10 occasions, the same floor
 // the profile page and the coach's strength/weakness lines use). Never
@@ -941,10 +961,20 @@ function openingKnowledgeLines(knowledge) {
 // FEN grounds the squares; history and the better pre-move alternative
 // are history and may be named. No current-position facts by
 // construction: input has no fields for them.
-function buildFeedbackPrompt(input) {
+// REQ: coach_game - with coachFirst the same facts use the coach mission
+// instead: the coach's own ongoing thought after the student's move and
+// before its own reply. The pending reply section is omitted (never a
+// third-person "has not replied yet"), so step 1 reads as the start of
+// the monolog that step 2 continues.
+function buildFeedbackPrompt(input, opts = null) {
+  const coachFirst = opts?.coachFirst === true || input?.coachFirst === true;
   const pieces = fenPieces(input.fenBefore);
+  const replySection =
+    coachFirst && (input.reply === null || input.reply === undefined)
+      ? []
+      : ["", "# Motståndarens svar", ...replyLines(input.reply, input, pieces)];
   const lines = [
-    ...INSTRUCTIONS_FEEDBACK,
+    ...(coachFirst ? COACH_FIRST_INSTRUCTIONS : INSTRUCTIONS_FEEDBACK),
     "",
     "# Spelaren",
     playerText(input),
@@ -961,9 +991,7 @@ function buildFeedbackPrompt(input) {
     `Ställning före draget (FEN): ${input.fenBefore}`,
     `Drag spelade: ${historyText(input.history, pieces)}`,
     ...lastMoveLines(input.move, pieces, input),
-    "",
-    "# Motståndarens svar",
-    ...replyLines(input.reply, input, pieces),
+    ...replySection,
   ];
   return lines.join("\n");
 }
@@ -1027,6 +1055,7 @@ function feedbackKeyOf(input, providerName) {
     .update(
       JSON.stringify({
         kind: "feedback",
+        coachFirst: input?.coachFirst === true,
         fen: input.fenNow,
         history: input.history,
         move: input.move?.san,
@@ -1113,13 +1142,16 @@ function createCoach({ provider = null, logPath = null } = {}) {
 
   // REQ: coach_feedback - feedback answers share the cache and log shape
   // with their own kind tag, so they never collide with hint answers.
+  // REQ: coach_game - the coach-first flag rides the input into the
+  // prompt and the cache key, so coach and ordinary feedback never
+  // share entries.
   async function feedback(input) {
     const providerName = resolvedProvider.name;
     return runKind(
       "feedback",
       input,
       feedbackKeyOf(input, providerName),
-      buildFeedbackPrompt(input),
+      buildFeedbackPrompt(input, { coachFirst: input?.coachFirst === true }),
       input.fenNow,
     );
   }
@@ -1377,8 +1409,10 @@ function buildMovePrompt(input) {
     .filter((san) => typeof san === "string" && san.length > 0);
   const lines = [
     "Du är en schackcoach och motståndare mitt i ett träningsparti. Välj det drag som spelaren behöver möta för att lära sig, på spelarens nivå, och spela det som motståndare.",
+    "Ditt uppdrag: undervisa fritt efter spelarens drag och före ditt eget, som en naturlig monolog i två steg. Steg 1 (kommentaren om spelarens drag) står redan på skärmen och skrivs aldrig om; det här är steg 2 som fortsätter samma monolog med frihet i formulering och pedagogik.",
     "Kommentera ditt eget drag i jag-form direkt till spelaren (du): vad JAG spelade och varför, till exempel Jag spelade e5 för att ta plats i centrum, se upp för d4. Spelaren är alltid du för dig.",
     "Svara på svenska med svensk notation (S för springare, L för löpare, T för torn, D för dam, K för kung; rutor som e4 oförändrade).",
+    "Brädlager (hints, control, pins, hanging, threats, overload) är dina fria undervisningsmedel: tänd lager bara när du bedömer att det hjälper spelaren att se det du kommenterar, annars lämna listan tom.",
     "",
     "# Ställningen",
     `Ställning (FEN): ${input.fen}`,

@@ -1412,6 +1412,19 @@ function startClientGame(container2, doc, options) {
     // before the toggle existed have no flag and stay off.
     showOpeningName: storedPrefs?.showOpeningName ?? options.initial.state.showOpeningName ?? false
   };
+  {
+    const boot2 = options.initial.state;
+    if (boot2.coachGame === true && boot2.coachLayers !== null && boot2.coachLayers !== void 0) {
+      game = {
+        ...game,
+        hints: boot2.hints ?? game.hints,
+        showPins: boot2.showPins ?? game.showPins,
+        showHanging: boot2.showHanging ?? game.showHanging,
+        showThreats: boot2.showThreats ?? game.showThreats,
+        showOverload: boot2.showOverload ?? game.showOverload
+      };
+    }
+  }
   let analysis = options.initial.analysis;
   let opening = options.initial.opening ?? null;
   let selected = null;
@@ -1438,7 +1451,17 @@ function startClientGame(container2, doc, options) {
       console.warn("server action failed; keeping the last known position");
       return false;
     }
-    game = { ...answer.state, ...viewPrefsOf(game) };
+    const prefs = viewPrefsOf(game);
+    const incoming = answer.state;
+    game = incoming.coachGame === true && incoming.coachLayers !== null && incoming.coachLayers !== void 0 ? {
+      ...answer.state,
+      ...prefs,
+      hints: incoming.hints ?? prefs.hints,
+      showPins: incoming.showPins ?? prefs.showPins,
+      showHanging: incoming.showHanging ?? prefs.showHanging,
+      showThreats: incoming.showThreats ?? prefs.showThreats,
+      showOverload: incoming.showOverload ?? prefs.showOverload
+    } : { ...answer.state, ...prefs };
     analysis = answer.analysis;
     opening = answer.opening ?? null;
     selected = null;

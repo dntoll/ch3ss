@@ -1519,8 +1519,9 @@ function createStore(dbPath, overrides = {}) {
     return `${text} Öppning: ${opening}.`;
   }
 
-  // REQ: coach_game - the first of the two loading steps: a comment on
-  // the player's just-played move, before the coach answers. The window
+  // REQ: coach_game - the first of the two loading steps: the coach's
+  // own ongoing thought after the student's move and before its reply,
+  // with a teaching mission and freedom in formulation. The window
   // covers the single pending player move (no reply yet), so the text
   // stays on screen when the reply loads second. An LLM failure blocks
   // without moving.
@@ -1558,7 +1559,7 @@ function createStore(dbPath, overrides = {}) {
       );
       let advice;
       try {
-        advice = await coach.feedback({ ...facts, sessionId: id });
+        advice = await coach.feedback({ ...facts, coachFirst: true, sessionId: id });
       } catch (error) {
         if (error?.code) throw error;
         fail("UNAVAILABLE", "coach is unavailable");

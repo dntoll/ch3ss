@@ -110,6 +110,29 @@ export function startClientGame(
     showOpeningName:
       storedPrefs?.showOpeningName ?? options.initial.state.showOpeningName ?? false,
   };
+  // REQ: coach_game - a stored coach reply keeps the layers the coach
+  // lit: the saved view setup must not wipe them on boot.
+  {
+    const boot = options.initial.state as GameState & {
+      coachGame?: unknown;
+      coachLayers?: unknown;
+      hints?: boolean;
+      showPins?: boolean;
+      showHanging?: boolean;
+      showThreats?: boolean;
+      showOverload?: boolean;
+    };
+    if (boot.coachGame === true && boot.coachLayers !== null && boot.coachLayers !== undefined) {
+      game = {
+        ...game,
+        hints: boot.hints ?? game.hints,
+        showPins: boot.showPins ?? game.showPins,
+        showHanging: boot.showHanging ?? game.showHanging,
+        showThreats: boot.showThreats ?? game.showThreats,
+        showOverload: boot.showOverload ?? game.showOverload,
+      };
+    }
+  }
   let analysis: PositionPayload = options.initial.analysis;
   // REQ: opening_names - the name for the adopted position, answered by
   // the server alongside the state. The reference client has no book and
@@ -149,12 +172,37 @@ export function startClientGame(
 
   // REQ: server_analysis - adopt a server-validated answer: the
   // authoritative game plus the client's own view setup and selection.
+  // REQ: coach_game - a coach reply keeps the layers the coach lit: the
+  // client's view setup must not wipe the automatic hints.
   const adoptAnswer = (answer: ServerSession | null): boolean => {
     if (answer === null || answer.analysis == null) {
       console.warn("server action failed; keeping the last known position");
       return false;
     }
-    game = { ...answer.state, ...viewPrefsOf(game) };
+    const prefs = viewPrefsOf(game);
+    const incoming = answer.state as GameState & {
+      coachGame?: unknown;
+      coachLayers?: unknown;
+      hints?: boolean;
+      showPins?: boolean;
+      showHanging?: boolean;
+      showThreats?: boolean;
+      showOverload?: boolean;
+    };
+    game =
+      incoming.coachGame === true &&
+      incoming.coachLayers !== null &&
+      incoming.coachLayers !== undefined
+        ? {
+            ...answer.state,
+            ...prefs,
+            hints: incoming.hints ?? prefs.hints,
+            showPins: incoming.showPins ?? prefs.showPins,
+            showHanging: incoming.showHanging ?? prefs.showHanging,
+            showThreats: incoming.showThreats ?? prefs.showThreats,
+            showOverload: incoming.showOverload ?? prefs.showOverload,
+          }
+        : { ...answer.state, ...prefs };
     analysis = answer.analysis;
     opening = answer.opening ?? null;
     selected = null;

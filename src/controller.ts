@@ -1212,10 +1212,35 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   // authoritative game plus the client's own view preferences. A null
   // answer means the action was rejected or the server is unreachable, so
   // the board keeps the last known position instead of diverging.
+  // REQ: coach_game - a coach reply keeps the layers the coach lit: the
+  // client's view preferences must not wipe the automatic hints.
   const adoptServerState = (next: GameState): void => {
+    const prefs = viewPrefsOf(state);
+    const incoming = next as GameState & {
+      coachGame?: unknown;
+      coachLayers?: unknown;
+      hints?: boolean;
+      showPins?: boolean;
+      showHanging?: boolean;
+      showThreats?: boolean;
+      showOverload?: boolean;
+    };
+    const layers =
+      incoming.coachGame === true &&
+      incoming.coachLayers !== null &&
+      incoming.coachLayers !== undefined
+        ? {
+            hints: incoming.hints ?? prefs.hints,
+            showPins: incoming.showPins ?? prefs.showPins,
+            showHanging: incoming.showHanging ?? prefs.showHanging,
+            showThreats: incoming.showThreats ?? prefs.showThreats,
+            showOverload: incoming.showOverload ?? prefs.showOverload,
+          }
+        : null;
     state = {
       ...next,
-      ...viewPrefsOf(state),
+      ...prefs,
+      ...(layers ?? {}),
       selected: null,
       legalTargets: [],
       hoverDiff: null,

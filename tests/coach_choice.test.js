@@ -138,6 +138,72 @@ describe("coach move prompt", () => {
     assert.match(prompt, /Jag spelade/);
     assert.match(prompt, /du/);
   });
+
+  // REQ: coach_game - mission plus freedom: the coach teaches freely
+  // after the player's move and before its own, as a natural monologue
+  // in two steps; hints are a free teaching aid, shown only when the
+  // coach judges they help.
+  it("gives a teaching mission with freedom and layers only when helpful", () => {
+    const prompt = coach.buildMovePrompt({ ...facts, candidates: moves });
+    assert.match(prompt, /undervisa fritt/i);
+    assert.match(prompt, /monolog/i);
+    assert.match(prompt, /hjälper/i);
+  });
+});
+
+// REQ: coach_game - the first step speaks as the coach's own ongoing
+// thought after the student's move and before its own reply: a teaching
+// mission with freedom, no fixed question, and no third-person talk
+// about an opponent that has not replied yet.
+describe("coach first-step comment", () => {
+  function firstInput(overrides = {}) {
+    return {
+      fenBefore: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      history: [{ san: "e4", from: "e2", to: "e4" }],
+      move: {
+        san: "e4",
+        from: "e2",
+        to: "e4",
+        piece: { type: "pawn", color: "white" },
+        captured: null,
+        mover: "white",
+        evalBefore: { cp: 30, mate: null },
+        evalAfter: { cp: 40, mate: null },
+        lossWp: 1,
+        bestBefore: null,
+        wasBest: true,
+        gained: 0,
+        leftHanging: [],
+        lessDefended: [],
+        createsPins: [],
+        breaksPins: [],
+        allowed: { captures: [], mateIn1: [], mateIn2: [] },
+      },
+      reply: null,
+      profile: null,
+      level: 3,
+      humanColor: "white",
+      opponent: "classic",
+      maiaRating: 1500,
+      mode: "vs-computer",
+      ...overrides,
+    };
+  }
+
+  it("teaches freely without a fixed question or third-person opponent", () => {
+    const prompt = coach.buildFeedbackPrompt(firstInput(), { coachFirst: true });
+    assert.match(prompt, /undervisa fritt/i);
+    assert.match(prompt, /monolog/i);
+    assert.ok(!prompt.includes("Motståndaren har inte svarat ännu"));
+    assert.ok(!prompt.includes("Vad ska jag göra åt det"));
+    assert.match(prompt, /S för springare/);
+  });
+
+  it("leaves the ordinary feedback prompt unchanged", () => {
+    const prompt = coach.buildFeedbackPrompt(firstInput());
+    assert.match(prompt, /1–3 korta meningar/);
+    assert.ok(prompt.includes("Motståndaren har inte svarat ännu"));
+  });
 });
 
 // REQ: coach_game - both coach texts use Swedish notation.
