@@ -185,7 +185,7 @@ describe("profile openings section", () => {
 });
 
 describe("drill placement", () => {
-  it("puts the practice note under the opening row and the picker in Settings", async () => {
+  it("puts the practice note under the opening row and the picker in the practice menu", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
@@ -197,9 +197,19 @@ describe("drill placement", () => {
     assert.ok(statusAt !== -1 && openingAt !== -1 && noteAt !== -1 && graphAt !== -1);
     assert.ok(statusAt < openingAt && openingAt < noteAt && noteAt < graphAt);
     assert.ok(game.includes('id="drill-abort"'), "abort button in the game controls");
-    const settings = html.slice(html.indexOf('id="screen-settings"'));
+    const menu = html.slice(html.indexOf('id="screen-menu"'), html.indexOf('id="screen-game"'));
+    assert.ok(menu.includes('id="goto-practice"'), "menu has an Öva button");
+    const practiceAt = html.indexOf('id="screen-practice"');
+    assert.ok(practiceAt !== -1, "practice screen exists");
+    const practice = html.slice(practiceAt, html.indexOf("</section>", practiceAt));
     for (const id of ["drill-family", "drill-color", "drill-line", "drill-mode", "drill-start", "drill-status"]) {
-      assert.ok(settings.includes(`id="${id}"`), `settings has ${id}`);
+      assert.ok(practice.includes(`id="${id}"`), `practice menu has ${id}`);
+    }
+    assert.ok(practice.includes('id="practice-menu"'), "practice menu has a back button");
+    const settingsAt = html.indexOf('id="screen-settings"');
+    const settings = html.slice(settingsAt, html.indexOf("</section>", settingsAt));
+    for (const id of ["drill-family", "drill-color", "drill-line", "drill-mode", "drill-start", "drill-status"]) {
+      assert.ok(!settings.includes(`id="${id}"`), `settings no longer has ${id}`);
     }
   });
 });

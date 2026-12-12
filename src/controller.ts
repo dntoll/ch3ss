@@ -1111,11 +1111,16 @@ export interface StartGameOptions {
   readonly menuScreenElement?: ElementLike | null;
   readonly setupScreenElement?: ElementLike | null;
   readonly settingsScreenElement?: ElementLike | null;
+  // REQ: menu_screens - the practice menu groups one section per
+  // exercise type, starting with the opening drill.
+  readonly practiceScreenElement?: ElementLike | null;
   readonly aboutScreenElement?: ElementLike | null;
   readonly gameScreenElement?: ElementLike | null;
   readonly profileScreenElement?: ElementLike | null;
   readonly setupButtonElement?: ElementLike | null;
   readonly continueButtonElement?: ElementLike | null;
+  // REQ: menu_screens - the main menu opens the practice menu.
+  readonly practiceButtonElement?: ElementLike | null;
   readonly settingsButtonElement?: ElementLike | null;
   readonly aboutButtonElement?: ElementLike | null;
   readonly profileButtonElement?: ElementLike | null;
@@ -1135,8 +1140,10 @@ export interface StartGameOptions {
 
 // REQ: menu_screens - one visible screen at a time; every screen except
 // the main menu can go back to it. Continue is hidden without a running
-// (saved) game.
-export type ScreenName = "menu" | "setup" | "settings" | "about" | "game" | "profile";
+// (saved) game. The practice screen groups one section per exercise type,
+// starting with the opening drill, so more exercises can be added without
+// changing the menu structure.
+export type ScreenName = "menu" | "setup" | "settings" | "practice" | "about" | "game" | "profile";
 
 // REQ: starting_position, select_piece, move_piece_ui, en_passant, session_persistence, auto_reload, game_end, turn_display, captured_pieces, new_game, flip_board, control_hints, computer_opponent
 export function startGame(container: ElementLike, doc: DocumentLike, options?: StartGameOptions): () => void {
@@ -1152,6 +1159,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     menu: options?.menuScreenElement,
     setup: options?.setupScreenElement,
     settings: options?.settingsScreenElement,
+    practice: options?.practiceScreenElement,
     about: options?.aboutScreenElement,
     game: options?.gameScreenElement,
     profile: options?.profileScreenElement,
@@ -1890,8 +1898,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       });
     });
   }
-  // REQ: menu_screens - navigation between menu, setup, settings, about,
-  // and game. The new-game button starts play on the game screen.
+  // REQ: menu_screens - navigation between menu, setup, practice,
+  // settings, about, and game. The new-game button starts play on the
+  // game screen.
   if (options?.setupButtonElement) {
     const button = options.setupButtonElement;
     button.addEventListener("click", () => showScreen("setup"));
@@ -1899,6 +1908,10 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   if (options?.continueButtonElement) {
     const button = options.continueButtonElement;
     button.addEventListener("click", () => showScreen("game"));
+  }
+  if (options?.practiceButtonElement) {
+    const button = options.practiceButtonElement;
+    button.addEventListener("click", () => showScreen("practice"));
   }
   if (options?.settingsButtonElement) {
     const button = options.settingsButtonElement;

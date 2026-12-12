@@ -14,10 +14,11 @@ const SHOTS = path.join(OUT, "screenshots");
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const VIEWS = [
-  { id: "menu", title: "Main menu", description: "Start screen with buttons for new game, continue, settings, about and the player profile." },
+  { id: "menu", title: "Main menu", description: "Start screen with buttons for new game, continue, practice, settings, about and the player profile." },
   { id: "setup", title: "Start new game", description: "Default setup: player vs player with the classic engine at intermediate level." },
   { id: "game", title: "Game", description: "Fresh game with the standard starting position, White to move." },
   { id: "settings", title: "Settings", description: "Default board and hint preferences, including the off-by-default Preview toggle and the post-move feedback toggle." },
+  { id: "practice", title: "Practice", description: "Practice menu with the opening drill picker: family, color, line, deviation handling, start and status." },
   { id: "about", title: "About", description: "Engine credits and third-party license notes." },
   { id: "profile", title: "Player profile", description: "Player profile with clean move count, Maia rating and per-skill shares; no example boards, keeping the profile compact." },
 ];
@@ -79,6 +80,11 @@ async function main() {
     await shot("settings");
 
     await page.click("#settings-menu");
+    await page.click("#goto-practice");
+    await page.waitForSelector("#screen-practice");
+    await shot("practice");
+
+    await page.click("#practice-menu");
     await page.click("#goto-about");
     await page.waitForSelector("#screen-about");
     await shot("about");

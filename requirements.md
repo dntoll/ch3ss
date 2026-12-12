@@ -732,7 +732,8 @@ follow/clear/reload behavior).
 ## menu_screens
 
 The game view no longer holds every control. A main menu offers Start new
-game, Continue game (only with a running game), Settings, and About; a
+game, Continue game (only with a running game), Öva (practice), Settings,
+and About; a
 setup screen groups side, opponent, level, and rating under labeled
 sections ("Who plays" for side; "Computer strength" for opponent, level,
 and rating) above the new-game button; menu buttons, titles, and the
@@ -741,7 +742,10 @@ page, and a dark color scheme keeps native controls consistent;
 settings group their toggles the same way ("Board" for the auto-turn
 switch; "Hints" for the hint toggles; "Layers" for pins, hanging,
 threats, and overload; "Engine advice" for the Stockfish, Maia, coach,
-and coach-debug rows); menu buttons sit centered on every menu; about
+and coach-debug rows); a practice menu groups one section per exercise
+type, starting with the opening drill, so more exercises can be added
+without changing the menu structure; menu buttons sit centered on every
+menu; about
 holds the licenses and credits; the game view keeps the Turn board
 button. Every screen except the menu goes back to it. The profile screen
 keeps its Menu button at the top, sticky, so the way back stays visible
@@ -750,7 +754,8 @@ resets the position but keeps every UI preference.
 
 Covered by: tests/screens.test.ts, tests/thin_client.test.ts (initial menu, navigation, continue
 visibility, setup starts the game, settings survive new games),
-tests/view.test.ts (setup and settings grouping, group styling, menu contrast),
+tests/view.test.ts (setup, settings and practice grouping, group styling, menu contrast),
+tests/opening_client.test.ts (drill picker in the practice menu),
 tests/profile_menu_layout.test.js (profile Menu button at the top, sticky).
 
 ## takeback
@@ -1135,7 +1140,7 @@ lines without history never count as weakest. The drill recommends the
 weakest line when one qualifies, otherwise the longest main line, which
 can always be chosen instead. White and Black are tracked separately.
 
-Practice is its own drill started from Settings: pick a family, a color
+Practice is its own drill started from the practice menu: pick a family, a color
 (white or black), a line (recommended or main line) and whether a
 deviation ends the drill or continues with engine feedback. The first
 family is selected automatically when the families load, so its

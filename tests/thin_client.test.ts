@@ -378,6 +378,33 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: menu_screens - the main menu opens the practice menu and its
+  // back button returns to the menu.
+  it("opens the practice menu from the main menu and goes back", async () => {
+    const menu = makeSquare();
+    const practice = makeSquare();
+    const practiceButton = makeSquare();
+    const backButton = makeSquare();
+    const { stop } = await boot({
+      menuScreenElement: menu,
+      practiceScreenElement: practice,
+      practiceButtonElement: practiceButton,
+      backToMenuElements: [backButton],
+    });
+    try {
+      assert.equal(menu.styles["display"], "block");
+      assert.equal(practice.styles["display"], "none");
+      practiceButton.click();
+      assert.equal(practice.styles["display"], "block");
+      assert.equal(menu.styles["display"], "none");
+      backButton.click();
+      assert.equal(menu.styles["display"], "block");
+      assert.equal(practice.styles["display"], "none");
+    } finally {
+      stop();
+    }
+  });
+
   // REQ: new_game, computer_opponent, flip_board - a new server game
   // shows the board from the human's side at once; Auto turn stays as
   // it was.

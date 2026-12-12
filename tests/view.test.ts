@@ -672,6 +672,29 @@ describe("setup grouping", () => {
     // Engine advice group, labeled Öppningsnamn.
     assert.equal(groupFor("opening-toggle"), advice, "opening toggle joins the Engine advice group");
     assert.match(settings, /Öppningsnamn/);
+    // REQ: opening_knowledge - the drill picker moved out of Settings
+    // into the practice menu, so none of its controls remain here.
+    for (const id of ["drill-family", "drill-color", "drill-line", "drill-mode", "drill-start", "drill-status"]) {
+      assert.equal(groupFor(id), -1, `${id} is not in settings`);
+    }
+    assert.ok(!/Öppningsövning/.test(settings), "no drill group in settings");
+    assert.ok(new Set([groupFor("hints"), layers, advice]).size === 3, "distinct groups");
+    assert.ok(groupFor("auto-flip") !== -1, "auto turn sits inside a group");
+    const backAt = settings.indexOf('id="settings-menu"');
+    assert.ok(backAt > settings.lastIndexOf("</fieldset>"), "back button follows the groups");
+  });
+
+  it("groups the drill picker in the practice menu", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const practiceAt = html.indexOf('id="screen-practice"');
+    assert.ok(practiceAt !== -1, "practice screen exists");
+    const practice = html.slice(practiceAt, html.indexOf("</section>", practiceAt));
+    const chunks = practice.split(/<fieldset[^>]*>/).slice(1);
+    assert.ok(chunks.length >= 1, "practice menu has at least one labeled group");
+    for (const chunk of chunks) {
+      assert.match(chunk, /<legend>[^<]+<\/legend>/);
+    }
+    const groupFor = (id: string): number => chunks.findIndex((chunk) => chunk.includes(`id="${id}"`));
     // REQ: opening_knowledge - the drill picker (family, color, line,
     // mode and start) sits in its own Öppningsövning group.
     const drill = groupFor("drill-family");
@@ -683,11 +706,10 @@ describe("setup grouping", () => {
         drill === groupFor("drill-start"),
       "drill picker joins the Öppningsövning group",
     );
-    assert.match(settings, /Öppningsövning/);
-    assert.ok(new Set([groupFor("hints"), layers, advice, drill]).size === 4, "distinct groups");
-    assert.ok(groupFor("auto-flip") !== -1, "auto turn sits inside a group");
-    const backAt = settings.indexOf('id="settings-menu"');
-    assert.ok(backAt > settings.lastIndexOf("</fieldset>"), "back button follows the groups");
+    assert.match(practice, /Öppningsövning/);
+    assert.ok(groupFor("drill-status") === drill, "drill status sits with the picker");
+    const backAt = practice.indexOf('id="practice-menu"');
+    assert.ok(backAt > practice.lastIndexOf("</fieldset>"), "back button follows the groups");
   });
 });
 
