@@ -549,12 +549,30 @@ describe("page layout", () => {
     assert.match(roomy[1], /font-size\s*:\s*clamp\(\s*38px\s*,\s*9\.5vmin\s*,\s*60px\s*\)/);
   });
 
-  it("styles the adaptive note like the status line", () => {
+  it("styles the adaptive note as a tiny muted line", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     const note = css.match(/#adaptive-note\s*\{([^}]*)\}/);
     assert.ok(note, "#adaptive-note rule exists");
     assert.match(note[1], /font-family\s*:\s*system-ui\s*,\s*sans-serif/);
-    assert.match(note[1], /font-size\s*:\s*18px/);
+    assert.doesNotMatch(note[1], /font-size\s*:\s*18px/);
+    const size = note[1].match(/font-size\s*:\s*(\d+)px/);
+    assert.ok(size, "adaptive note sets a pixel font size");
+    assert.ok(Number(size[1]) <= 12, `adaptive note is tiny (got ${size[1]}px)`);
+  });
+
+  it("places the adaptive note above the board without pushing it down", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const gameAt = html.indexOf('id="screen-game"');
+    assert.ok(gameAt !== -1);
+    const game = html.slice(gameAt);
+    const noteAt = game.indexOf('id="adaptive-note"');
+    const boardAt = game.indexOf('id="board"');
+    assert.ok(noteAt !== -1 && boardAt !== -1);
+    assert.ok(noteAt < boardAt, "adaptive note sits above the board");
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const note = css.match(/#adaptive-note\s*\{([^}]*)\}/);
+    assert.ok(note, "#adaptive-note rule exists");
+    assert.doesNotMatch(note[1], /min-height\s*:\s*1\.5em/);
   });
 
   it("styles the captured panel", () => {

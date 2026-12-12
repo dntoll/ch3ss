@@ -946,8 +946,10 @@ decisive games at the current anchor, counted as decisive games since
 the last adjustment in adaptive_state (older states without the count
 start a fresh streak).
 The game view names the picked level and its reason at game start, e.g.
-"Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag)", in the
-same font and style as the status line. A finished adaptive game
+"Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag)", as a
+tiny muted line above the board with almost no margin (hidden when
+empty) so the board and coach feedback fit without scrolling on
+mobile. A finished adaptive game
 (checkmate, stalemate, resignation, or abandonment; games ended before
 the first move do not count) records result, level, anchor, adjustment,
 challenge, plies, time, reason (resigned/abandoned), and whether the
