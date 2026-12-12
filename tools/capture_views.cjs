@@ -18,7 +18,7 @@ const VIEWS = [
   { id: "setup", title: "Start new game", description: "Default setup: player vs player with the classic engine at intermediate level." },
   { id: "game", title: "Game", description: "Fresh game with the standard starting position, White to move." },
   { id: "settings", title: "Settings", description: "Default board and hint preferences, including the off-by-default Preview toggle and the post-move feedback toggle." },
-  { id: "practice", title: "Practice", description: "Practice menu with the opening drill picker: family, color, line, deviation handling, start and status." },
+  { id: "practice", title: "Practice", description: "Practice menu with the opening drill picker (family, color, line, deviation handling, start and status) and the coach game section with one Starta coachparti button." },
   { id: "about", title: "About", description: "Engine credits and third-party license notes." },
   { id: "profile", title: "Player profile", description: "Player profile with clean move count, Maia rating and per-skill shares; no example boards, keeping the profile compact." },
 ];

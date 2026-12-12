@@ -372,6 +372,12 @@ describe("coach game", () => {
     assert.match(JSON.parse(replied.body).error ?? "", /Öva/);
     const undone = await action({ type: "undo" });
     assert.equal(undone.status, 410);
+    const resigned = await action({ type: "resign" });
+    assert.equal(resigned.status, 410);
+    assert.match(JSON.parse(resigned.body).error ?? "", /Öva/);
+    const settings = await action({ type: "settings", patch: { aiLevel: 2 } });
+    assert.equal(settings.status, 410);
+    assert.match(JSON.parse(settings.body).error ?? "", /Öva/);
   });
 
   it("uses the real coach with a fake provider when no key is set", async () => {

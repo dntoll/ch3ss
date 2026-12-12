@@ -1193,6 +1193,7 @@ Covered by: tests/coach_choice.test.js (setup and move prompts and
 strict answer parsing), tests/coach_game.test.js (LLM-chosen color and
 level note, adaptive level baked in, reply with both comments and hint
 layers, training separation from profile and adaptive record, undo for
-learning, blocked reply and setup while the model is down, coach in new
-games and settings, real coach with an injected provider),
+learning, blocked reply and setup while the model is down, rejected
+coach opponent in new games and settings patches with 410 for stored
+legacy coach games, real coach with an injected provider),
 tests/requirements.test.js (the documented name resolves).

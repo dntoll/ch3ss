@@ -1805,6 +1805,7 @@ function createStore(dbPath, overrides = {}) {
             return done(modules.controller.redoMove(state));
           }
           case "resign": {
+            rejectLegacyCoach(state);
             // REQ: adaptive_opponent - giving up an adaptive game ends it
             // as a loss: the status is resigned, the computer wins, and the
             // game records with reason "resigned".
@@ -1912,6 +1913,7 @@ function createStore(dbPath, overrides = {}) {
             });
           }
           case "settings": {
+            rejectLegacyCoach(state);
             const patch = checkSettingsPatch(action.patch);
             // A new engine or rating answers differently: drop cached
             // strings so the client refetches for the live position.
