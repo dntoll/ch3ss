@@ -211,8 +211,8 @@ function renderEvalGraph(element, _doc, points) {
 function renderEngineHints(element, doc, hints) {
   element.innerHTML = "";
   const rows = [
-    ["engine-hint coach-hint", hints.coach ?? null],
     ["engine-hint feedback-hint", hints.feedback ?? null],
+    ["engine-hint coach-hint", hints.coach ?? null],
     ["engine-hint stockfish-hint", hints.stockfish],
     ["engine-hint maia-hint", hints.maia]
   ];
