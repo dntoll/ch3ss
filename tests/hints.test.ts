@@ -172,8 +172,10 @@ describe("engine hint rows", () => {
   });
 
   // REQ: coach_feedback - the coach text sits above the other help so it
-  // needs no scroll on mobile: coach and feedback rows render first.
-  it("renders the coach and feedback rows before the engine rows", () => {
+  // needs no scroll on mobile: feedback and coach rows render first.
+  // REQ: coach_game - chronological order: the player's move comment
+  // (feedback) renders before the coach's reply comment (coach).
+  it("renders the feedback and coach rows before the engine rows", () => {
     const element = makeFakeElement();
     renderEngineHints(element, fakeDoc, {
       stockfish: "Mistake — Black is winning",
@@ -182,8 +184,10 @@ describe("engine hint rows", () => {
       feedback: "1. e4 var starkt.",
     });
     assert.equal(element.children.length, 4);
-    assert.equal(element.children[0].className, "engine-hint coach-hint");
-    assert.equal(element.children[1].className, "engine-hint feedback-hint");
+    assert.equal(element.children[0].className, "engine-hint feedback-hint");
+    assert.equal(element.children[0].textContent, "1. e4 var starkt.");
+    assert.equal(element.children[1].className, "engine-hint coach-hint");
+    assert.equal(element.children[1].textContent, "Bra spelat!");
     assert.equal(element.children[2].className, "engine-hint stockfish-hint");
     assert.equal(element.children[3].className, "engine-hint maia-hint");
   });

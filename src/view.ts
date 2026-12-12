@@ -267,6 +267,9 @@ export interface EngineHintTexts {
   // hint answer keeps the coach row (tip button, step B). Both coach
   // rows render before the engine rows so the coach text sits above the
   // other help and needs no scroll on mobile.
+  // REQ: coach_game - chronological order: the player's move comment
+  // (feedback) renders before the coach's reply comment (coach), so the
+  // texts read in play order.
   readonly coach?: string | null;
   readonly feedback?: string | null;
 }
@@ -278,8 +281,8 @@ export function renderEngineHints(
 ): void {
   element.innerHTML = "";
   const rows: [string, string | null][] = [
-    ["engine-hint coach-hint", hints.coach ?? null],
     ["engine-hint feedback-hint", hints.feedback ?? null],
+    ["engine-hint coach-hint", hints.coach ?? null],
     ["engine-hint stockfish-hint", hints.stockfish],
     ["engine-hint maia-hint", hints.maia],
   ];
