@@ -61,9 +61,10 @@ function makeDoc(): DocumentLike {
 
 interface Rig {
   stop: () => void;
-  screens: Record<"menu" | "setup" | "settings" | "about" | "game", FakeScreen>;
+  screens: Record<"menu" | "setup" | "settings" | "practice" | "about" | "game", FakeScreen>;
   setupButton: FakeScreen;
   continueButton: FakeScreen;
+  practiceButton: FakeScreen;
   settingsButton: FakeScreen;
   aboutButton: FakeScreen;
   backButtons: FakeScreen[];
@@ -80,14 +81,16 @@ function rig(storage?: {
     menu: makeScreen(),
     setup: makeScreen(),
     settings: makeScreen(),
+    practice: makeScreen(),
     about: makeScreen(),
     game: makeScreen(),
   };
   const setupButton = makeScreen();
   const continueButton = makeScreen();
+  const practiceButton = makeScreen();
   const settingsButton = makeScreen();
   const aboutButton = makeScreen();
-  const backButtons = [makeScreen(), makeScreen(), makeScreen(), makeScreen()];
+  const backButtons = [makeScreen(), makeScreen(), makeScreen(), makeScreen(), makeScreen()];
   const newGameButton = makeScreen();
   const modeSelect = makeScreen();
   modeSelect.value = "black";
@@ -97,10 +100,12 @@ function rig(storage?: {
     menuScreenElement: screens.menu,
     setupScreenElement: screens.setup,
     settingsScreenElement: screens.settings,
+    practiceScreenElement: screens.practice,
     aboutScreenElement: screens.about,
     gameScreenElement: screens.game,
     setupButtonElement: setupButton,
     continueButtonElement: continueButton,
+    practiceButtonElement: practiceButton,
     settingsButtonElement: settingsButton,
     aboutButtonElement: aboutButton,
     backToMenuElements: backButtons,
@@ -112,6 +117,7 @@ function rig(storage?: {
     screens,
     setupButton,
     continueButton,
+    practiceButton,
     settingsButton,
     aboutButton,
     backButtons,
@@ -142,8 +148,23 @@ describe("menu screens", () => {
       assert.equal(r.screens.game.display, "none");
       assert.equal(r.screens.setup.display, "none");
       assert.equal(r.screens.settings.display, "none");
+      assert.equal(r.screens.practice.display, "none");
       assert.equal(r.screens.about.display, "none");
       assert.equal(r.continueButton.display, "none");
+    } finally {
+      r.stop();
+    }
+  });
+
+  it("opens the practice menu from the main menu and goes back", () => {
+    const r = rig(memoryStorage());
+    try {
+      r.practiceButton.click();
+      assert.equal(r.screens.practice.display, "block");
+      assert.equal(r.screens.menu.display, "none");
+      r.backButtons[4].click();
+      assert.equal(r.screens.menu.display, "block");
+      assert.equal(r.screens.practice.display, "none");
     } finally {
       r.stop();
     }

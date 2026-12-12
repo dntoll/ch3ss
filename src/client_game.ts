@@ -55,8 +55,8 @@ export type ThinClientOptions = Omit<
   readonly openingElement?: ElementLike | null;
   readonly openingToggleElement?: ElementLike | null;
   // REQ: opening_knowledge - the drill status line in the game and the
-  // drill picker in Settings. The client only renders what the server
-  // answers and posts the picked drill spec with a new game.
+  // drill picker in the practice menu. The client only renders what the
+  // server answers and posts the picked drill spec with a new game.
   readonly practiceNoteElement?: ElementLike | null;
   readonly drillFamilyElement?: ElementLike | null;
   readonly drillColorElement?: ElementLike | null;
@@ -82,8 +82,10 @@ export type ThinClientOptions = Omit<
 };
 
 // REQ: menu_screens - one visible screen at a time; every screen except
-// the main menu can go back to it.
-export type ScreenName = "menu" | "setup" | "settings" | "about" | "game" | "profile";
+// the main menu can go back to it. The practice screen groups one section
+// per exercise type, starting with the opening drill, so more exercises
+// can be added without changing the menu structure.
+export type ScreenName = "menu" | "setup" | "settings" | "practice" | "about" | "game" | "profile";
 
 // REQ: server_analysis - the thin game client: server-owned positions,
 // payload-driven rendering, local selection and view state only.
@@ -727,6 +729,7 @@ export function startClientGame(
     menu: options?.menuScreenElement,
     setup: options?.setupScreenElement,
     settings: options?.settingsScreenElement,
+    practice: options?.practiceScreenElement,
     about: options?.aboutScreenElement,
     game: options?.gameScreenElement,
     profile: options?.profileScreenElement,
@@ -833,8 +836,9 @@ export function startClientGame(
       });
     });
   }
-  // REQ: menu_screens - navigation between menu, setup, settings, about,
-  // and game. The new-game button starts play on the game screen.
+  // REQ: menu_screens - navigation between menu, setup, practice,
+  // settings, about, and game. The new-game button starts play on the
+  // game screen.
   if (options?.setupButtonElement) {
     const button = options.setupButtonElement;
     button.addEventListener("click", () => showScreen("setup"));
@@ -843,11 +847,19 @@ export function startClientGame(
     const button = options.continueButtonElement;
     button.addEventListener("click", () => showScreen("game"));
   }
+  // REQ: opening_knowledge - the practice menu opens with fresh book
+  // families so the drill picker can start at once.
+  if (options?.practiceButtonElement) {
+    const button = options.practiceButtonElement;
+    button.addEventListener("click", () => {
+      showScreen("practice");
+      void refreshDrillFamilies();
+    });
+  }
   if (options?.settingsButtonElement) {
     const button = options.settingsButtonElement;
     button.addEventListener("click", () => {
       showScreen("settings");
-      void refreshDrillFamilies();
     });
   }
   if (options?.aboutButtonElement) {
@@ -1110,8 +1122,8 @@ export function startClientGame(
       refreshFeedback();
     });
   }
-  // REQ: opening_knowledge - the drill picker in Settings: the book
-  // families, the recommended line for the picked color, and the
+  // REQ: opening_knowledge - the drill picker in the practice menu: the
+  // book families, the recommended line for the picked color, and the
   // drill start as a vs-computer game carrying the drill spec. The
   // server resolves the line and plays the replies; a manual abort
   // ends the drill without recording the unplayed moves as misses.
@@ -1213,7 +1225,7 @@ export function startClientGame(
   // Fetch hints for a loaded game whose analysis is already in hand.
   refreshHints();
   // REQ: opening_knowledge - the drill picker needs the book families
-  // before Settings opens.
+  // before the practice menu opens.
   void refreshDrillFamilies();
   const stop = (): void => {
     if (computerTimer !== undefined) {

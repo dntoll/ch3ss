@@ -1906,6 +1906,7 @@ function startClientGame(container2, doc, options) {
     menu: options?.menuScreenElement,
     setup: options?.setupScreenElement,
     settings: options?.settingsScreenElement,
+    practice: options?.practiceScreenElement,
     about: options?.aboutScreenElement,
     game: options?.gameScreenElement,
     profile: options?.profileScreenElement
@@ -2009,11 +2010,17 @@ function startClientGame(container2, doc, options) {
     const button = options.continueButtonElement;
     button.addEventListener("click", () => showScreen("game"));
   }
+  if (options?.practiceButtonElement) {
+    const button = options.practiceButtonElement;
+    button.addEventListener("click", () => {
+      showScreen("practice");
+      void refreshDrillFamilies();
+    });
+  }
   if (options?.settingsButtonElement) {
     const button = options.settingsButtonElement;
     button.addEventListener("click", () => {
       showScreen("settings");
-      void refreshDrillFamilies();
     });
   }
   if (options?.aboutButtonElement) {
@@ -2522,11 +2529,13 @@ async function boot() {
     menuScreenElement: document.getElementById("screen-menu"),
     setupScreenElement: document.getElementById("screen-setup"),
     settingsScreenElement: document.getElementById("screen-settings"),
+    practiceScreenElement: document.getElementById("screen-practice"),
     aboutScreenElement: document.getElementById("screen-about"),
     gameScreenElement: document.getElementById("screen-game"),
     profileScreenElement: document.getElementById("screen-profile"),
     setupButtonElement: document.getElementById("goto-setup"),
     continueButtonElement: document.getElementById("goto-game"),
+    practiceButtonElement: document.getElementById("goto-practice"),
     settingsButtonElement: document.getElementById("goto-settings"),
     aboutButtonElement: document.getElementById("goto-about"),
     profileButtonElement: document.getElementById("goto-profile"),
@@ -2535,6 +2544,7 @@ async function boot() {
       document.getElementById("game-menu"),
       document.getElementById("setup-menu"),
       document.getElementById("settings-menu"),
+      document.getElementById("practice-menu"),
       document.getElementById("about-menu"),
       document.getElementById("profile-menu")
     ].filter((el) => el !== null),
