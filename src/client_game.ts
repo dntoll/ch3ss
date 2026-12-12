@@ -65,6 +65,10 @@ export type ThinClientOptions = Omit<
   readonly drillStartElement?: ElementLike | null;
   readonly drillStatusElement?: ElementLike | null;
   readonly drillAbortElement?: ElementLike | null;
+  // REQ: coach_game - the Öva training game starts with one button; the
+  // model picks color, opening and moves, so there are no selectors.
+  readonly coachStartElement?: ElementLike | null;
+  readonly coachStatusElement?: ElementLike | null;
   readonly sender: ThinSender;
   readonly initial: ServerSession;
   readonly viewStorage?: StartGameOptions["storage"];
@@ -934,6 +938,15 @@ export function startClientGame(
   syncChallengeElement();
   syncEngineHintToggles();
   showScreen("menu");
+  // REQ: coach_game - a stored game with the removed coach opponent
+  // cannot continue: name it plainly and offer the Öva screen, where
+  // new training games start. The server also refuses its moves.
+  if ((game.opponent as string) === "coach") {
+    showConfirm(
+      "Detta coachparti är sparat från den gamla motorlistan och kan inte fortsättas. Starta ett nytt coachparti under Öva?",
+      () => showScreen("practice"),
+    );
+  }
   // REQ: computer_opponent
   if (options?.levelElement) {
     const select = options.levelElement;
@@ -1218,6 +1231,34 @@ export function startClientGame(
         render();
         scheduleComputerMove();
         refreshHints();
+      });
+    });
+  }
+  // REQ: coach_game - one button starts the training game: the model
+  // picks the color, so the client's side is only a placeholder.
+  const coachStatus = (text: string): void => {
+    if (options?.coachStatusElement) options.coachStatusElement.textContent = text;
+  };
+  if (options?.coachStartElement) {
+    const button = options.coachStartElement;
+    button.addEventListener("click", () => {
+      coachStatus("Startar coachparti …");
+      void sender({
+        type: "newGame",
+        mode: "vs-computer",
+        humanColor: game.humanColor,
+        aiLevel: game.aiLevel,
+        opponent: game.opponent,
+        maiaRating: game.maiaRating,
+        challenge: game.adaptiveChallenge,
+        coach: true,
+      }).then((answer) => {
+        if (answer === null) {
+          coachStatus("Kunde inte starta coachpartiet. Försök igen.");
+          return;
+        }
+        coachStatus("");
+        afterNewGame(answer);
       });
     });
   }

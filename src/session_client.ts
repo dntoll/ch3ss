@@ -58,6 +58,9 @@ export type ServerAction =
       readonly opponent?: string;
       readonly maiaRating?: number;
       readonly challenge?: string;
+      // REQ: coach_game - the Öva button starts a training game: the
+      // model picks color, opening and moves.
+      readonly coach?: boolean;
       // REQ: opening_knowledge - the drill spec for a practice game:
       // which family, which color, whether a deviation ends the drill
       // and whether to play the recommended or the main line.

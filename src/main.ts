@@ -131,6 +131,8 @@ async function boot(): Promise<void> {
     drillStartElement: document.getElementById("drill-start"),
     drillStatusElement: document.getElementById("drill-status"),
     drillAbortElement: document.getElementById("drill-abort"),
+    coachStartElement: document.getElementById("coach-start"),
+    coachStatusElement: document.getElementById("coach-status"),
     capturedElement: document.getElementById("captured"),
     newGameElement: document.getElementById("new-game"),
     flipElement: document.getElementById("flip-board"),

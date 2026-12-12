@@ -69,7 +69,7 @@ describe("coach move prompt", () => {
     history: [{ san: "e4" }],
     level: 3,
     humanColor: "white",
-    opponent: "coach",
+    opponent: "classic",
     maiaRating: 1400,
     mode: "vs-computer",
     profile: profile(),

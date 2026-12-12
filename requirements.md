@@ -1167,8 +1167,9 @@ practice note, profile openings section).
 
 ## coach_game
 
-A training mode "Spela mot coachen" (opponent `coach` in vs-computer
-games, picked in the same opponent control as the engines). The coach
+A training mode "Spela mot coachen", started from Öva with one
+`Starta coachparti` button and no selectors (the model picks color,
+opening and moves). The coach
 reads the player profile and the adaptive rating as its level input.
 At game start the model picks the human's color, the training opening
 (within the opening book after the player's weaknesses) and a learning
@@ -1192,6 +1193,7 @@ Covered by: tests/coach_choice.test.js (setup and move prompts and
 strict answer parsing), tests/coach_game.test.js (LLM-chosen color and
 level note, adaptive level baked in, reply with both comments and hint
 layers, training separation from profile and adaptive record, undo for
-learning, blocked reply and setup while the model is down, coach in new
-games and settings, real coach with an injected provider),
+learning, blocked reply and setup while the model is down, rejected
+coach opponent in new games and settings patches with 410 for stored
+legacy coach games, real coach with an injected provider),
 tests/requirements.test.js (the documented name resolves).

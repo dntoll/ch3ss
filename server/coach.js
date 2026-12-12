@@ -52,7 +52,6 @@ const OPPONENT_SV = {
   stockfish: "Stockfish",
   maia: "Maia (mänsklig stil)",
   "maia-adaptive": "anpassad Maia",
-  coach: "coachen (träningsparti)",
 };
 
 // Square -> { type, color } from the FEN placement field.

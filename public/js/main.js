@@ -211,10 +211,10 @@ function renderEvalGraph(element, _doc, points) {
 function renderEngineHints(element, doc, hints) {
   element.innerHTML = "";
   const rows = [
-    ["engine-hint stockfish-hint", hints.stockfish],
-    ["engine-hint maia-hint", hints.maia],
     ["engine-hint coach-hint", hints.coach ?? null],
-    ["engine-hint feedback-hint", hints.feedback ?? null]
+    ["engine-hint feedback-hint", hints.feedback ?? null],
+    ["engine-hint stockfish-hint", hints.stockfish],
+    ["engine-hint maia-hint", hints.maia]
   ];
   for (const [className, text] of rows) {
     if (text === null) continue;
@@ -1312,7 +1312,7 @@ function parseEngineLevel(value) {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
 }
 function parseOpponentKind(value) {
-  return value === "stockfish" || value === "maia" || value === "maia-adaptive" || value === "coach" ? value : "classic";
+  return value === "stockfish" || value === "maia" || value === "maia-adaptive" ? value : "classic";
 }
 function parseChallenge(value) {
   return value === "easier" || value === "harder" ? value : "even";
@@ -2078,6 +2078,12 @@ function startClientGame(container2, doc, options) {
   syncChallengeElement();
   syncEngineHintToggles();
   showScreen("menu");
+  if (game.opponent === "coach") {
+    showConfirm(
+      "Detta coachparti \xE4r sparat fr\xE5n den gamla motorlistan och kan inte forts\xE4ttas. Starta ett nytt coachparti under \xD6va?",
+      () => showScreen("practice")
+    );
+  }
   if (options?.levelElement) {
     const select = options.levelElement;
     select.addEventListener("change", () => {
@@ -2320,6 +2326,32 @@ function startClientGame(container2, doc, options) {
       });
     });
   }
+  const coachStatus = (text) => {
+    if (options?.coachStatusElement) options.coachStatusElement.textContent = text;
+  };
+  if (options?.coachStartElement) {
+    const button = options.coachStartElement;
+    button.addEventListener("click", () => {
+      coachStatus("Startar coachparti \u2026");
+      void sender({
+        type: "newGame",
+        mode: "vs-computer",
+        humanColor: game.humanColor,
+        aiLevel: game.aiLevel,
+        opponent: game.opponent,
+        maiaRating: game.maiaRating,
+        challenge: game.adaptiveChallenge,
+        coach: true
+      }).then((answer) => {
+        if (answer === null) {
+          coachStatus("Kunde inte starta coachpartiet. F\xF6rs\xF6k igen.");
+          return;
+        }
+        coachStatus("");
+        afterNewGame(answer);
+      });
+    });
+  }
   scheduleComputerMove();
   refreshHints();
   void refreshDrillFamilies();
@@ -2494,6 +2526,8 @@ async function boot() {
     drillStartElement: document.getElementById("drill-start"),
     drillStatusElement: document.getElementById("drill-status"),
     drillAbortElement: document.getElementById("drill-abort"),
+    coachStartElement: document.getElementById("coach-start"),
+    coachStatusElement: document.getElementById("coach-status"),
     capturedElement: document.getElementById("captured"),
     newGameElement: document.getElementById("new-game"),
     flipElement: document.getElementById("flip-board"),

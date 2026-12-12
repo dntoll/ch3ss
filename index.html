@@ -141,6 +141,15 @@
 </div>
 <p id="drill-status" aria-label="Övningsstatus"></p>
 </fieldset>
+<!-- REQ: coach_game - the training game against the coach starts here
+  with one button; the model picks color, opening and moves. -->
+<fieldset class="menu-group">
+<legend>Coachparti</legend>
+<div class="form-row">
+<button id="coach-start" type="button">Starta coachparti</button>
+</div>
+<p id="coach-status" aria-label="Coachstatus"></p>
+</fieldset>
 <div class="menu-row">
 <button id="practice-menu" type="button">Menu</button>
 </div>
@@ -168,7 +177,6 @@
 <option value="stockfish">Stockfish</option>
 <option value="maia">Maia</option>
 <option value="maia-adaptive">Maia – anpassad efter min profil</option>
-<option value="coach">Coach – spela mot coachen</option>
 </select>
 </label>
 <label>Utmaning
