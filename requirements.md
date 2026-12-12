@@ -585,8 +585,10 @@ that could stall the client).
 
 ## coach_feedback
 
-A toggleable feedback row below the engine hints ("Återkoppling efter
-draget"). After the player's move, once the opponent has replied and it
+A toggleable feedback row ("Återkoppling efter draget"), rendered as
+the first row of the hints box, which sits right below the turn marker
+and above the opening name, drill status and eval graph, so the coach
+text needs no scroll on mobile. After the player's move, once the opponent has replied and it
 is the player's turn again, the client asks for feedback
 (`POST /api/sessions/:id/feedback` with an empty body) and the server
 comments only the player's latest move in 1-3 Swedish sentences: how
@@ -678,8 +680,8 @@ reads "Tips visat" and disables. Each level is its own call with its own
 cache entry (position plus history plus level plus hint level) and its
 own `kind: "hint"` post in `logs/coach.jsonl`. The server validates the
 level (1 or 2) and requires a live game, otherwise 400; the prompt never
-contains client text, only the named level. The hint row renders like
-before; the button, label, and disabled state resync on every render.
+contains client text, only the named level. The hint row renders first
+in the hints box, above the engine rows; the button, label, and disabled state resync on every render.
 Leak protection is structural, like feedback: the prompt facts are
 redacted per level before the model sees them. Level 1 gets themes
 only (whether a winning capture, mate threat, or opponent threat

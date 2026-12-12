@@ -530,6 +530,24 @@ describe("page layout", () => {
     assert.ok(modeAt < levelAt && levelAt < newGameRowAt && newGameRowAt < newGameAt && newGameAt < versionAt);
   });
 
+  // REQ: coach_feedback - the hints box (coach and feedback rows first)
+  // sits right below the turn marker, above the opening name, drill
+  // status and eval graph, so the coach text needs no scroll on mobile.
+  it("places the hints box above the other help rows", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const gameAt = html.indexOf('id="screen-game"');
+    assert.ok(gameAt !== -1);
+    const game = html.slice(gameAt);
+    const statusAt = game.indexOf('id="status"');
+    const hintsAt = game.indexOf('id="engine-hints"');
+    const openingAt = game.indexOf('id="opening"');
+    const practiceAt = game.indexOf('id="practice-note"');
+    const graphAt = game.indexOf('id="eval-graph"');
+    assert.ok(statusAt !== -1 && hintsAt !== -1 && openingAt !== -1 && practiceAt !== -1 && graphAt !== -1);
+    assert.ok(statusAt < hintsAt, "hints box follows the turn marker");
+    assert.ok(hintsAt < openingAt && hintsAt < practiceAt && hintsAt < graphAt, "coach text sits above the other help");
+  });
+
   it("locks the game board to the top of the page", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     const board = css.match(/#board\s*\{([^}]*)\}/);
