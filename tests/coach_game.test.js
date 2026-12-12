@@ -178,6 +178,44 @@ describe("coach game", () => {
     }
   });
 
+  it("plays the chosen training opening onto the board", async () => {
+    const withLine = createStore(path.join(dir, "line.db"), {
+      engines: stubEngines(),
+      openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
+      coach: coachStub({
+        setupAnswer: {
+          humanColor: "white",
+          lineKey: "e4 e5",
+          focus: "Se matt",
+          fake: false,
+          debug: null,
+        },
+      }),
+    });
+    try {
+      const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, withLine)).body);
+      const res = await handle(
+        { method: "POST", url: `/api/sessions/${created.id}/actions` },
+        withLine,
+        { type: "newGame", mode: "vs-computer", humanColor: "white", opponent: "coach" },
+      );
+      assert.equal(res.status, 200);
+      const body = JSON.parse(res.body);
+      const state = body.state;
+      assert.equal(state.coachLineKey, "e4 e5");
+      assert.equal(state.past.length, 2);
+      assert.equal(state.lastMoveSan, "e5");
+      assert.equal(state.turn, "white");
+      assert.equal(state.board[4][4]?.type, "pawn");
+      assert.equal(state.board[4][4]?.color, "white");
+      assert.equal(state.board[3][4]?.type, "pawn");
+      assert.equal(state.board[3][4]?.color, "black");
+      assert.equal(body.opening, "C20 · King's Pawn Game");
+    } finally {
+      withLine.close();
+    }
+  });
+
   it("replies with a move, both comments and hint layers", async () => {
     const started = await startCoach();
     assert.equal(started.status, 200);

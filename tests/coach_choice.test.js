@@ -102,6 +102,26 @@ describe("coach move prompt", () => {
     });
   });
 
+  it("keeps the control layer as control tints", () => {
+    const answer =
+      '{"from": "e7", "to": "e5", "comment": "Jag tar centrum.", ' +
+      '"watch": "Titta på e5-bonden.", "layers": ["control"]}';
+    assert.deepEqual(coach.parseMoveAnswer(answer, moves), {
+      from: "e7",
+      to: "e5",
+      comment: "Jag tar centrum.",
+      watch: "Titta på e5-bonden.",
+      layers: ["control"],
+    });
+    assert.deepEqual(coach.coachLayersToToggles(["control"]), {
+      hints: true,
+      showPins: false,
+      showHanging: false,
+      showThreats: false,
+      showOverload: false,
+    });
+  });
+
   it("rejects moves outside the candidates and garbage", () => {
     assert.equal(
       coach.parseMoveAnswer('{"from": "d7", "to": "d5", "comment": "x", "watch": "y"}', moves),

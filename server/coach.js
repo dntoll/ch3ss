@@ -1279,8 +1279,10 @@ function createCoach({ provider = null, logPath = null } = {}) {
 }
 
 // REQ: coach_game - the board layers the coach may light automatically
-// with its comments. Unknown names from the model are dropped.
-const COACH_LAYERS = ["hints", "pins", "hanging", "threats", "overload"];
+// with its comments. "control" is the requirement's name for the control
+// tints and means the same as "hints". Unknown names from the model are
+// dropped.
+const COACH_LAYERS = ["hints", "control", "pins", "hanging", "threats", "overload"];
 
 // REQ: coach_game - the setup prompt for the model: the profile rating
 // and clean moves, the candidate opening lines to choose from, and the
@@ -1372,7 +1374,7 @@ function buildMovePrompt(input) {
   lines.push(
     "",
     "# Svar",
-    'Svara med exakt JSON och ingenting annat: {"from": "från-ruta, till exempel e7", "to": "till-ruta, till exempel e5", "comment": "kort kommentar om ditt drag", "watch": "vad spelaren bör titta efter", "layers": ["valfria brädlager av hints, pins, hanging, threats, overload"]}.',
+    'Svara med exakt JSON och ingenting annat: {"from": "från-ruta, till exempel e7", "to": "till-ruta, till exempel e5", "comment": "kort kommentar om ditt drag", "watch": "vad spelaren bör titta efter", "layers": ["valfria brädlager av hints, control (samma kontrolltoningar som hints), pins, hanging, threats, overload"]}.',
   );
   return lines.join("\n");
 }
@@ -1409,7 +1411,7 @@ function parseMoveAnswer(answer, candidates) {
 function coachLayersToToggles(layers) {
   const set = new Set(Array.isArray(layers) ? layers : []);
   return {
-    hints: set.has("hints"),
+    hints: set.has("hints") || set.has("control"),
     showPins: set.has("pins"),
     showHanging: set.has("hanging"),
     showThreats: set.has("threats"),

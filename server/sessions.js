@@ -1369,10 +1369,67 @@ function createStore(dbPath, overrides = {}) {
     return null;
   }
 
+  // REQ: coach_game - the chosen training opening played onto a fresh
+  // board: each SAN of the picked line is matched against the legal
+  // moves (normalized, like the book) and applied in order, so the
+  // game starts from the line the model picked for the player's
+  // weaknesses. A line that no longer matches legal play leaves the
+  // standard position rather than breaking the game start.
+  function applyCoachLine(fresh, modules, lineKey, candidates) {
+    if (lineKey === null || lineKey === undefined) return fresh;
+    const sans =
+      (candidates ?? []).find((entry) => entry.lineKey === lineKey)?.sans ?? [];
+    if (sans.length === 0) return fresh;
+    let lined = fresh;
+    for (const expected of sans) {
+      let legal = [];
+      try {
+        legal = modules.model.allLegalMoves(
+          lined.board,
+          lined.turn,
+          lined.enPassantTarget,
+          lined.castlingRights,
+        );
+      } catch {
+        return fresh;
+      }
+      let found = null;
+      for (const move of legal) {
+        let name;
+        try {
+          name = modules.san.toSan(
+            lined.board,
+            move,
+            lined.enPassantTarget,
+            lined.castlingRights,
+          );
+        } catch {
+          continue;
+        }
+        if (openingsModule.normalizeSan(name) === openingsModule.normalizeSan(expected)) {
+          found = move;
+          break;
+        }
+      }
+      if (found === null) return fresh;
+      lined = modules.controller.advanceAfterMove(
+        lined,
+        found.fromFile,
+        found.fromRow,
+        found.toFile,
+        found.toRow,
+      );
+      if (lined.status !== "playing") break;
+    }
+    return lined;
+  }
+
   // REQ: coach_game - starting a training game asks the model for the
   // human's color, the training opening and the focus, reading the
   // player profile and the adaptive level. An LLM failure blocks the
-  // mode instead of starting a game.
+  // mode instead of starting a game. The picked opening line is played
+  // onto the board; without a line the game starts from the standard
+  // position.
   async function coachSetupGame(id, modules, state, picks) {
     const candidates = [];
     try {
@@ -1403,9 +1460,10 @@ function createStore(dbPath, overrides = {}) {
     picks.humanColor = setup.humanColor;
     const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);
     const fresh = modules.controller.startNewGame(state, picks, adaptiveStart);
+    const opened = applyCoachLine(fresh, modules, setup.lineKey, candidates);
     const rating = profile?.ratingEstimate?.rating ?? picks.maiaRating;
     return {
-      ...fresh,
+      ...opened,
       coachGame: true,
       coachFocus: setup.focus ?? "",
       coachLineKey: setup.lineKey,
