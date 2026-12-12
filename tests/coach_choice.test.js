@@ -129,6 +129,15 @@ describe("coach move prompt", () => {
     );
     assert.equal(coach.parseMoveAnswer("e5 är bra", moves), null);
   });
+
+  // REQ: coach_game - the coach's own reply speaks as the opponent in
+  // first person to the player ("Jag spelade ...", player is "du").
+  it("asks for the coach reply in first person as the opponent", () => {
+    const prompt = coach.buildMovePrompt({ ...facts, candidates: moves });
+    assert.match(prompt, /jag-form/i);
+    assert.match(prompt, /Jag spelade/);
+    assert.match(prompt, /du/);
+  });
 });
 
 // REQ: coach_game - both coach texts use Swedish notation.

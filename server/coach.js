@@ -1367,15 +1367,17 @@ function parseSetupAnswer(answer, candidates) {
 
 // REQ: coach_game - the move prompt for the model: the position, the
 // game so far, the candidate engine or book moves on the player's level,
-// and the JSON contract (from, to, comment, watch, layers).
+// and the JSON contract (from, to, comment, watch, layers). The coach
+// speaks as the opponent in first person to the player (jag = coach,
+// du = player).
 function buildMovePrompt(input) {
   const candidates = input.candidates ?? [];
   const history = (input.history ?? [])
     .map((entry) => (typeof entry === "string" ? entry : entry.san))
     .filter((san) => typeof san === "string" && san.length > 0);
   const lines = [
-    "Du är en schackcoach mitt i ett träningsparti. Välj det drag som spelaren behöver möta för att lära sig, på spelarens nivå.",
-    "Välj ett av dragen nedan och kommentera hjälpsamt: vad draget gör och vad spelaren bör titta efter härnäst.",
+    "Du är en schackcoach och motståndare mitt i ett träningsparti. Välj det drag som spelaren behöver möta för att lära sig, på spelarens nivå, och spela det som motståndare.",
+    "Kommentera ditt eget drag i jag-form direkt till spelaren (du): vad JAG spelade och varför, till exempel Jag spelade e5 för att ta plats i centrum, se upp för d4. Spelaren är alltid du för dig.",
     "Svara på svenska med svensk notation (S för springare, L för löpare, T för torn, D för dam, K för kung; rutor som e4 oförändrade).",
     "",
     "# Ställningen",
@@ -1396,7 +1398,7 @@ function buildMovePrompt(input) {
   lines.push(
     "",
     "# Svar",
-    'Svara med exakt JSON och ingenting annat: {"from": "från-ruta, till exempel e7", "to": "till-ruta, till exempel e5", "comment": "kort kommentar om ditt drag", "watch": "vad spelaren bör titta efter", "layers": ["valfria brädlager av hints, control (samma kontrolltoningar som hints), pins, hanging, threats, overload"]}.',
+    'Svara med exakt JSON och ingenting annat: {"from": "från-ruta, till exempel e7", "to": "till-ruta, till exempel e5", "comment": "kort kommentar i jag-form om ditt eget drag, till exempel Jag spelade e5 för att ta plats i centrum", "watch": "vad du (spelaren) bör se upp för härnäst", "layers": ["valfria brädlager av hints, control (samma kontrolltoningar som hints), pins, hanging, threats, overload"]}.',
   );
   return lines.join("\n");
 }

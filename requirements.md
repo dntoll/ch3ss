@@ -1181,7 +1181,9 @@ board hints automatically (pins, hanging pieces, threats, overload and
 control tints) for what it comments on, waits about two seconds
 (`COACH_MOVE_DELAY_MS`, default 2000), then answers with one of the
 engines' or the opening book's moves on the player's level, commenting
-on its own move and what the player should watch for. Feedback reads
+on its own move as the opponent in first person to the player
+(Swedish jag-form, e.g. "Jag spelade ... för att ..., se upp för ...";
+the player is "du") and what the player should watch for. Feedback reads
 chronologically: first the comment on the player's move, then the comment
 on the coach's reply. Both coach texts use Swedish notation (S for
 knight, L for bishop, T for rook, D for queen, K for king; squares like
