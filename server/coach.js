@@ -52,6 +52,7 @@ const OPPONENT_SV = {
   stockfish: "Stockfish",
   maia: "Maia (mänsklig stil)",
   "maia-adaptive": "anpassad Maia",
+  coach: "coachen (träningsparti)",
 };
 
 // Square -> { type, color } from the FEN placement field.
@@ -1200,13 +1201,231 @@ function createCoach({ provider = null, logPath = null } = {}) {
     return result;
   }
 
-  return { feedback, hint, buildCoachPrompt, buildFeedbackPrompt, buildHintPrompt, filterFeedbackFacts };
+  // REQ: coach_game - the training game setup: the model picks the
+  // human's color, the training opening and the learning focus from the
+  // profile, within the adaptive level. Throws when the answer does not
+  // match the JSON contract so the caller can block the mode.
+  async function setup(input) {
+    const started = Date.now();
+    const providerName = resolvedProvider.name;
+    const prompt = buildSetupPrompt(input);
+    const answer = await resolvedProvider.complete(prompt);
+    const parsed = parseSetupAnswer(answer, input.candidates);
+    if (parsed === null) throw new Error("coach setup answer did not match the JSON contract");
+    const result = {
+      ...parsed,
+      fake: providerName === "fake",
+      debug: { prompt, answer, provider: providerName, cached: false },
+    };
+    await appendLog(resolvedLogPath(), {
+      ts: new Date().toISOString(),
+      kind: "setup",
+      sessionId: input.sessionId,
+      moves: 0,
+      aiLevel: input.level,
+      humanColor: result.humanColor,
+      provider: providerName,
+      cached: false,
+      latencyMs: Date.now() - started,
+      prompt,
+      answer,
+    });
+    return result;
+  }
+
+  // REQ: coach_game - the coach's reply: the model picks one engine or
+  // book candidate plus a comment, a watch-hint and board layers. Throws
+  // when the answer does not match the contract so the caller blocks the
+  // reply instead of moving.
+  async function chooseMove(input) {
+    const started = Date.now();
+    const providerName = resolvedProvider.name;
+    const prompt = buildMovePrompt(input);
+    const answer = await resolvedProvider.complete(prompt);
+    const parsed = parseMoveAnswer(answer, input.candidates);
+    if (parsed === null) throw new Error("coach move answer did not match the JSON contract");
+    const result = {
+      ...parsed,
+      fake: providerName === "fake",
+      debug: { prompt, answer, provider: providerName, cached: false },
+    };
+    await appendLog(resolvedLogPath(), {
+      ts: new Date().toISOString(),
+      kind: "move",
+      sessionId: input.sessionId,
+      fen: input.fen,
+      moves: input.history.length,
+      aiLevel: input.level,
+      humanColor: input.humanColor,
+      provider: providerName,
+      cached: false,
+      latencyMs: Date.now() - started,
+      prompt,
+      answer,
+    });
+    return result;
+  }
+
+  return {
+    feedback,
+    hint,
+    setup,
+    chooseMove,
+    buildCoachPrompt,
+    buildFeedbackPrompt,
+    buildHintPrompt,
+    filterFeedbackFacts,
+  };
+}
+
+// REQ: coach_game - the board layers the coach may light automatically
+// with its comments. Unknown names from the model are dropped.
+const COACH_LAYERS = ["hints", "pins", "hanging", "threats", "overload"];
+
+// REQ: coach_game - the setup prompt for the model: the profile rating
+// and clean moves, the candidate opening lines to choose from, and the
+// JSON contract (humanColor, lineKey, focus).
+function buildSetupPrompt(input) {
+  const profile = input.profile ?? null;
+  const rating = profile?.ratingEstimate?.rating ?? null;
+  const moves = typeof profile?.cleanMoves === "number" ? profile.cleanMoves : 0;
+  const candidates = input.candidates ?? [];
+  const lines = [
+    "Du är en schackcoach som startar ett träningsparti. Spelaren tränar mot dig: du väljer färg, öppning och lärandefokus efter vad spelaren behöver träna.",
+    "Anpassa valet efter spelarens rating i Spelarprofilen. Utan rating väljer du en lugn standardöppning.",
+    "",
+    "# Spelarprofil",
+    rating === null || rating === undefined
+      ? "- Rating: För lite data ännu."
+      : `- Rating: ~${rating}.`,
+    `- Rena drag: ${moves}.`,
+    "",
+    "# Öppningskandidater",
+  ];
+  if (candidates.length === 0) {
+    lines.push("- inga kandidatlinjer (börja från standardställningen).");
+  } else {
+    for (const candidate of candidates) {
+      lines.push(`- ${candidate.lineKey}: ${candidate.familyName}.`);
+    }
+  }
+  lines.push(
+    "",
+    "# Svar",
+    'Svara med exakt JSON och ingenting annat: {"humanColor": "white" eller "black", "lineKey": en av kandidatlinjerna ovan eller null för standardställning, "focus": "kort lärandefokus, till exempel Se matt"}.',
+  );
+  return lines.join("\n");
+}
+
+// REQ: coach_game - strict parsing of the setup answer: the color must be
+// white or black, the line one of the candidates (missing or null means
+// the standard position), and the focus a string (missing means none).
+// Anything else is null so the caller blocks the mode.
+function parseSetupAnswer(answer, candidates) {
+  if (typeof answer !== "string" || answer.length === 0) return null;
+  let data;
+  try {
+    data = JSON.parse(answer);
+  } catch {
+    return null;
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return null;
+  if (data.humanColor !== "white" && data.humanColor !== "black") return null;
+  const keys = new Set((candidates ?? []).map((candidate) => candidate.lineKey));
+  let lineKey = null;
+  if (data.lineKey !== undefined && data.lineKey !== null) {
+    if (typeof data.lineKey !== "string" || !keys.has(data.lineKey)) return null;
+    lineKey = data.lineKey;
+  }
+  const focus = data.focus === undefined || data.focus === null ? "" : data.focus;
+  if (typeof focus !== "string") return null;
+  return { humanColor: data.humanColor, lineKey, focus };
+}
+
+// REQ: coach_game - the move prompt for the model: the position, the
+// game so far, the candidate engine or book moves on the player's level,
+// and the JSON contract (from, to, comment, watch, layers).
+function buildMovePrompt(input) {
+  const candidates = input.candidates ?? [];
+  const history = (input.history ?? [])
+    .map((entry) => (typeof entry === "string" ? entry : entry.san))
+    .filter((san) => typeof san === "string" && san.length > 0);
+  const lines = [
+    "Du är en schackcoach mitt i ett träningsparti. Välj det drag som spelaren behöver möta för att lära sig, på spelarens nivå.",
+    "Välj ett av dragen nedan och kommentera hjälpsamt: vad draget gör och vad spelaren bör titta efter härnäst.",
+    "",
+    "# Ställningen",
+    `Ställning (FEN): ${input.fen}`,
+    `Drag spelade: ${history.length === 0 ? "inga ännu" : history.join(" ")}`,
+    `Spelarens färg: ${input.humanColor === "black" ? "svart" : "vit"}. Spelarens nivå: ${LEVEL_SV[input.level] ?? "medel"}.`,
+    "",
+    "# Kandidatdrag",
+  ];
+  if (candidates.length === 0) {
+    lines.push("- inga kandidater.");
+  } else {
+    for (const candidate of candidates) {
+      const san = candidate.san ? ` (${candidate.san})` : "";
+      lines.push(`- ${candidate.from}→${candidate.to}${san}`);
+    }
+  }
+  lines.push(
+    "",
+    "# Svar",
+    'Svara med exakt JSON och ingenting annat: {"from": "från-ruta, till exempel e7", "to": "till-ruta, till exempel e5", "comment": "kort kommentar om ditt drag", "watch": "vad spelaren bör titta efter", "layers": ["valfria brädlager av hints, pins, hanging, threats, overload"]}.',
+  );
+  return lines.join("\n");
+}
+
+// REQ: coach_game - strict parsing of the move answer: from/to must name
+// one of the candidates, the comment and watch are strings (missing
+// means none), and unknown layers are dropped. Anything else is null so
+// the caller blocks the reply instead of moving.
+function parseMoveAnswer(answer, candidates) {
+  if (typeof answer !== "string" || answer.length === 0) return null;
+  let data;
+  try {
+    data = JSON.parse(answer);
+  } catch {
+    return null;
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return null;
+  if (typeof data.from !== "string" || typeof data.to !== "string") return null;
+  const match = (candidates ?? []).find(
+    (candidate) => candidate.from === data.from && candidate.to === data.to,
+  );
+  if (match === undefined) return null;
+  const comment = data.comment === undefined || data.comment === null ? "" : data.comment;
+  const watch = data.watch === undefined || data.watch === null ? "" : data.watch;
+  if (typeof comment !== "string" || typeof watch !== "string") return null;
+  const layers = Array.isArray(data.layers)
+    ? data.layers.filter((layer) => COACH_LAYERS.includes(layer))
+    : [];
+  return { from: data.from, to: data.to, comment, watch, layers };
+}
+
+// REQ: coach_game - the coach's layer names as board toggles, so the
+// server lights the same hints the coach comments on.
+function coachLayersToToggles(layers) {
+  const set = new Set(Array.isArray(layers) ? layers : []);
+  return {
+    hints: set.has("hints"),
+    showPins: set.has("pins"),
+    showHanging: set.has("hanging"),
+    showThreats: set.has("threats"),
+    showOverload: set.has("overload"),
+  };
 }
 
 module.exports = {
   buildCoachPrompt,
   buildFeedbackPrompt,
   buildHintPrompt,
+  buildSetupPrompt,
+  buildMovePrompt,
+  parseSetupAnswer,
+  parseMoveAnswer,
+  coachLayersToToggles,
   filterFeedbackFacts,
   createCoach,
   defaultLogPath,

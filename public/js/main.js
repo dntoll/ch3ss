@@ -1312,7 +1312,7 @@ function parseEngineLevel(value) {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
 }
 function parseOpponentKind(value) {
-  return value === "stockfish" || value === "maia" || value === "maia-adaptive" ? value : "classic";
+  return value === "stockfish" || value === "maia" || value === "maia-adaptive" || value === "coach" ? value : "classic";
 }
 function parseChallenge(value) {
   return value === "easier" || value === "harder" ? value : "even";

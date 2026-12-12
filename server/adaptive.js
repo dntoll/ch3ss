@@ -131,6 +131,9 @@ function summarizeAdaptive({ profile, stored, recentGames }) {
   if (anchor === null || anchor === undefined) {
     return {
       games,
+      // REQ: coach_game - training games never reach the adaptive store,
+      // so this stays empty after coach games; same list as games.
+      recentGames: games,
       anchor: null,
       anchorMoves,
       adjustment: 0,
@@ -156,6 +159,9 @@ function summarizeAdaptive({ profile, stored, recentGames }) {
   const sign = adjustment > 0 ? "+" : "";
   return {
     games,
+    // REQ: coach_game - training games never reach the adaptive store,
+    // so this stays empty after coach games; same list as games.
+    recentGames: games,
     anchor,
     anchorMoves,
     adjustment,

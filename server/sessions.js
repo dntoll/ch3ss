@@ -126,6 +126,8 @@ function maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev, next, re
   try {
     if (prev.status !== "playing" || next.status === "playing") return;
     if (next.adaptive !== true) return;
+    // REQ: coach_game - training games never touch the adaptive record.
+    if (next.opponent === "coach") return;
     const result = adaptiveModule.gameResult(next);
     if (result === null) return;
     let withUndo = false;
@@ -424,7 +426,14 @@ function checkSettingsPatch(patch) {
     out.aiLevel = patch.aiLevel;
   }
   if (patch.opponent !== undefined) {
-    if (patch.opponent !== "classic" && patch.opponent !== "stockfish" && patch.opponent !== "maia") {
+    // REQ: coach_game - the coach is a valid opponent for new games and
+    // settings patches alike.
+    if (
+      patch.opponent !== "classic" &&
+      patch.opponent !== "stockfish" &&
+      patch.opponent !== "maia" &&
+      patch.opponent !== "coach"
+    ) {
       fail("INVALID", "unknown opponent");
     }
     out.opponent = patch.opponent;
@@ -471,11 +480,14 @@ function checkNewGame(body) {
     picks.aiLevel = body.aiLevel;
   }
   if (body.opponent !== undefined) {
+    // REQ: coach_game - the coach is a valid opponent for new games and
+    // settings patches alike.
     if (
       body.opponent !== "classic" &&
       body.opponent !== "stockfish" &&
       body.opponent !== "maia" &&
-      body.opponent !== "maia-adaptive"
+      body.opponent !== "maia-adaptive" &&
+      body.opponent !== "coach"
     ) {
       fail("INVALID", "unknown opponent");
     }
@@ -1342,7 +1354,242 @@ function createStore(dbPath, overrides = {}) {
     };
   }
 
-  const coach = coachModule.createCoach();
+  // REQ: coach_game - tests inject a scripted coach; production uses the
+  // real model-backed coach.
+  const coach = overrides.coach ?? coachModule.createCoach();
+
+  // REQ: coach_game - a UCI { from, to } suggestion in either backend
+  // shape (Stockfish answers { move }, Maia answers the move directly).
+  function asUciMove(played) {
+    if (!played || typeof played !== "object") return null;
+    if (played.move && typeof played.move.from === "string" && typeof played.move.to === "string") {
+      return played.move;
+    }
+    if (typeof played.from === "string" && typeof played.to === "string") return played;
+    return null;
+  }
+
+  // REQ: coach_game - starting a training game asks the model for the
+  // human's color, the training opening and the focus, reading the
+  // player profile and the adaptive level. An LLM failure blocks the
+  // mode instead of starting a game.
+  async function coachSetupGame(id, modules, state, picks) {
+    const candidates = [];
+    try {
+      const byKey = bookOf()?.byKey;
+      if (byKey instanceof Map) {
+        for (const [key, entry] of byKey) {
+          const sans = String(key).split(" ").filter((san) => san.length > 0);
+          if (sans.length === 0) continue;
+          candidates.push({
+            lineKey: key,
+            familyName: knowledgeModule.familyOf(entry.eco, entry.name).name,
+            sans,
+          });
+          if (candidates.length >= 40) break;
+        }
+      }
+    } catch {
+      // An unreadable book just leaves no candidates.
+    }
+    const profile = profiler.getProfile();
+    let setup;
+    try {
+      setup = await coach.setup({ sessionId: id, profile, candidates });
+    } catch (error) {
+      if (error?.code) throw error;
+      fail("UNAVAILABLE", "coach is unavailable");
+    }
+    picks.humanColor = setup.humanColor;
+    const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);
+    const fresh = modules.controller.startNewGame(state, picks, adaptiveStart);
+    const rating = profile?.ratingEstimate?.rating ?? picks.maiaRating;
+    return {
+      ...fresh,
+      coachGame: true,
+      coachFocus: setup.focus ?? "",
+      coachLineKey: setup.lineKey,
+      coachNote: `Coach – träningsläge, spelar på din nivå (cirka ${rating}).`,
+      coachLayers: null,
+    };
+  }
+
+  // REQ: coach_game - the coach's reply after the player's move: a short
+  // wait, one engine or book candidate picked by the model on the
+  // player's level, a helpful comment on the player's move plus a comment
+  // on the coach's own move with what to watch, and automatic board
+  // hints. An LLM failure blocks the reply without moving.
+  async function coachReplyGame(id, modules, state) {
+    if (
+      state.mode !== "vs-computer" ||
+      state.status !== "playing" ||
+      state.turn === state.humanColor
+    ) {
+      fail("ILLEGAL", "not the computer's turn");
+    }
+    const rawDelay = Number(process.env.COACH_MOVE_DELAY_MS ?? "2000");
+    const delayMs = Number.isFinite(rawDelay) ? Math.max(0, Math.round(rawDelay)) : 2000;
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    const fen = modules.model.toFen(
+      state.board,
+      state.turn,
+      state.castlingRights,
+      state.enPassantTarget,
+    );
+    let legal = [];
+    try {
+      legal = modules.model.allLegalMoves(
+        state.board,
+        state.turn,
+        state.enPassantTarget,
+        state.castlingRights,
+      );
+    } catch {
+      legal = [];
+    }
+    if (legal.length === 0) fail("ILLEGAL", "no legal moves");
+    const named = [];
+    for (const move of legal) {
+      let san;
+      try {
+        san = modules.san.toSan(state.board, move, state.enPassantTarget, state.castlingRights);
+      } catch {
+        continue;
+      }
+      named.push({
+        move,
+        from: `${"abcdefgh"[move.fromFile]}${8 - move.fromRow}`,
+        to: `${"abcdefgh"[move.toFile]}${8 - move.toRow}`,
+        san,
+      });
+    }
+    if (named.length === 0) fail("ILLEGAL", "no legal moves");
+    const suggestions = [];
+    const addUci = (uci) => {
+      if (!uci || typeof uci.from !== "string" || typeof uci.to !== "string") return;
+      const found = named.find((entry) => entry.from === uci.from && entry.to === uci.to);
+      if (
+        found &&
+        !suggestions.some((entry) => entry.from === found.from && entry.to === found.to)
+      ) {
+        suggestions.push(found);
+      }
+    };
+    try {
+      const { skill, movetimeMs } = stockfishModule.levelToPlay(state.aiLevel);
+      addUci(asUciMove(await backends.stockfish.play(fen, { skill, movetimeMs })));
+    } catch {
+      // Suggestions only; the model still picks from legal moves.
+    }
+    try {
+      addUci(asUciMove(await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 })));
+    } catch {
+      // Suggestions only; the model still picks from legal moves.
+    }
+    try {
+      const sans = openingsModule.historySans(state);
+      const book = bookOf();
+      if (book) {
+        for (const entry of named) {
+          let on = false;
+          try {
+            on = openingsModule.staysOnBook(book, [...sans, entry.san]);
+          } catch {
+            on = false;
+          }
+          if (on) addUci({ from: entry.from, to: entry.to });
+        }
+      }
+    } catch {
+      // Suggestions only; the model still picks from legal moves.
+    }
+    const candidates = (suggestions.length > 0 ? suggestions : named).map(
+      ({ from, to, san }) => ({ from, to, san }),
+    );
+    let choice;
+    try {
+      choice = await coach.chooseMove({
+        sessionId: id,
+        fen,
+        history: coachFacts.describeHistory(state),
+        level: state.aiLevel,
+        humanColor: state.humanColor,
+        opponent: state.opponent,
+        maiaRating: state.maiaRating,
+        mode: state.mode,
+        profile: profiler.getProfile(),
+        candidates,
+      });
+    } catch (error) {
+      if (error?.code) throw error;
+      fail("UNAVAILABLE", "coach is unavailable");
+    }
+    const picked = named.find((entry) => entry.from === choice.from && entry.to === choice.to) ?? null;
+    const played = picked !== null ? picked.move : modules.engineClient.chooseRandomMove(legal);
+    if (!played) fail("ILLEGAL", "no legal moves");
+    const replied = modules.controller.advanceAfterMove(
+      state,
+      played.fromFile,
+      played.fromRow,
+      played.toFile,
+      played.toRow,
+    );
+    let feedback = null;
+    try {
+      const window = feedbackWindow(replied);
+      if (window !== null) {
+        const controller = trackController(id);
+        try {
+          const facts = await feedbackFacts(
+            modules,
+            replied,
+            window,
+            controller,
+            replied.showOpeningName !== false,
+          );
+          feedback = await coach.feedback({ ...facts, sessionId: id });
+        } finally {
+          untrackController(id, controller);
+        }
+      }
+    } catch {
+      feedback = null;
+    }
+    const toggles = coachModule.coachLayersToToggles(choice.layers);
+    const fenNow = modules.model.toFen(
+      replied.board,
+      replied.turn,
+      replied.castlingRights,
+      replied.enPassantTarget,
+    );
+    const advice = [choice.comment, choice.watch].filter(
+      (part) => typeof part === "string" && part.length > 0,
+    ).join(" ");
+    return {
+      ...replied,
+      coachGame: true,
+      coachFocus: state.coachFocus ?? null,
+      coachNote: state.coachNote ?? null,
+      coachLineKey: state.coachLineKey ?? null,
+      feedbackText: typeof feedback?.text === "string" ? feedback.text : null,
+      feedbackFen: feedback === null ? null : fenNow,
+      feedbackIsDemo: feedback?.fake === true,
+      feedbackDebug: feedback?.debug ?? null,
+      coachAdvice: advice.length > 0 ? advice : null,
+      coachFen: fenNow,
+      coachIsDemo: choice.fake === true,
+      // REQ: coach_game - demo flag next to the advice, mirroring the
+      // client's coachIsDemo naming.
+      coachDemo: choice.fake === true,
+      coachDebug: choice.debug ?? null,
+      coachLayers: toggles,
+      hints: toggles.hints,
+      showPins: toggles.showPins,
+      showHanging: toggles.showHanging,
+      showThreats: toggles.showThreats,
+      showOverload: toggles.showOverload,
+    };
+  }
 
   // REQ: player_profile - node:sqlite throws when a closed database is
   // closed again, and teardown closes twice (explicitly, then the hook):
@@ -1423,16 +1670,21 @@ function createStore(dbPath, overrides = {}) {
             if ((final.practice ?? null) === null && (state.practice ?? null) !== null) {
               final = { ...final, practice: state.practice };
             }
-            recordPlayerMove(
-              modules,
-              profiler,
-              id,
-              state,
-              final,
-              { ...extras, action },
-              bookOf(),
-              practiced !== null,
-            );
+            // REQ: coach_game - training games are separate: the player's
+            // moves never feed the profile, the opening statistics or the
+            // adaptive record, so the rating is untouched.
+            if (final.opponent !== "coach") {
+              recordPlayerMove(
+                modules,
+                profiler,
+                id,
+                state,
+                final,
+                { ...extras, action },
+                bookOf(),
+                practiced !== null,
+              );
+            }
             maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next: final });
             return done(final);
           }
@@ -1518,6 +1770,11 @@ function createStore(dbPath, overrides = {}) {
               // Profiling must never break the game.
             }
             const picks = checkNewGame(action);
+            // REQ: coach_game - a coach game starts through the model,
+            // which picks the color, opening and focus.
+            if (picks.opponent === "coach") {
+              return coachSetupGame(id, modules, state, picks).then((next) => done(next));
+            }
             const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);
             const fresh = modules.controller.startNewGame(state, picks, adaptiveStart);
             // REQ: opening_knowledge - a drill starts from the start
@@ -1542,6 +1799,14 @@ function createStore(dbPath, overrides = {}) {
             return done({ ...state, practice: { ...practice, status: "aborted" } });
           }
           case "computerMove": {
+            // REQ: coach_game - the coach answers through the model with
+            // comments and automatic hints.
+            if (state.opponent === "coach") {
+              return coachReplyGame(id, modules, state).then((next) => {
+                maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next });
+                return done(next);
+              });
+            }
             return computerReply(modules, backends, state).then((next) => {
               maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next });
               return done(next);

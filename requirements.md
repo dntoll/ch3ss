@@ -1162,3 +1162,34 @@ practice recording through the session, forced book replies, abort,
 profile payload), tests/coach_opening.test.js (feedback prompt section),
 tests/opening_client.test.ts (settings drill start, family auto-select,
 practice note, profile openings section).
+
+## coach_game
+
+A training mode "Spela mot coachen" (opponent `coach` in vs-computer
+games, picked in the same opponent control as the engines). The coach
+reads the player profile and the adaptive rating as its level input.
+At game start the model picks the human's color, the training opening
+(within the opening book after the player's weaknesses) and a learning
+focus; the game notes the picked level, e.g. "Coach – träningsläge,
+spelar på din nivå (cirka 1500)."
+
+After the player's move the coach comments helpfully on it, lights
+board hints automatically (pins, hanging pieces, threats, overload and
+control tints) for what it comments on, waits about two seconds
+(`COACH_MOVE_DELAY_MS`, default 2000), then answers with one of the
+engines' or the opening book's moves on the player's level, commenting
+on its own move and what the player should watch for. The player may
+take back moves (undo) to try again for learning. Coach games are
+separate training games: the player's moves never feed the profile,
+the opening statistics or the adaptive record, so the rating is
+untouched. Games end by the standard rules with no separate lesson
+report. While the model is down the coach mode is blocked (503 on the
+failing action) until it answers again.
+
+Covered by: tests/coach_choice.test.js (setup and move prompts and
+strict answer parsing), tests/coach_game.test.js (LLM-chosen color and
+level note, adaptive level baked in, reply with both comments and hint
+layers, training separation from profile and adaptive record, undo for
+learning, blocked reply and setup while the model is down, coach in new
+games and settings, real coach with an injected provider),
+tests/requirements.test.js (the documented name resolves).

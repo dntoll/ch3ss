@@ -12,8 +12,11 @@ export function parseEngineLevel(value: unknown): EngineLevel {
 }
 
 // REQ: engine_opponent, adaptive_opponent
+// REQ: coach_game - the coach is picked in the same opponent control.
 export function parseOpponentKind(value: unknown): OpponentKind {
-  return value === "stockfish" || value === "maia" || value === "maia-adaptive" ? value : "classic";
+  return value === "stockfish" || value === "maia" || value === "maia-adaptive" || value === "coach"
+    ? value
+    : "classic";
 }
 
 // REQ: adaptive_opponent - the challenge setting validates strictly and

@@ -270,6 +270,9 @@ function handleSessionRoute(route, req, res, store) {
           if (error?.code === "NOT_FOUND") sessionJson(res, 404, { error: "unknown session" });
           else if (error?.code === "INVALID") sessionJson(res, 400, { error: "invalid action" });
           else if (error?.code === "ILLEGAL") sessionJson(res, 422, { error: "illegal action" });
+          // REQ: coach_game - while the model is down the coach mode is
+          // blocked until it answers again.
+          else if (error?.code === "UNAVAILABLE") sessionJson(res, 503, { error: "coach is unavailable" });
           else sessionJson(res, 500, { error: "could not apply action" });
         },
       ),
