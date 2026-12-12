@@ -39,6 +39,21 @@ const PIECE_SV = {
 // English SAN piece letter to Swedish ("Qh7" -> "Dh7").
 const SAN_LETTER_SV = { K: "K", Q: "D", R: "T", B: "L", N: "S" };
 
+// REQ: coach_game - free-text Swedish notation: English piece letters in
+// move-like tokens become S/L/T/D (K stays), squares like e4 and
+// castling stay unchanged. Idempotent: Swedish letters never match.
+const FREE_SV = { K: "K", Q: "D", R: "T", B: "L", N: "S", k: "K", q: "D", r: "T", b: "L", n: "S" };
+function swedishFreeText(text) {
+  if (typeof text !== "string" || text.length === 0) return text;
+  const step = text
+    .replace(
+      /(?<![A-Za-z])([NBRQKnbrqk])(?=[a-h1-8x])([a-h1-8]*x?[a-h][1-8](?:=[NBRQnbrq])?[+#]?)/g,
+      (whole, first, rest) => `${FREE_SV[first] ?? first}${rest}`,
+    )
+    .replace(/=([NBRQnbrq])(?![A-Za-z])/g, (whole, piece) => `=${FREE_SV[piece] ?? piece}`);
+  return step;
+}
+
 const LEVEL_SV = {
   1: "nybörjare",
   2: "lätt",
@@ -838,6 +853,7 @@ const INSTRUCTIONS_FEEDBACK = [
   "",
   "Så här svarar du:",
   "- Svara på svenska, i 1–3 korta meningar, direkt till spelaren (du).",
+  "- Använd svensk notation: S för springare, L för löpare, T för torn, D för dam, K för kung; rutor som e4 står oförändrade.",
   "- Kommentera bara draget som redan är spelat: hur bra det var jämfört med motorns förstaval, vad det lämnade hängande eller sämre skyddat, vad det tillät motståndaren och om svaret utnyttjade det.",
   "- Spelarens bättre alternativ i ställningen FÖRE draget får nämnas, för det är historia.",
   "- Nämn aldrig något om nästa drag: inga förslag, antydningar, bästa drag, hot att spela eller mattbilder i den aktuella ställningen.",
@@ -1070,7 +1086,9 @@ function createCoach({ provider = null, logPath = null } = {}) {
     }
     const answer = await resolvedProvider.complete(prompt);
     const result = {
-      text: answer,
+      // REQ: coach_game - free-text Swedish notation even when the model
+      // answers with English piece letters.
+      text: swedishFreeText(answer),
       fake: providerName === "fake",
       debug: { prompt, answer, provider: providerName, cached: false },
     };
@@ -1245,6 +1263,10 @@ function createCoach({ provider = null, logPath = null } = {}) {
     if (parsed === null) throw new Error("coach move answer did not match the JSON contract");
     const result = {
       ...parsed,
+      // REQ: coach_game - free-text Swedish notation for the coach's own
+      // comment and watch-hint.
+      comment: swedishFreeText(parsed.comment),
+      watch: swedishFreeText(parsed.watch),
       fake: providerName === "fake",
       debug: { prompt, answer, provider: providerName, cached: false },
     };
@@ -1354,6 +1376,7 @@ function buildMovePrompt(input) {
   const lines = [
     "Du är en schackcoach mitt i ett träningsparti. Välj det drag som spelaren behöver möta för att lära sig, på spelarens nivå.",
     "Välj ett av dragen nedan och kommentera hjälpsamt: vad draget gör och vad spelaren bör titta efter härnäst.",
+    "Svara på svenska med svensk notation (S för springare, L för löpare, T för torn, D för dam, K för kung; rutor som e4 oförändrade).",
     "",
     "# Ställningen",
     `Ställning (FEN): ${input.fen}`,
@@ -1428,6 +1451,7 @@ module.exports = {
   parseMoveAnswer,
   coachLayersToToggles,
   filterFeedbackFacts,
+  swedishFreeText,
   createCoach,
   defaultLogPath,
 };

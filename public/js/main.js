@@ -219,7 +219,7 @@ function renderEngineHints(element, doc, hints) {
   for (const [className, text] of rows) {
     if (text === null) continue;
     const row = doc.createElement("div");
-    row.className = className;
+    row.className = text.startsWith("Coachen t\xE4nker") ? `${className} thinking` : className;
     row.textContent = text;
     element.appendChild(row);
   }
@@ -1496,12 +1496,19 @@ function startClientGame(container2, doc, options) {
   };
   const isLegalTarget2 = (file, row) => legalTargets().some((move) => move.file === file && move.row === row);
   let computerTimer;
+  const COACH_THINKING_TEXT = "Coachen t\xE4nker\u2026";
+  let coachThinking = null;
+  const isCoachGame = () => game.coachGame === true;
   const scheduleComputerMove = () => {
     if (computerTimer !== void 0) {
       clearTimeout(computerTimer);
       computerTimer = void 0;
     }
     if (game.mode === "vs-computer" && game.turn !== game.humanColor && game.status === "playing") {
+      if (isCoachGame()) {
+        runCoachTurn();
+        return;
+      }
       computerTimer = setTimeout(
         () => {
           computerTimer = void 0;
@@ -1515,6 +1522,33 @@ function startClientGame(container2, doc, options) {
         options?.computerDelayMs ?? 400
       );
     }
+  };
+  const runCoachTurn = () => {
+    if (coachThinking !== null) return;
+    coachThinking = "player";
+    render();
+    void sender({ type: "coachComment" }).then((answer) => {
+      if (answer !== null) {
+        if (!adoptAnswer(answer)) {
+          coachThinking = null;
+          render();
+          return;
+        }
+        render();
+      }
+      coachThinking = "coach";
+      render();
+      void sender({ type: "computerMove" }).then((reply) => {
+        coachThinking = null;
+        if (!adoptAnswer(reply)) {
+          render();
+          return;
+        }
+        render();
+        game = { ...game, animation: null };
+        refreshHints();
+      });
+    });
   };
   let feedbackFlight = null;
   const refreshFeedback = () => {
@@ -1697,6 +1731,7 @@ function startClientGame(container2, doc, options) {
         threats: [...hover.threats]
       },
       onSquareClick(file, row) {
+        if (coachThinking !== null) return;
         if (selected !== null && targets.some((move) => move.file === file && move.row === row)) {
           const from = algebraic(selected.file, selected.row);
           const to = algebraic(file, row);
@@ -1808,10 +1843,10 @@ function startClientGame(container2, doc, options) {
       );
     }
     if (options?.undoElement) {
-      options.undoElement.disabled = game.past.length === 0;
+      options.undoElement.disabled = game.past.length === 0 || coachThinking !== null;
     }
     if (options?.redoElement) {
-      options.redoElement.disabled = game.future.length === 0;
+      options.redoElement.disabled = game.future.length === 0 || coachThinking !== null;
     }
     if (options?.engineGraphElement) {
       options.engineGraphElement.className = game.showStockfishHints ? "graph-on" : "";
@@ -1824,15 +1859,20 @@ function startClientGame(container2, doc, options) {
       );
     }
     if (options?.engineHintsElement) {
-      options.engineHintsElement.className = game.showStockfishHints || game.showMaiaHints || game.showFeedback || game.coachAdvice !== null ? "hints-on" : "";
+      const thinking = coachThinking !== null && isCoachGame();
+      const coachFeedbackShown = game.feedbackText !== null && isCoachGame();
+      const boxOpen = game.showStockfishHints || game.showMaiaHints || game.showFeedback || game.coachAdvice !== null || coachFeedbackShown || thinking;
+      options.engineHintsElement.className = boxOpen ? "hints-on" : "";
+      const thinkingFeedback = thinking && coachThinking === "player" ? COACH_THINKING_TEXT : null;
+      const thinkingCoach = thinking && coachThinking === "coach" ? COACH_THINKING_TEXT : null;
       renderEngineHints(
         options.engineHintsElement,
         doc,
-        game.showStockfishHints || game.showMaiaHints || game.showFeedback || game.coachAdvice !== null ? {
+        boxOpen ? {
           stockfish: game.showStockfishHints ? game.stockfishHint : null,
           maia: game.showMaiaHints ? game.maiaHint : null,
-          coach: coachRowText(game.coachAdvice, game.coachIsDemo),
-          feedback: game.showFeedback ? coachRowText(game.feedbackText, game.feedbackIsDemo) : null
+          coach: thinkingCoach ?? coachRowText(game.coachAdvice, game.coachIsDemo),
+          feedback: thinkingFeedback ?? (game.showFeedback || thinking || coachFeedbackShown ? coachRowText(game.feedbackText, game.feedbackIsDemo) : null)
         } : { stockfish: null, maia: null, coach: null, feedback: null }
       );
     }
@@ -2107,6 +2147,7 @@ function startClientGame(container2, doc, options) {
   }
   const afterNewGame = (answer) => {
     if (answer === null || !adoptAnswer(answer)) return;
+    coachThinking = null;
     if (answer.state.mode === "vs-computer") {
       game = { ...game, orientation: answer.state.orientation };
       persistPrefs();

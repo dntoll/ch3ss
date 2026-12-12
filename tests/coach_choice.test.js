@@ -130,3 +130,14 @@ describe("coach move prompt", () => {
     assert.equal(coach.parseMoveAnswer("e5 är bra", moves), null);
   });
 });
+
+// REQ: coach_game - both coach texts use Swedish notation.
+describe("coach Swedish notation", () => {
+  it("translates English piece letters to S/L/T/D, squares unchanged", () => {
+    assert.equal(coach.swedishFreeText("Spela Nf3 eller Nc3."), "Spela Sf3 eller Sc3.");
+    assert.equal(coach.swedishFreeText("Bb5 och Qh5, Rh1."), "Lb5 och Dh5, Th1.");
+    assert.equal(coach.swedishFreeText("e4 tar plats i centrum."), "e4 tar plats i centrum.");
+    assert.equal(coach.swedishFreeText("O-O är möjligt."), "O-O är möjligt.");
+    assert.equal(coach.swedishFreeText("Nxf3+ vinner."), "Sxf3+ vinner.");
+  });
+});

@@ -380,6 +380,55 @@ describe("coach game", () => {
     assert.match(JSON.parse(settings.body).error ?? "", /Öva/);
   });
 
+  it("translates coach texts to Swedish notation and names the book opening", async () => {
+    const noted = createStore(path.join(dir, "noted.db"), {
+      engines: stubEngines(),
+      openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
+      coach: coachStub({
+        moveAnswer: {
+          from: "e7",
+          to: "e5",
+          comment: "Spela Nf3 nästa gång.",
+          watch: "Titta på Qh5.",
+          layers: [],
+          fake: true,
+          debug: null,
+        },
+      }),
+    });
+    try {
+      const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, noted)).body);
+      const play = (body) =>
+        handle({ method: "POST", url: `/api/sessions/${created.id}/actions` }, noted, body);
+      await play({ type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true });
+      await play({ type: "move", from: "e2", to: "e4" });
+      const replied = await play({ type: "computerMove" });
+      assert.equal(replied.status, 200);
+      const state = JSON.parse(replied.body).state;
+      assert.match(state.coachAdvice ?? "", /Sf3/);
+      assert.doesNotMatch(state.coachAdvice ?? "", /Nf3/);
+      assert.match(state.coachAdvice ?? "", /Dh5/);
+      assert.match(state.feedbackText ?? "", /Öppning:/);
+    } finally {
+      noted.close();
+    }
+  });
+
+  it("loads the player comment first without overwriting it on the reply", async () => {
+    await startCoach();
+    await action({ type: "move", from: "e2", to: "e4" });
+    const first = await action({ type: "coachComment" });
+    assert.equal(first.status, 200);
+    const before = JSON.parse(first.body).state;
+    assert.match(before.feedbackText ?? "", /Bra tänkt/);
+    const kept = before.feedbackText;
+    const replied = await action({ type: "computerMove" });
+    assert.equal(replied.status, 200);
+    const after = JSON.parse(replied.body).state;
+    assert.equal(after.feedbackText, kept);
+    assert.match(after.coachAdvice ?? "", /centrum/);
+  });
+
   it("uses the real coach with a fake provider when no key is set", async () => {
     const real = createStore(path.join(dir, "real.db"), {
       engines: stubEngines(),

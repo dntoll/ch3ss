@@ -556,6 +556,27 @@ section#screen-menu {
   min-height: 1.5em;
 }
 
+/* REQ: coach_game - small spinner in front of the "Coachen tänker…"
+   rows in the feedback area. Rendering only, no game logic. */
+.engine-hint.thinking::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border: 2px solid #f7f7f7;
+  border-top-color: transparent;
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: coach-spin 0.8s linear infinite;
+}
+
+@keyframes coach-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* REQ: robustness - reserved space for up to three hint rows once hints
    are enabled, so rows arriving after each move never move the board.
    Each row keeps min-height 1.5em above. */

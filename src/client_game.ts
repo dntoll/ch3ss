@@ -234,6 +234,15 @@ export function startClientGame(
 
   let computerTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // REQ: coach_game - the two loading steps with the board locked: first
+  // the spinner for the player's move comment, then the spinner for the
+  // coach's reply. The first comment stays on screen when the second
+  // loads; the lock lifts when the coach's move is shown.
+  const COACH_THINKING_TEXT = "Coachen tänker…";
+  let coachThinking: null | "player" | "coach" = null;
+  const isCoachGame = (): boolean =>
+    (game as unknown as { readonly coachGame?: unknown }).coachGame === true;
+
   // REQ: stockfish_engine, maia_engine - every computer reply is computed
   // on the server, whatever the opponent.
   const scheduleComputerMove = (): void => {
@@ -242,6 +251,10 @@ export function startClientGame(
       computerTimer = undefined;
     }
     if (game.mode === "vs-computer" && game.turn !== game.humanColor && game.status === "playing") {
+      if (isCoachGame()) {
+        runCoachTurn();
+        return;
+      }
       computerTimer = setTimeout(
         () => {
           computerTimer = undefined;
@@ -255,6 +268,39 @@ export function startClientGame(
         options?.computerDelayMs ?? 400,
       );
     }
+  };
+
+  // REQ: coach_game - first the player's move comment, then the coach's
+  // reply: each step shows its own spinner, the first text is never
+  // overwritten, and the board stays locked until the reply is shown. A
+  // missing player comment (coach to move first) goes straight to the
+  // reply; a blocked step keeps the lock and the spinner.
+  const runCoachTurn = (): void => {
+    if (coachThinking !== null) return;
+    coachThinking = "player";
+    render();
+    void sender({ type: "coachComment" }).then((answer) => {
+      if (answer !== null) {
+        if (!adoptAnswer(answer)) {
+          coachThinking = null;
+          render();
+          return;
+        }
+        render();
+      }
+      coachThinking = "coach";
+      render();
+      void sender({ type: "computerMove" }).then((reply) => {
+        coachThinking = null;
+        if (!adoptAnswer(reply)) {
+          render();
+          return;
+        }
+        render();
+        game = { ...game, animation: null };
+        refreshHints();
+      });
+    });
   };
 
   // REQ: coach_feedback - fetch post-move feedback once the opponent
@@ -480,6 +526,9 @@ export function startClientGame(
               threats: [...hover.threats],
             },
       onSquareClick(file, row) {
+        // REQ: coach_game - the board is locked for new moves during
+        // both loading steps until the coach's move is shown.
+        if (coachThinking !== null) return;
         // REQ: server_analysis - a click on a legal target is a move
         // action for the server; selection and clearing stay local and
         // need no roundtrip.
@@ -614,10 +663,12 @@ export function startClientGame(
       );
     }
     if (options?.undoElement) {
-      options.undoElement.disabled = game.past.length === 0;
+      // REQ: coach_game - no takebacks mid-thought: undo waits until
+      // the coach's move is shown.
+      options.undoElement.disabled = game.past.length === 0 || coachThinking !== null;
     }
     if (options?.redoElement) {
-      options.redoElement.disabled = game.future.length === 0;
+      options.redoElement.disabled = game.future.length === 0 || coachThinking !== null;
     }
     if (options?.engineGraphElement) {
       // REQ: robustness - reserve graph space while its hints are on so
@@ -637,21 +688,39 @@ export function startClientGame(
       // REQ: coach_hint - the box opens for a shown hint too: hints have
       // no toggle of their own, so a visible level-1 or level-2 answer is
       // what keeps the box (and its coach row) on screen.
-      options.engineHintsElement.className =
-        game.showStockfishHints || game.showMaiaHints || game.showFeedback || game.coachAdvice !== null
-          ? "hints-on"
-          : "";
+      // REQ: coach_game - the box also opens for the thinking spinners,
+      // so each loading step is visible in the feedback area.
+      const thinking = coachThinking !== null && isCoachGame();
+      // REQ: coach_game - both coach texts stay on screen in training
+      // games, without needing the feedback toggle.
+      const coachFeedbackShown =
+        game.feedbackText !== null && isCoachGame();
+      const boxOpen =
+        game.showStockfishHints ||
+        game.showMaiaHints ||
+        game.showFeedback ||
+        game.coachAdvice !== null ||
+        coachFeedbackShown ||
+        thinking;
+      options.engineHintsElement.className = boxOpen ? "hints-on" : "";
+      const thinkingFeedback =
+        thinking && coachThinking === "player" ? COACH_THINKING_TEXT : null;
+      const thinkingCoach =
+        thinking && coachThinking === "coach" ? COACH_THINKING_TEXT : null;
       renderEngineHints(
         options.engineHintsElement,
         doc,
-        game.showStockfishHints || game.showMaiaHints || game.showFeedback || game.coachAdvice !== null
+        boxOpen
           ? {
               stockfish: game.showStockfishHints ? game.stockfishHint : null,
               maia: game.showMaiaHints ? game.maiaHint : null,
-              coach: coachRowText(game.coachAdvice, game.coachIsDemo),
-              feedback: game.showFeedback
-                ? coachRowText(game.feedbackText, game.feedbackIsDemo)
-                : null,
+              coach:
+                thinkingCoach ?? coachRowText(game.coachAdvice, game.coachIsDemo),
+              feedback:
+                thinkingFeedback ??
+                (game.showFeedback || thinking || coachFeedbackShown
+                  ? coachRowText(game.feedbackText, game.feedbackIsDemo)
+                  : null),
             }
           : { stockfish: null, maia: null, coach: null, feedback: null },
       );
@@ -974,6 +1043,8 @@ export function startClientGame(
   // the server owns the orientation, then the game screen shows.
   const afterNewGame = (answer: ServerSession | null): void => {
     if (answer === null || !adoptAnswer(answer)) return;
+    // REQ: coach_game - a new game cancels any pending coach thought.
+    coachThinking = null;
     // REQ: flip_board - a new computer game opens from the human's
     // side: the server owns the fresh orientation, not the stale
     // client view. Auto turn is untouched.
