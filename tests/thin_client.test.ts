@@ -325,6 +325,40 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: coach_game - the coach's automatic hint layers survive adoption:
+  // the client's view preferences must not wipe what the coach lit.
+  it("keeps the coach's automatic hint layers when adopting the reply", async () => {
+    const record = await store.get(id);
+    assert.ok(record !== null && record.analysis);
+    const hints = makeCheckbox();
+    const pins = makeCheckbox();
+    const container = makeContainer();
+    const layered = {
+      ...record.state,
+      coachGame: true,
+      coachLayers: { hints: true, showPins: true, showHanging: false, showThreats: false, showOverload: false },
+      hints: true,
+      showPins: true,
+    };
+    const stop = startClientGame(container, makeDoc(), {
+      sender: async () => ({ id, state: layered, analysis: record.analysis }) as ServerSession,
+      fetchAnalysis: async () => null,
+      initial: { id, state: record.state, analysis: record.analysis },
+      hintsElement: hints,
+      pinsElement: pins,
+    });
+    try {
+      assert.equal(hints.checked, false);
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      assert.equal(hints.checked, true);
+      assert.equal(pins.checked, true);
+    } finally {
+      stop();
+    }
+  });
+
   it("keeps the last known position when the server cannot be reached", async () => {
     const record = await store.get(id);
     assert.ok(record !== null && record.analysis);

@@ -1176,26 +1176,33 @@ At game start the model picks the human's color, the training opening
 focus; the game notes the picked level, e.g. "Coach – träningsläge,
 spelar på din nivå (cirka 1500)."
 
-After the player's move the coach comments helpfully on it, lights
-board hints automatically (pins, hanging pieces, threats, overload and
-control tints) for what it comments on, waits about two seconds
+After the player's move the coach teaches freely after that move and
+before its own, as a natural monolog in two steps with freedom in
+formulation and pedagogy (no fixed phrase and no fixed closing
+question). Step 1 is the coach's own ongoing thought after the
+student's move (coach as "jag", player as "du", never third-person talk
+about an opponent that has not replied yet); step 2 continues the same
+monolog with the coach's reply in first person to the player (Swedish
+jag-form, e.g. "Jag spelade ... för att ..., se upp för ..."). Board
+hints (pins, hanging pieces, threats, overload and control tints) are
+the coach's free teaching aids: layers light only when the coach
+judges they help the player see what it comments on, otherwise the
+list stays empty, and the client keeps the lit layers instead of
+wiping them with the view setup. The coach waits about two seconds
 (`COACH_MOVE_DELAY_MS`, default 2000), then answers with one of the
-engines' or the opening book's moves on the player's level, commenting
-on its own move as the opponent in first person to the player
-(Swedish jag-form, e.g. "Jag spelade ... för att ..., se upp för ...";
-the player is "du") and what the player should watch for. Feedback reads
-chronologically: first the comment on the player's move, then the comment
-on the coach's reply. Both coach texts use Swedish notation (S for
-knight, L for bishop, T for rook, D for queen, K for king; squares like
-e4 unchanged). Whenever the position matches a book line, the feedback
-names the opening briefly in English inside the Swedish sentence
-(e.g. "Öppning: C50 · Italian Game."). The player may
-take back moves (undo) to try again for learning. Coach games are
-separate training games: the player's moves never feed the profile,
-the opening statistics or the adaptive record, so the rating is
-untouched. Games end by the standard rules with no separate lesson
-report. While the model is down the coach mode is blocked (503 on the
-failing action) until it answers again.
+engines' or the opening book's moves on the player's level and what
+the player should watch for. Feedback reads chronologically: first the
+comment on the player's move, then the comment on the coach's reply.
+Both coach texts use Swedish notation (S for knight, L for bishop, T
+for rook, D for queen, K for king; squares like e4 unchanged).
+Whenever the position matches a book line, the feedback names the
+opening briefly in English inside the Swedish sentence (e.g. "Öppning:
+C50 · Italian Game."). The player may take back moves (undo) to try
+again for learning. Coach games are separate training games: the
+player's moves never feed the profile, the opening statistics or the
+adaptive record, so the rating is untouched. Games end by the standard
+rules with no separate lesson report. While the model is down the coach
+mode is blocked (503 on the failing action) until it answers again.
 
 The player's move comment loads first and the coach's reply loads
 second: the feedback area shows a small spinner with the text "Coachen
@@ -1203,8 +1210,11 @@ tänker…" for each step, the first comment stays on screen when the
 second loads, and the board is locked for new moves during both loads
 until the coach's move is shown.
 
-Covered by: tests/coach_choice.test.js (setup and move prompts and
-strict answer parsing, Swedish free-text notation), tests/coach_game.test.js (LLM-chosen color and
+Covered by: tests/coach_choice.test.js (setup and move prompts with
+mission plus freedom and layers only when helpful, first-step mission
+without a fixed question or third-person opponent, strict answer
+parsing, Swedish free-text notation), tests/thin_client.test.ts
+(coach layers survive adoption), tests/coach_game.test.js (LLM-chosen color and
 level note, adaptive level baked in, reply with both comments and hint
 layers, Swedish notation and opening mention, two-step coachComment
 without overwriting the first step, training separation from profile
