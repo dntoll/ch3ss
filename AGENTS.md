@@ -28,6 +28,20 @@ Project: chess app.
   blocks the work, record it in `.trumpet/open-issues.md` instead of
   working around it with downloads.
 
+## Trumpet card inbox
+
+- An agent working directly on the VM (not in a Todo build) files a card to
+  Trumpet Ideas by writing a Markdown file in
+  `/home/developer/project/.trumpet-state/card-inbox/`.
+- The first line `# Title` becomes the card title and the rest becomes the
+  card text.
+- Write the file as `<name>.md.tmp` and then rename it to `<name>.md`.
+  Only regular files are imported.
+- A rejected file gets the `.rejected` extension; the reason is in the
+  Trumpet service log.
+- Build agents in a Todo build report open problems per the Trumpet
+  instructions and do not use the inbox.
+
 ## Commits
 
 - When finishing a job that changes files, commit the changed files with an
