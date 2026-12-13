@@ -52,6 +52,23 @@ Covered by: tests/view.test.ts, which asserts styles.css gives `.piece`
 the enlarged `font-size` and that renderBoard marks the board `roomy`
 exactly when control hints are off.
 
+## board_artwork
+
+The board and the pieces render from the attached artwork: the board
+image stays visible as the frame around the grid, and every piece shows
+its image from the split piece sheet. The build reuses the attached
+images directly: it splits the sheet into one image per piece
+(`public/images/pieces/<color>-<type>.png`, white row first, then
+black; columns rook, knight, bishop, queen, king, pawn) and trims each
+cell to its visible bounds while clearing hidden background color noise,
+so scaling never fringes the pieces. The unicode glyphs stay as the
+fallback when an image is missing, and today's filled control overlay is
+kept. The artwork is served uncached with the client and versions with
+it, so new art reaches the browser after a reload.
+
+Covered by: tests/board_art.test.ts. The game view screenshot shows the
+artwork instead of a unit test.
+
 ## square_tiles
 
 Each tile on the board is a square: every `.square` keeps a 1 / 1
@@ -243,7 +260,8 @@ Covered by: tests/controller.test.ts, tests/view.test.ts, tests/thin_client.test
 ## static_server_only
 
 The server serves the client bundle (one `main.js`, see server_analysis),
-the page, and styles, plus a `/version` endpoint reporting the current
+the page, styles, and the board artwork under `/images` (see
+board_artwork), plus a `/version` endpoint reporting the current
 client version, the game session API (see server_sessions), the
 engine analysis endpoint (see stockfish_engine), and the session
 feedback endpoint (see coach_feedback). Apart from the session
@@ -252,9 +270,9 @@ assets (`/stockfish`, `/maia`) are no longer served since phase 3. The
 only exception is the Trumpet control UI (see trumpet_hosting), which is
 proxied, not served as static files. All
 responses are served uncached so a reloaded client always shows the
-newest page, styles, and scripts.
+newest page, styles, artwork, and scripts.
 
-Covered by: tests/server.test.js, tests/coach.test.js, tests/server_sessions.test.js, tests/server_analysis.test.js, tests/client_bundle.test.js.
+Covered by: tests/server.test.js, tests/coach.test.js, tests/server_sessions.test.js, tests/server_analysis.test.js, tests/client_bundle.test.js, tests/board_art.test.ts.
 
 ## trumpet_hosting
 

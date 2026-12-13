@@ -1,6 +1,7 @@
 node_modules/
 data/
 public/js/main.js
+public/images/pieces/
 vendor-native/
 logs/
 .env
@@ -16,3 +17,4 @@ Thumbs.db
 /.trumpet/commit-report.md
 /.trumpet/junit.xml
 /.trumpet/lcov.info
+.trumpet/attachments/

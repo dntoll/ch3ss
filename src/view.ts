@@ -116,6 +116,26 @@ export function glyphFor(piece: Piece): string {
   return GLYPHS[piece.type][piece.color];
 }
 
+// REQ: board_artwork - every piece renders from its split sheet image; the
+// unicode glyph stays underneath as the fallback when an image is missing.
+export function pieceImageFor(piece: Piece): string {
+  return `/images/pieces/${piece.color}-${piece.type}.png`;
+}
+
+// REQ: board_artwork - the sheet image over the glyph fallback. Rendering
+// only: a missing image hides itself and the glyph underneath shows.
+function appendPieceImage(doc: DocumentLike, holder: ElementLike, piece: Piece): void {
+  const img = doc.createElement("img");
+  img.className = "piece-img";
+  img.setAttribute("src", pieceImageFor(piece));
+  img.setAttribute("alt", "");
+  img.setAttribute("draggable", "false");
+  img.addEventListener("error", () => {
+    img.style?.setProperty("display", "none");
+  });
+  holder.appendChild(img);
+}
+
 function labelFor(piece: Piece): string {
   return `${piece.color} ${piece.type}`;
 }
@@ -374,11 +394,14 @@ function renderCapturedRow(
   row.appendChild(label);
   const victimColor: Color = side === "white" ? "black" : "white";
   for (const type of captured) {
+    const piece = { type, color: victimColor };
     const glyph = doc.createElement("span");
     glyph.className = `piece ${victimColor}`;
-    glyph.textContent = glyphFor({ type, color: victimColor });
+    glyph.textContent = glyphFor(piece);
     glyph.setAttribute("data-piece", `${victimColor}-${type}`);
     glyph.setAttribute("aria-label", `${victimColor} ${type}`);
+    // REQ: board_artwork
+    appendPieceImage(doc, glyph, piece);
     row.appendChild(glyph);
   }
   const scoreEl = doc.createElement("span");
@@ -511,6 +534,8 @@ export function renderBoard(
         glyph.textContent = glyphFor(piece);
         glyph.setAttribute("data-piece", `${piece.color}-${piece.type}`);
         glyph.setAttribute("aria-label", labelFor(piece));
+        // REQ: board_artwork
+        appendPieceImage(doc, glyph, piece);
         square.appendChild(glyph);
         // REQ: move_animation - glide the landed glyph in from its origin
         // square. Needs a measurable container; otherwise render statically.

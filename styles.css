@@ -26,6 +26,16 @@ body {
   position: sticky;
   top: 0;
   z-index: 1;
+  /* REQ: board_artwork - the attached board stays visible as the frame:
+     the padding ring matches the image's own frame (top crest 12.6%,
+     right 9.8%, bottom 8.1%, left 10.2% of the 1254px source), so the
+     grid sits exactly over the image's inner board and stays square. */
+  box-sizing: border-box;
+  padding: 12.6% 9.8% 8.1% 10.2%;
+  background-image: url("/images/board.png");
+  background-size: cover;
+  background-position: center top;
+  background-repeat: no-repeat;
 }
 
 /* REQ: square_tiles */
@@ -157,9 +167,11 @@ body {
 }
 
 /* REQ: hint_layers - arrow overlay for pins, threats, and diff lines. */
+/* REQ: board_artwork - inset matches the #board frame padding, so arrows
+   stay aligned with the grid squares. */
 .arrow-layer {
   position: absolute;
-  inset: 0;
+  inset: 12.6% 9.8% 8.1% 10.2%;
   pointer-events: none;
 }
 
@@ -646,6 +658,20 @@ section#screen-menu {
   font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
   font-size: clamp(30px, 7.5vmin, 55px);
   line-height: 1;
+  /* REQ: board_artwork - positioning context for the sheet image, which
+     covers the glyph; the glyph stays readable when the image is missing. */
+  position: relative;
+}
+
+/* REQ: board_artwork - the split sheet image fills its piece tile while the
+   glyph underneath stays as the fallback. */
+.piece-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
 }
 
 .piece.black {
