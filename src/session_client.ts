@@ -4,6 +4,7 @@
 // and renders the state the server returns. Any failure (network down,
 // unknown session, rejected action) resolves to null so the caller keeps
 // rendering the last known position.
+import { APP_BASE } from "./app_base.ts";
 import type { GameState } from "./controller.ts";
 import type { StorageLike } from "./controller.ts";
 import type { PositionPayload } from "./position_payload.ts";
@@ -139,7 +140,7 @@ export async function fetchEngineAnalysis(
   fetchFn: FetchFn,
   id: string,
   options: { multipv?: number; depth?: number } = {},
-  base = "",
+  base = APP_BASE,
 ): Promise<ServerEngineAnalysis | null> {
   try {
     const response = await fetchFn(`${base}/api/sessions/${id}/engine-analysis`, {
@@ -226,7 +227,7 @@ async function readSession(response: Response): Promise<ServerSession | null> {
 // REQ: server_sessions - create the server-side game for this browser.
 export async function startServerSession(
   fetchFn: FetchFn,
-  base = "",
+  base = APP_BASE,
 ): Promise<ServerSession | null> {
   try {
     return await readSession(await fetchFn(`${base}/api/sessions`, { method: "POST" }));
@@ -288,7 +289,7 @@ export function resolveBootBanner(options: {
 export async function ensureServerSession(
   fetchFn: FetchFn,
   storage: StorageLike,
-  base = "",
+  base = APP_BASE,
 ): Promise<ServerSession | null> {
   let stored: string | null = null;
   try {
@@ -312,7 +313,7 @@ export async function ensureServerSession(
 
 // REQ: auto_reload
 export async function fetchVersion(
-  versionUrl = "/version",
+  versionUrl = `${APP_BASE}/version`,
   fetchFn: FetchFn = fetch,
 ): Promise<string> {
   const response = await fetchFn(versionUrl, { cache: "no-store" });
@@ -370,7 +371,7 @@ export function watchForUpdates(options: UpdateWatcherOptions): () => void {
 export async function fetchSessionState(
   fetchFn: FetchFn,
   id: string,
-  base = "",
+  base = APP_BASE,
 ): Promise<ServerSession | null> {
   try {
     return await readSession(await fetchFn(`${base}/api/sessions/${id}`));
@@ -523,7 +524,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export async function fetchOpeningFamilies(
   fetchFn: FetchFn = fetch,
-  base = "",
+  base = APP_BASE,
 ): Promise<readonly OpeningFamilyListEntry[] | null> {
   const body = await readJson(fetchFn, `${base}/api/openings/families`);
   if (!Array.isArray(body)) return null;
@@ -538,7 +539,7 @@ export async function fetchOpeningFamilies(
 export async function fetchOpeningFamilyDetail(
   fetchFn: FetchFn,
   familyId: string,
-  base = "",
+  base = APP_BASE,
 ): Promise<OpeningFamilyDetail | null> {
   const body = await readJson(fetchFn, `${base}/api/openings/lines?family=${encodeURIComponent(familyId)}`);
   if (!isRecord(body) || !isRecord(body.family) || !Array.isArray(body.lines) || !isRecord(body.recommended)) {
@@ -697,7 +698,7 @@ export async function fetchProfilePayload(
   fetchFn: FetchFn = fetch,
 ): Promise<ProfilePayload | null> {
   try {
-    const response = await fetchFn("/api/profile", { cache: "no-store" });
+    const response = await fetchFn(`${APP_BASE}/api/profile`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as ProfilePayload;
   } catch {
@@ -711,7 +712,7 @@ export async function postSessionAction(
   fetchFn: FetchFn,
   id: string,
   action: ServerAction,
-  base = "",
+  base = APP_BASE,
 ): Promise<ServerSession | null> {
   try {
     return await readSession(

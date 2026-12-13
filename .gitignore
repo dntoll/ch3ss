@@ -1,8 +1,9 @@
-node_modules/
+# No trailing slash: also matches the symlinks worktrees and previews create.
+node_modules
 data/
 public/js/main.js
 public/images/pieces/
-vendor-native/
+vendor-native
 logs/
 .env
 .env.*

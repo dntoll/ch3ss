@@ -6,6 +6,7 @@
 // paint already has every hint layer and hover preview.
 // REQ: stockfish_engine, maia_engine - hint rows and computer replies are
 // computed on the server through the native pool and onnxruntime-node.
+import { APP_BASE } from "./app_base.ts";
 import { startClientGame } from "./client_game.ts";
 import { createReconnect } from "./reconnect.ts";
 import {
@@ -214,7 +215,7 @@ async function boot(): Promise<void> {
     pollIntervalMs: 5000,
     getVersion: async () => {
       try {
-        return await fetchVersion("/version", watchedFetch);
+        return await fetchVersion(`${APP_BASE}/version`, watchedFetch);
       } catch (error) {
         console.warn("version poll failed", error);
         throw error;

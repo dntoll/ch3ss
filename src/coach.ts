@@ -1,3 +1,4 @@
+import { APP_BASE } from "./app_base.ts";
 // REQ: coach_feedback - the client half of the teacher: it only asks for
 // feedback or hints on a session. The prompt is built entirely on the
 // server from session data, so no client text ever reaches the model.
@@ -71,7 +72,7 @@ async function postSessionCoach(
 export async function fetchSessionFeedback(
   fetchFn: typeof fetch,
   sessionId: string,
-  base = "",
+  base = APP_BASE,
   timeoutMs = 60000,
   // REQ: opening_names - with the toggle off the body carries
   // opening false; missing means on, matching new games.
@@ -90,7 +91,7 @@ export async function fetchSessionHint(
   fetchFn: typeof fetch,
   sessionId: string,
   level: number,
-  base = "",
+  base = APP_BASE,
   timeoutMs = 60000,
   // REQ: opening_names - with the toggle off the body carries
   // opening false; missing means on, matching new games.

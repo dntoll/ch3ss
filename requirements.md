@@ -267,7 +267,8 @@ engine analysis endpoint (see stockfish_engine), and the session
 feedback endpoint (see coach_feedback). Apart from the session
 game logic, analysis, and engines it holds no game logic. Browser engine
 assets (`/stockfish`, `/maia`) are no longer served since phase 3. The
-only exception is the Trumpet control UI (see trumpet_hosting), which is
+only exceptions are the Trumpet control UI (see trumpet_hosting) and the
+managed preview under `/preview` (see trumpet_preview), which are
 proxied, not served as static files. All
 responses are served uncached so a reloaded client always shows the
 newest page, styles, artwork, and scripts.
@@ -295,6 +296,29 @@ busy port while the old version keeps serving. Verified manually
 (SIGTERM and SIGKILL of the host under `node --watch`).
 
 Covered by: tests/server.test.js.
+
+## trumpet_preview
+
+Trumpet's managed preview runs a PR's exact commit next to production.
+The production host proxies `/preview` and every subpath to Trumpet
+exactly like `/trumpet/` (same target, no redirect: Trumpet answers
+`/preview` itself). The app itself can run under a base path: `BASE_PATH`
+(e.g. `/preview`) makes the server serve only that prefix, redirect the
+bare prefix to prefix + `/`, strip it before routing, and answer 404
+outside it; such an instance never starts or proxies Trumpet. With
+`TRUMPET_PREVIEW_COMMIT` set, `GET <base>/health` answers that commit as
+plain text, which is how Trumpet knows the preview is ready. `HOST` and
+`PORT` override `0.0.0.0:3000`. The client builds every server URL from
+the page's own directory (`/` → none, `/preview/` → `/preview`), and the
+page and stylesheet load their assets relatively, so one bundle works in
+both places. `tools/trumpet-preview.sh` is the adapter for Trumpet's
+`TRUMPET_PREVIEW_COMMAND`: it links the ignored dependencies
+(`node_modules`, `vendor-native`, `data/openings.json`) from the main
+checkout, keeps the session, profile and adaptive databases and the coach
+log in the preview's own `HOME`, uses the machine's local LLM proxy when
+it runs, builds the client and runs the app in the foreground.
+
+Covered by: tests/trumpet_preview.test.js, tests/app_base.test.ts.
 
 ## session_persistence
 

@@ -1,3 +1,4 @@
+import { APP_BASE } from "./app_base.ts";
 import {
   allLegalMoves,
   applyMove,
@@ -1386,7 +1387,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       render();
       return;
     }
-    void fetchSessionFeedback(fetch, sessionId, "", 60000, state.showOpeningName).then((answer) => {
+    void fetchSessionFeedback(fetch, sessionId, APP_BASE, 60000, state.showOpeningName).then((answer) => {
       if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
@@ -1940,7 +1941,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       const flight = `${fen}|${level}`;
       if (tipFlight === flight) return;
       tipFlight = flight;
-      void fetchSessionHint(fetch, sessionId, level, "", 60000, state.showOpeningName).then((answer) => {
+      void fetchSessionHint(fetch, sessionId, level, APP_BASE, 60000, state.showOpeningName).then((answer) => {
         if (tipFlight === flight) tipFlight = null;
         if (answer === null) return;
         if (tipFen() !== fen) return;
