@@ -27,6 +27,7 @@ export interface ElementLike {
   style?: StyleLike;
   appendChild(child: unknown): void;
   setAttribute(name: string, value: string): void;
+  removeAttribute?(name: string): void;
   addEventListener(type: string, listener: () => void): void;
   animate?: (keyframes: { transform?: string }[], options?: { duration?: number; easing?: string }) => void;
   getBoundingClientRect?: () => { readonly left: number; readonly top: number; readonly width: number; readonly height: number } | undefined;
@@ -123,16 +124,21 @@ export function pieceImageFor(piece: Piece): string {
   return `${APP_BASE}/images/pieces/${piece.color}-${piece.type}.png`;
 }
 
-// REQ: board_artwork - the sheet image over the glyph fallback. Rendering
-// only: a missing image hides itself and the glyph underneath shows.
+// REQ: board_artwork - the sheet image instead of the glyph fallback:
+// once the image loads the glyph hides behind it, and only a missing
+// image hides itself so the glyph underneath shows. Rendering only.
 function appendPieceImage(doc: DocumentLike, holder: ElementLike, piece: Piece): void {
   const img = doc.createElement("img");
   img.className = "piece-img";
   img.setAttribute("src", pieceImageFor(piece));
   img.setAttribute("alt", "");
   img.setAttribute("draggable", "false");
+  img.addEventListener("load", () => {
+    holder.setAttribute("data-has-img", "true");
+  });
   img.addEventListener("error", () => {
     img.style?.setProperty("display", "none");
+    holder.removeAttribute?.("data-has-img");
   });
   holder.appendChild(img);
 }

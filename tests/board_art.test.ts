@@ -43,6 +43,9 @@ function makeFakeElement(): FakeEl {
     setAttribute(name: string, value: string) {
       el.attrs[name] = value;
     },
+    removeAttribute(name: string) {
+      delete el.attrs[name];
+    },
     addEventListener(type: string, listener: () => void) {
       (el.listeners[type] ??= []).push(listener);
     },
@@ -105,6 +108,19 @@ describe("board pieces as images", () => {
     assert.ok(img.listeners["error"]?.length > 0, "missing images fall back to the glyph");
   });
 
+  it("draws only the image once it loads and restores the glyph on error", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    const square = container.children.find((sq) => sq.attrs["data-square"] === "a8")!;
+    const span = pieceSpan(square)!;
+    const img = span.children.find((child) => child.attrs["src"] !== undefined)!;
+    assert.ok(img.listeners["load"]?.length > 0, "loaded images hide the glyph underneath");
+    for (const listener of img.listeners["load"]!) listener();
+    assert.equal(span.attrs["data-has-img"], "true");
+    for (const listener of img.listeners["error"]!) listener();
+    assert.equal(span.attrs["data-has-img"], undefined);
+  });
+
   it("shows captured pieces as images with the same fallback", () => {
     const element = makeFakeElement();
     renderCaptured(element, fakeDoc, {
@@ -131,6 +147,16 @@ describe("board pieces as images", () => {
     // REQ: trumpet_preview - relative to the stylesheet, so it also loads under /preview.
     assert.match(css, /#board\s*\{[^}]*url\("images\/board\.png"\)/);
     assert.match(css, /\.piece-img\s*\{[^}]*object-fit\s*:\s*contain/);
+  });
+
+  it("fits each board piece to its own square and hides the glyph behind a loaded image", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const holder = css.match(/#board\s+\.piece\s*\{([^}]*)\}/);
+    assert.ok(holder, "#board .piece rule exists");
+    assert.match(holder[1], /width\s*:\s*100%/);
+    assert.match(holder[1], /height\s*:\s*100%/);
+    assert.match(holder[1], /min-width\s*:\s*0/);
+    assert.match(css, /\.piece\[data-has-img="true"\]\s*\{[^}]*color\s*:\s*transparent/);
   });
 
   it("keeps today's filled control overlay", () => {

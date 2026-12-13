@@ -61,10 +61,13 @@ images directly: it splits the sheet into one image per piece
 (`public/images/pieces/<color>-<type>.png`, white row first, then
 black; columns rook, knight, bishop, queen, king, pawn) and trims each
 cell to its visible bounds while clearing hidden background color noise,
-so scaling never fringes the pieces. The unicode glyphs stay as the
-fallback when an image is missing, and today's filled control overlay is
-kept. The artwork is served uncached with the client and versions with
-it, so new art reaches the browser after a reload.
+so scaling never fringes the pieces. When an image loads only the image
+draws: the glyph hides behind it, the holder fills exactly its own
+square so the image aligns to the square instead of spilling over into
+the next one, and the unicode glyphs stay as the fallback when an image
+is missing. Today's filled control overlay is kept. The artwork is
+served uncached with the client and versions with it, so new art reaches
+the browser after a reload.
 
 Covered by: tests/board_art.test.ts. The game view screenshot shows the
 artwork instead of a unit test.
