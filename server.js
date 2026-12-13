@@ -19,6 +19,7 @@ const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
   ".wasm": "application/wasm",
   ".txt": "text/plain; charset=utf-8",
   ".onnx": "application/octet-stream",
@@ -44,6 +45,14 @@ function resolveFile(url) {
     if (!normalized.startsWith(root)) return null;
     return normalized;
   }
+  // REQ: board_artwork - the board frame and the split piece images.
+  const imageMatch = /^\/images\/([A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.png)$/.exec(url);
+  if (imageMatch) {
+    const normalized = path.normalize(path.join("public", "images", imageMatch[1]));
+    const root = path.join("public", "images") + path.sep;
+    if (!normalized.startsWith(root)) return null;
+    return normalized;
+  }
   // Engines run on the server since phase 3: the browser loads no engine
   // assets, so /maia and /stockfish are no longer served.
   return null;
@@ -51,20 +60,27 @@ function resolveFile(url) {
 
 // REQ: auto_reload - every served client file, including nested bundles,
 // so any client change produces a new version.
+// REQ: board_artwork - the board and piece artwork versions with the
+// client, so new art reaches the browser after a reload.
 function clientFiles() {
   const out = ["index.html", "styles.css"];
-  const walk = (dir, prefix) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name < b.name ? -1 : 1,
-    )) {
+  const walk = (dir, prefix, suffix) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (entry.isDirectory()) {
-        walk(path.join(dir, entry.name), path.join(prefix, entry.name));
-      } else if (entry.name.endsWith(".js")) {
+        walk(path.join(dir, entry.name), path.join(prefix, entry.name), suffix);
+      } else if (entry.name.endsWith(suffix)) {
         out.push(path.join(prefix, entry.name));
       }
     }
   };
-  walk(path.join(__dirname, "public", "js"), path.join("public", "js"));
+  walk(path.join(__dirname, "public", "js"), path.join("public", "js"), ".js");
+  walk(path.join(__dirname, "public", "images"), path.join("public", "images"), ".png");
   return out;
 }
 
