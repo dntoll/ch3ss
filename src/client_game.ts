@@ -31,6 +31,7 @@ import {
   renderAdaptiveNote,
   renderBoard,
   renderCaptured,
+  renderCoachGoal,
   renderConfirm,
   renderEngineHints,
   renderEvalGraph,
@@ -42,7 +43,15 @@ import {
   renderVersion,
   statusText,
 } from "./view.ts";
-import type { BoardArrow, ConfirmDialog, DocumentLike, ElementLike } from "./view.ts";
+import type {
+  BoardArrow,
+  CoachBoardMark,
+  CoachMarkClick,
+  ConfirmDialog,
+  DocumentLike,
+  ElementLike,
+} from "./view.ts";
+import { nextCoachMarkId } from "./coach_marks.ts";
 
 export type ThinSender = (action: ServerAction) => Promise<ServerSession | null>;
 
@@ -290,6 +299,28 @@ export function startClientGame(
   let coachThinking: null | "player" | "coach" = null;
   const isCoachGame = (): boolean =>
     (game as unknown as { readonly coachGame?: unknown }).coachGame === true;
+
+  // REQ: coach_game - the single active coach-text marking: one click
+  // replaces the previous marking with the chip's own color, and
+  // clicking the active chip again clears it. Local view state only.
+  let activeCoachMarkKey: string | null = null;
+  let activeCoachMark: CoachBoardMark | null = null;
+  const onCoachMark = (mark: CoachMarkClick): void => {
+    const next = nextCoachMarkId(activeCoachMarkKey, mark.key);
+    activeCoachMarkKey = next;
+    activeCoachMark = next === null ? null : { squares: mark.squares, color: mark.color };
+    render();
+  };
+
+  interface CoachOpeningGoal {
+    readonly familyName: string;
+    readonly lineKey: string;
+    readonly sans: readonly string[];
+    readonly helpText: string;
+  }
+  const coachGoalOf = (): CoachOpeningGoal | null =>
+    (game as unknown as { readonly coachOpeningGoal?: CoachOpeningGoal | null }).coachOpeningGoal ??
+    null;
 
   // REQ: stockfish_engine, maia_engine - every computer reply is computed
   // on the server, whatever the opponent.
@@ -562,6 +593,7 @@ export function startClientGame(
       animation: flight,
       lastMove: game.lastMove,
       control: counts,
+      coachMark: activeCoachMark,
       arrows,
       hanging: game.showHanging ? analysis.hanging[perspective] : [],
       overloaded: game.showOverload ? analysis.overload[perspective].map((o) => o.piece) : [],
@@ -687,7 +719,15 @@ export function startClientGame(
     if (options?.practiceNoteElement) {
       // REQ: opening_knowledge - the drill status line under the
       // opening name. Rendering only: the server owns the drill.
-      renderPracticeNote(options.practiceNoteElement, game.practice);
+      // REQ: coach_game - without a drill, a coach game shows the
+      // book opening goal to play towards during the first moves.
+      if (game.practice !== null) {
+        renderPracticeNote(options.practiceNoteElement, game.practice);
+      } else if (isCoachGame()) {
+        renderCoachGoal(options.practiceNoteElement, coachGoalOf(), game.past.length);
+      } else {
+        options.practiceNoteElement.textContent = "";
+      }
     }
     if (options?.drillAbortElement) {
       // REQ: opening_knowledge - the abort button shows only during
@@ -771,6 +811,7 @@ export function startClientGame(
                   : null),
             }
           : { stockfish: null, maia: null, coach: null, feedback: null },
+        { onMark: onCoachMark, activeKey: activeCoachMarkKey },
       );
     }
     if (options?.autoFlipElement) {
@@ -1091,8 +1132,11 @@ export function startClientGame(
   // the server owns the orientation, then the game screen shows.
   const afterNewGame = (answer: ServerSession | null): void => {
     if (answer === null || !adoptAnswer(answer)) return;
-    // REQ: coach_game - a new game cancels any pending coach thought.
+    // REQ: coach_game - a new game cancels any pending coach thought
+    // and clears the coach-text board marking.
     coachThinking = null;
+    activeCoachMarkKey = null;
+    activeCoachMark = null;
     // REQ: flip_board - a new computer game opens from the human's
     // side: the server owns the fresh orientation, not the stale
     // client view. Auto turn is untouched.

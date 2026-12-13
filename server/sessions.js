@@ -1392,67 +1392,14 @@ function createStore(dbPath, overrides = {}) {
     return null;
   }
 
-  // REQ: coach_game - the chosen training opening played onto a fresh
-  // board: each SAN of the picked line is matched against the legal
-  // moves (normalized, like the book) and applied in order, so the
-  // game starts from the line the model picked for the player's
-  // weaknesses. A line that no longer matches legal play leaves the
-  // standard position rather than breaking the game start.
-  function applyCoachLine(fresh, modules, lineKey, candidates) {
-    if (lineKey === null || lineKey === undefined) return fresh;
-    const sans =
-      (candidates ?? []).find((entry) => entry.lineKey === lineKey)?.sans ?? [];
-    if (sans.length === 0) return fresh;
-    let lined = fresh;
-    for (const expected of sans) {
-      let legal = [];
-      try {
-        legal = modules.model.allLegalMoves(
-          lined.board,
-          lined.turn,
-          lined.enPassantTarget,
-          lined.castlingRights,
-        );
-      } catch {
-        return fresh;
-      }
-      let found = null;
-      for (const move of legal) {
-        let name;
-        try {
-          name = modules.san.toSan(
-            lined.board,
-            move,
-            lined.enPassantTarget,
-            lined.castlingRights,
-          );
-        } catch {
-          continue;
-        }
-        if (openingsModule.normalizeSan(name) === openingsModule.normalizeSan(expected)) {
-          found = move;
-          break;
-        }
-      }
-      if (found === null) return fresh;
-      lined = modules.controller.advanceAfterMove(
-        lined,
-        found.fromFile,
-        found.fromRow,
-        found.toFile,
-        found.toRow,
-      );
-      if (lined.status !== "playing") break;
-    }
-    return lined;
-  }
-
   // REQ: coach_game - starting a training game asks the model for the
   // human's color, the training opening and the focus, reading the
   // player profile and the adaptive level. An LLM failure blocks the
-  // mode instead of starting a game. The picked opening line is played
-  // onto the board; without a line the game starts from the standard
-  // position.
+  // mode instead of starting a game. The game always starts from the
+  // standard position: the picked book line stays a visible goal to
+  // play towards, with a help text for the next opening move. The
+  // offered lines are adapted to the player's level (shorter lines
+  // for beginners).
   async function coachSetupGame(id, modules, state, picks) {
     const candidates = [];
     try {
@@ -1473,9 +1420,17 @@ function createStore(dbPath, overrides = {}) {
       // An unreadable book just leaves no candidates.
     }
     const profile = profiler.getProfile();
+    const rating = profile?.ratingEstimate?.rating ?? picks.maiaRating;
+    const level = picks.aiLevel;
+    let offered = candidates;
+    try {
+      offered = coachModule.filterCoachCandidates(candidates, level, rating);
+    } catch {
+      offered = candidates;
+    }
     let setup;
     try {
-      setup = await coach.setup({ sessionId: id, profile, candidates });
+      setup = await coach.setup({ sessionId: id, profile, candidates: offered.length > 0 ? offered : candidates });
     } catch (error) {
       if (error?.code) throw error;
       fail("UNAVAILABLE", "coach is unavailable");
@@ -1483,15 +1438,40 @@ function createStore(dbPath, overrides = {}) {
     picks.humanColor = setup.humanColor;
     const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);
     const fresh = modules.controller.startNewGame(state, picks, adaptiveStart);
-    const opened = applyCoachLine(fresh, modules, setup.lineKey, candidates);
-    const rating = profile?.ratingEstimate?.rating ?? picks.maiaRating;
+    const goal =
+      setup.lineKey === null || setup.lineKey === undefined
+        ? null
+        : buildCoachOpeningGoal(setup.lineKey, offered.length > 0 ? offered : candidates, setup.humanColor);
     return {
-      ...opened,
+      ...fresh,
       coachGame: true,
       coachFocus: setup.focus ?? "",
       coachLineKey: setup.lineKey,
+      coachOpeningGoal: goal,
       coachNote: `Coach – träningsläge, spelar på din nivå (cirka ${rating}).`,
       coachLayers: null,
+    };
+  }
+
+  // REQ: coach_game - the opening goal to play towards: the family name
+  // comes from the opening book (never free text), plus the full line
+  // and a help text naming the player's next opening move.
+  function buildCoachOpeningGoal(lineKey, candidates, humanColor) {
+    const found = (candidates ?? []).find((entry) => entry.lineKey === lineKey) ?? null;
+    if (found === null) return null;
+    const sans = Array.isArray(found.sans)
+      ? found.sans
+      : String(lineKey).split(" ").filter((san) => san.length > 0);
+    if (sans.length === 0) return null;
+    const humanIsWhite = humanColor !== "black";
+    const nextIndex = humanIsWhite ? 0 : 1;
+    const nextMove = sans.length > nextIndex ? sans[nextIndex] : sans[sans.length - 1];
+    const familyName = typeof found.familyName === "string" ? found.familyName : lineKey;
+    return {
+      lineKey,
+      familyName,
+      sans,
+      helpText: `Öppningsmål: ${familyName} (${sans.join(" ")}). Din hjälp: sikta på ${nextMove} som nästa öppningsdrag.`,
     };
   }
 
@@ -1761,6 +1741,7 @@ function createStore(dbPath, overrides = {}) {
       coachFocus: state.coachFocus ?? null,
       coachNote: state.coachNote ?? null,
       coachLineKey: state.coachLineKey ?? null,
+      coachOpeningGoal: state.coachOpeningGoal ?? null,
       feedbackText: keptFeedbackText,
       feedbackFen: keptFeedbackFen,
       feedbackIsDemo: hadFeedback !== null ? hadFeedback.fake : feedback?.fake === true,
@@ -1872,6 +1853,7 @@ function createStore(dbPath, overrides = {}) {
                 coachFocus: state.coachFocus ?? null,
                 coachNote: state.coachNote ?? null,
                 coachLineKey: state.coachLineKey ?? null,
+                coachOpeningGoal: state.coachOpeningGoal ?? null,
                 coachLayers: null,
               };
             }

@@ -47,7 +47,8 @@ import type { ProfilePayload, ServerAction } from "./session_client.ts";
 import { findThreats } from "./analysis/threats.ts";
 import { viewPrefsOf } from "./view_prefs.ts";
 import { renderAdaptiveNote, renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderProfile, renderStatus, renderVersion, statusText } from "./view.ts";
-import type { BoardArrow, DocumentLike, ElementLike } from "./view.ts";
+import type { BoardArrow, CoachBoardMark, CoachMarkClick, DocumentLike, ElementLike } from "./view.ts";
+import { nextCoachMarkId } from "./coach_marks.ts";
 
 export type GameMode = "two-player" | "vs-computer";
 
@@ -1563,6 +1564,11 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       },
     );
   };
+  // REQ: coach_game - the single active coach-text marking: one click
+  // replaces the previous marking with the chip's own color, and
+  // clicking the active chip again clears it. Local view state only.
+  let activeCoachMarkKey: string | null = null;
+  let activeCoachMark: CoachBoardMark | null = null;
   const render = (): void => {
     const checkedKing = state.inCheck ? findKing(state.board, state.turn) : null;
     // REQ: control_hints, smart_hints - hints always use the human's point
@@ -1576,6 +1582,14 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       : state.smartHints
         ? smartControlCounts(state.board, perspective)
         : rawControlCounts(state.board, perspective);
+    // REQ: coach_game - clicking a coach-text chip replaces the board
+    // marking; clicking it again clears it.
+    const onCoachMark = (mark: CoachMarkClick): void => {
+      const next = nextCoachMarkId(activeCoachMarkKey, mark.key);
+      activeCoachMarkKey = next;
+      activeCoachMark = next === null ? null : { squares: mark.squares, color: mark.color };
+      render();
+    };
     // REQ: hint_layers - pins, hanging pieces, and best-capture arrows.
     // Each layer renders on its own switch, independently of Hints;
     // diff arrows join while hovering.
@@ -1616,6 +1630,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       animation: flight,
       lastMove: state.lastMove,
       control: counts,
+      coachMark: activeCoachMark,
       arrows,
       hanging:
         state.showHanging
@@ -1769,6 +1784,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
                 : null,
             }
           : { stockfish: null, maia: null, coach: null, feedback: null },
+        { onMark: onCoachMark, activeKey: activeCoachMarkKey },
       );
     }
     if (options?.autoFlipElement) {

@@ -1332,10 +1332,10 @@ function createCoach({ provider = null, logPath = null } = {}) {
 }
 
 // REQ: coach_game - the board layers the coach may light automatically
-// with its comments. "control" is the requirement's name for the control
-// tints and means the same as "hints". Unknown names from the model are
-// dropped.
-const COACH_LAYERS = ["hints", "control", "pins", "hanging", "threats", "overload"];
+// with its comments. The whole-board control tints (hints/control) are
+// never lit by the coach, so they are not offered and are always
+// dropped. Unknown names from the model are dropped too.
+const COACH_LAYERS = ["pins", "hanging", "threats", "overload"];
 
 // REQ: coach_game - the setup prompt for the model: the profile rating
 // and clean moves, the candidate opening lines to choose from, and the
@@ -1412,7 +1412,8 @@ function buildMovePrompt(input) {
     "Ditt uppdrag: undervisa fritt efter spelarens drag och före ditt eget, som en naturlig monolog i två steg. Steg 1 (kommentaren om spelarens drag) står redan på skärmen och skrivs aldrig om; det här är steg 2 som fortsätter samma monolog med frihet i formulering och pedagogik.",
     "Kommentera ditt eget drag i jag-form direkt till spelaren (du): vad JAG spelade och varför, till exempel Jag spelade e5 för att ta plats i centrum, se upp för d4. Spelaren är alltid du för dig.",
     "Svara på svenska med svensk notation (S för springare, L för löpare, T för torn, D för dam, K för kung; rutor som e4 oförändrade).",
-    "Brädlager (hints, control, pins, hanging, threats, overload) är dina fria undervisningsmedel: tänd lager bara när du bedömer att det hjälper spelaren att se det du kommenterar, annars lämna listan tom.",
+    "Brädlager (pins, hanging, threats, overload) är dina fria undervisningsmedel: tänd lager bara när du bedömer att det hjälper spelaren att se det du kommenterar, annars lämna listan tom. Tänd aldrig hints eller control: ingen helbrädesfärgning med siffror.",
+
     "",
     "# Ställningen",
     `Ställning (FEN): ${input.fen}`,
@@ -1432,7 +1433,7 @@ function buildMovePrompt(input) {
   lines.push(
     "",
     "# Svar",
-    'Svara med exakt JSON och ingenting annat: {"from": "från-ruta, till exempel e7", "to": "till-ruta, till exempel e5", "comment": "kort kommentar i jag-form om ditt eget drag, till exempel Jag spelade e5 för att ta plats i centrum", "watch": "vad du (spelaren) bör se upp för härnäst", "layers": ["valfria brädlager av hints, control (samma kontrolltoningar som hints), pins, hanging, threats, overload"]}.',
+    'Svara med exakt JSON och ingenting annat: {"from": "från-ruta, till exempel e7", "to": "till-ruta, till exempel e5", "comment": "kort kommentar i jag-form om ditt eget drag, till exempel Jag spelade e5 för att ta plats i centrum", "watch": "vad du (spelaren) bör se upp för härnäst", "layers": ["valfria brädlager av pins, hanging, threats, overload"]}.',
   );
   return lines.join("\n");
 }
@@ -1465,16 +1466,50 @@ function parseMoveAnswer(answer, candidates) {
 }
 
 // REQ: coach_game - the coach's layer names as board toggles, so the
-// server lights the same hints the coach comments on.
+// server lights the same hints the coach comments on. The whole-board
+// control tints stay off: legacy hints/control names map to false.
 function coachLayersToToggles(layers) {
   const set = new Set(Array.isArray(layers) ? layers : []);
   return {
-    hints: set.has("hints") || set.has("control"),
+    hints: false,
     showPins: set.has("pins"),
     showHanging: set.has("hanging"),
     showThreats: set.has("threats"),
     showOverload: set.has("overload"),
   };
+}
+
+// REQ: coach_game - level-adapted opening candidates: beginners meet
+// short lines while advanced players may meet long ones. Unknown or
+// missing levels fall back to medium. An empty result keeps the
+// shortest line so the coach always has a book goal to suggest.
+function filterCoachCandidates(candidates, level, rating) {
+  const list = Array.isArray(candidates) ? candidates.filter((entry) => entry && typeof entry.lineKey === "string") : [];
+  if (list.length === 0) return [];
+  const numericLevel = Number(level);
+  const numericRating = Number(rating);
+  let maxPlies;
+  if (Number.isFinite(numericRating)) {
+    if (numericRating < 900) maxPlies = 2;
+    else if (numericRating < 1200) maxPlies = 4;
+    else if (numericRating < 1600) maxPlies = 6;
+    else maxPlies = Number.POSITIVE_INFINITY;
+  } else if (Number.isFinite(numericLevel)) {
+    if (numericLevel <= 1) maxPlies = 2;
+    else if (numericLevel === 2) maxPlies = 4;
+    else if (numericLevel === 3) maxPlies = 6;
+    else maxPlies = Number.POSITIVE_INFINITY;
+  } else {
+    maxPlies = 6;
+  }
+  const sansLength = (entry) => (Array.isArray(entry.sans) ? entry.sans.length : String(entry.lineKey).split(" ").filter(Boolean).length);
+  const fitting = list.filter((entry) => sansLength(entry) <= maxPlies);
+  if (fitting.length > 0) return fitting;
+  let shortest = list[0];
+  for (const entry of list) {
+    if (sansLength(entry) < sansLength(shortest)) shortest = entry;
+  }
+  return [shortest];
 }
 
 module.exports = {
@@ -1486,6 +1521,7 @@ module.exports = {
   parseSetupAnswer,
   parseMoveAnswer,
   coachLayersToToggles,
+  filterCoachCandidates,
   filterFeedbackFacts,
   swedishFreeText,
   createCoach,
