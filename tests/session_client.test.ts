@@ -5,12 +5,17 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   SESSION_ID_KEY,
+  SERVER_OFFLINE_TEXT,
+  STORAGE_BLOCKED_TEXT,
   checkForUpdate,
+  createMemoryStorage,
   ensureServerSession,
   ensureSessionId,
   fetchEngineAnalysis,
   fetchSessionState,
+  isStorageAvailable,
   postSessionAction,
+  resolveBootBanner,
   startServerSession,
 } from "../src/session_client.ts";
 import type { GameState } from "../src/controller.ts";
@@ -171,6 +176,51 @@ describe("engine analysis fetch", () => {
       await postSessionAction(ok as typeof fetch, "id", { type: "undo" }),
       null,
     );
+  });
+});
+
+// REQ: storage_banner - blocked browser storage must not look like a
+// server outage: the boot still reaches the server, and the banner names
+// storage (allow storage or leave private mode) instead of the server.
+// The server text stays reserved for actual request failures.
+describe("storage outage banner", () => {
+  const throwingStorage = {
+    getItem: (): never => {
+      throw new Error("storage blocked");
+    },
+    setItem: (): never => {
+      throw new Error("storage blocked");
+    },
+    removeItem: (): never => {
+      throw new Error("storage blocked");
+    },
+  };
+
+  it("reaches the server even when storage throws", async () => {
+    const id = "123e4567-e89b-42d3-a456-426614174000";
+    const fetchStub = async (): Promise<Response> =>
+      new Response(JSON.stringify({ id, state: fakeState() }), { status: 201 });
+    const session = await ensureServerSession(fetchStub as typeof fetch, throwingStorage);
+    assert.equal(session?.id, id);
+  });
+
+  it("detects blocked storage without touching the server", () => {
+    assert.equal(isStorageAvailable(throwingStorage), false);
+    assert.equal(isStorageAvailable(makeStorage().storage), true);
+    assert.equal(isStorageAvailable(createMemoryStorage()), true);
+  });
+
+  it("names storage when the boot succeeds without storage, and the server only when the boot fails", () => {
+    assert.equal(resolveBootBanner({ booted: true, storageAvailable: false }), "storage");
+    assert.equal(resolveBootBanner({ booted: false, storageAvailable: true }), "server");
+    assert.equal(resolveBootBanner({ booted: true, storageAvailable: true }), null);
+    assert.equal(resolveBootBanner({ booted: false, storageAvailable: false }), "server");
+  });
+
+  it("uses a storage text that names storage and private mode", () => {
+    assert.notEqual(STORAGE_BLOCKED_TEXT, SERVER_OFFLINE_TEXT);
+    assert.match(STORAGE_BLOCKED_TEXT, /lagring/i);
+    assert.match(STORAGE_BLOCKED_TEXT, /privat/i);
   });
 });
 
