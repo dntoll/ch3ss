@@ -1,4 +1,5 @@
 import { BOARD_SIZE, FILES, isOnBoard } from "./model.ts";
+import { parseCoachMarks } from "./coach_marks.ts";
 import type { PracticeState } from "./controller.ts";
 import type {
   Board,
@@ -62,12 +63,18 @@ export interface DiffMarks {
   readonly threats: readonly string[];
 }
 
+export interface CoachBoardMark {
+  readonly squares: readonly string[];
+  readonly color: string;
+}
+
 export interface RenderOptions {
   readonly selected?: Position | null;
   readonly legalTargets?: readonly Position[];
   readonly check?: Position | null;
   readonly orientation?: Color;
   readonly control?: ControlHints | null;
+  readonly coachMark?: CoachBoardMark | null;
   readonly animation?: readonly Move[] | null;
   readonly arrows?: readonly BoardArrow[];
   readonly hanging?: readonly string[];
@@ -274,27 +281,82 @@ export interface EngineHintTexts {
   readonly feedback?: string | null;
 }
 
+export interface CoachMarkClick {
+  readonly squares: readonly string[];
+  readonly color: string;
+  readonly key: string;
+}
+
+// REQ: coach_game - the click wiring for coach-text chips: forwarded to
+// the caller with the mark's squares and color. The caller owns the
+// single active marking; the view only mirrors it.
+export interface CoachMarkHooks {
+  readonly onMark: (mark: CoachMarkClick) => void;
+  readonly activeKey: string | null;
+}
+
 export function renderEngineHints(
   element: ElementLike,
   doc: DocumentLike,
   hints: EngineHintTexts,
+  coachMarks?: CoachMarkHooks,
 ): void {
   element.innerHTML = "";
-  const rows: [string, string | null][] = [
-    ["engine-hint feedback-hint", hints.feedback ?? null],
-    ["engine-hint coach-hint", hints.coach ?? null],
-    ["engine-hint stockfish-hint", hints.stockfish],
-    ["engine-hint maia-hint", hints.maia],
+  const rows: [string, string | null, boolean][] = [
+    ["engine-hint feedback-hint", hints.feedback ?? null, true],
+    ["engine-hint coach-hint", hints.coach ?? null, true],
+    ["engine-hint stockfish-hint", hints.stockfish, false],
+    ["engine-hint maia-hint", hints.maia, false],
   ];
-  for (const [className, text] of rows) {
+  for (const [className, text, coachText] of rows) {
     if (text === null) continue;
     const row = doc.createElement("div");
     // REQ: coach_game - the thinking spinner rows share the feedback
     // area: a "Coachen tänker…" text gets the thinking class for the
     // CSS spinner. Rendering only, no game logic.
     row.className = text.startsWith("Coachen tänker") ? `${className} thinking` : className;
-    row.textContent = text;
+    if (coachText && coachMarks !== undefined) {
+      renderCoachText(row, doc, text, coachMarks);
+    } else {
+      row.textContent = text;
+    }
     element.appendChild(row);
+  }
+}
+
+// REQ: coach_game - squares, moves and piece-plus-square mentions in the
+// coach text render as clickable chips in the square's own palette
+// color. Rendering only: clicks are forwarded, selection state lives
+// with the caller.
+function renderCoachText(
+  row: ElementLike,
+  doc: DocumentLike,
+  text: string,
+  hooks: CoachMarkHooks,
+): void {
+  const { segments } = parseCoachMarks(text);
+  if (segments.every((segment) => segment.mark === null)) {
+    row.textContent = text;
+    return;
+  }
+  for (const segment of segments) {
+    const mark = segment.mark;
+    if (mark === null) {
+      const plain = doc.createElement("span");
+      plain.textContent = segment.text;
+      row.appendChild(plain);
+      continue;
+    }
+    const chip = doc.createElement("span");
+    chip.className = "coach-chip";
+    chip.textContent = segment.text;
+    chip.setAttribute("data-squares", mark.squares.join(","));
+    chip.style?.setProperty("--coach-chip", mark.color);
+    if (hooks.activeKey === mark.id) chip.setAttribute("data-active", "true");
+    chip.addEventListener("click", () =>
+      hooks.onMark({ squares: [...mark.squares], color: mark.color, key: mark.id }),
+    );
+    row.appendChild(chip);
   }
 }
 
@@ -379,6 +441,10 @@ export function renderBoard(
     lastMoveSquares.add(`${move.fromFile},${move.fromRow}`);
     lastMoveSquares.add(`${move.toFile},${move.toRow}`);
   }
+  // REQ: coach_game - the single active coach-text marking: the clicked
+  // squares glow in the chip's own color. Rendering only.
+  const coachMarked = new Set(options?.coachMark?.squares ?? []);
+  const coachColor = options?.coachMark?.color ?? null;
   const squareRect = container.getBoundingClientRect?.();
   const squareWidth = squareRect === undefined || squareRect === null ? null : squareRect.width / BOARD_SIZE;
   const squareHeight = squareRect === undefined || squareRect === null ? null : squareRect.height / BOARD_SIZE;
@@ -400,6 +466,10 @@ export function renderBoard(
       if (diffLost.has(name)) classes.push("diff-lost");
       if (diffThreats.has(name)) classes.push("diff-threat");
       if (lastMoveSquares.has(`${file},${row}`)) classes.push("last-move");
+      if (coachMarked.has(name)) {
+        classes.push("coach-mark");
+        if (coachColor !== null) square.style?.setProperty("--coach-mark", coachColor);
+      }
       // REQ: control_hints - green where you attack, red where the
       // opponent attacks, split where both do, with attacker counts.
       const ownControl = options?.control?.own[row]?.[file] ?? 0;
@@ -918,6 +988,29 @@ function renderAdaptiveSection(
     section.appendChild(row);
   }
   container.appendChild(section);
+}
+
+// REQ: coach_game - the opening goal to play towards: the book family
+// name plus a help text for the next opening move, shown from the
+// standard position during the first moves. Rendering only: the
+// server owns the goal.
+export interface CoachOpeningGoalView {
+  readonly familyName: string;
+  readonly lineKey: string;
+  readonly sans: readonly string[];
+  readonly helpText: string;
+}
+
+export function renderCoachGoal(
+  element: ElementLike,
+  goal: CoachOpeningGoalView | null,
+  pastPlies: number,
+): void {
+  if (goal === null || pastPlies >= 8) {
+    element.textContent = "";
+    return;
+  }
+  element.textContent = goal.helpText;
 }
 
 // REQ: opening_knowledge - the drill status line in the game: family,

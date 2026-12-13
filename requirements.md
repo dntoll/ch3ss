@@ -1169,12 +1169,16 @@ practice note, profile openings section).
 
 A training mode "Spela mot coachen", started from Öva with one
 `Starta coachparti` button and no selectors (the model picks color,
-opening and moves). The coach
+focus and moves; the opening goal comes from the book). The coach
 reads the player profile and the adaptive rating as its level input.
-At game start the model picks the human's color, the training opening
-(within the opening book after the player's weaknesses) and a learning
-focus; the game notes the picked level, e.g. "Coach – träningsläge,
-spelar på din nivå (cirka 1500)."
+At game start the model picks the human's color and a learning focus
+from level-adapted book lines (shorter lines for beginners); the
+picked opening stays a visible goal to play towards from the standard
+position, e.g. "Öppningsmål: King's Pawn Game (e4 e5). Din hjälp:
+sikta på e4 som nästa öppningsdrag.", shown during the first moves.
+The family name always comes from the opening book, never as free
+text from the model. The game notes the picked level, e.g. "Coach –
+träningsläge, spelar på din nivå (cirka 1500)."
 
 After the player's move the coach teaches freely after that move and
 before its own, as a natural monolog in two steps with freedom in
@@ -1184,11 +1188,19 @@ student's move (coach as "jag", player as "du", never third-person talk
 about an opponent that has not replied yet); step 2 continues the same
 monolog with the coach's reply in first person to the player (Swedish
 jag-form, e.g. "Jag spelade ... för att ..., se upp för ..."). Board
-hints (pins, hanging pieces, threats, overload and control tints) are
+hints (pins, hanging pieces, threats and overload) are
 the coach's free teaching aids: layers light only when the coach
 judges they help the player see what it comments on, otherwise the
 list stays empty, and the client keeps the lit layers instead of
-wiping them with the view setup. The coach waits about two seconds
+wiping them with the view setup. The coach never lights the
+whole-board control tints (hints/control): no whole-board coloring
+with numbers. Every square the coach names in its text is a clickable
+chip in the square's own color from a small palette with readable
+contrast; a named move lights its from and to squares in the move's
+color; piece plus square lights only that square; a bare piece with
+no square gets no chip. Clicking a chip marks the same squares on
+the board in the same color; one click replaces the previous
+marking, and clicking the active chip again clears it. The coach waits about two seconds
 (`COACH_MOVE_DELAY_MS`, default 2000), then answers with one of the
 engines' or the opening book's moves on the player's level and what
 the player should watch for. Feedback reads chronologically: first the
@@ -1215,7 +1227,8 @@ mission plus freedom and layers only when helpful, first-step mission
 without a fixed question or third-person opponent, strict answer
 parsing, Swedish free-text notation), tests/thin_client.test.ts
 (coach layers survive adoption), tests/coach_game.test.js (LLM-chosen color and
-level note, adaptive level baked in, reply with both comments and hint
+level note, adaptive level baked in, standard position with the book
+opening as a goal, reply with both comments and hint
 layers, Swedish notation and opening mention, two-step coachComment
 without overwriting the first step, training separation from profile
 and adaptive record, undo for learning, blocked reply and setup while
@@ -1223,4 +1236,8 @@ the model is down, rejected coach opponent in new games and settings
 patches with 410 for stored legacy coach games, real coach with an
 injected provider),
 tests/hints.test.ts (chronological feedback-before-coach order),
+tests/coach_no_smart_hints.test.js (hints/control dropped, never offered),
+tests/coach_marks.test.ts (square/move/piece-square parsing),
+tests/coach_opening_goal.test.js (goal from standard position, level-adapted lines),
+tests/coach_view.test.ts (chips, board marking, goal row),
 tests/requirements.test.js (the documented name resolves).

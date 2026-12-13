@@ -131,6 +131,14 @@ body {
   outline-offset: -3px;
 }
 
+/* REQ: coach_game - the board marking for a clicked coach-text chip:
+   a solid outline in the chip's own color, later in the file than the
+   layer outlines so the active marking wins where they overlap. */
+.square.coach-mark {
+  outline: 3px solid var(--coach-mark, #ffd54a);
+  outline-offset: -3px;
+}
+
 /* REQ: diff_preview - control swings and new threats of the hovered move. */
 .square.diff-gain {
   outline: 3px solid #2ea043;
@@ -554,6 +562,26 @@ section#screen-menu {
 .engine-hint {
   color: #f7f7f7;
   min-height: 1.5em;
+}
+
+/* REQ: coach_game - clickable square and move mentions in the coach
+   text: the chip carries the square's own palette color as background
+   with white text, readable in both light and dark mode; the active
+   chip (mirrored on the board) gets an underline. */
+.coach-chip {
+  display: inline-block;
+  padding: 0 6px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background-color: var(--coach-chip, #1b6fd0);
+  color: #ffffff;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.coach-chip[data-active="true"] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* REQ: coach_game - small spinner in front of the "Coachen tänker…"

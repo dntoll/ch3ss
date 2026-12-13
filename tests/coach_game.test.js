@@ -181,7 +181,7 @@ describe("coach game", () => {
     }
   });
 
-  it("plays the chosen training opening onto the board", async () => {
+  it("starts from the standard position with the chosen book opening as a goal", async () => {
     const withLine = createStore(path.join(dir, "line.db"), {
       engines: stubEngines(),
       openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
@@ -206,14 +206,16 @@ describe("coach game", () => {
       const body = JSON.parse(res.body);
       const state = body.state;
       assert.equal(state.coachLineKey, "e4 e5");
-      assert.equal(state.past.length, 2);
-      assert.equal(state.lastMoveSan, "e5");
+      assert.equal(state.past.length, 0);
       assert.equal(state.turn, "white");
-      assert.equal(state.board[4][4]?.type, "pawn");
-      assert.equal(state.board[4][4]?.color, "white");
-      assert.equal(state.board[3][4]?.type, "pawn");
-      assert.equal(state.board[3][4]?.color, "black");
-      assert.equal(body.opening, "C20 · King's Pawn Game");
+      assert.equal(state.board[6][4]?.type, "pawn");
+      assert.equal(state.board[6][4]?.color, "white");
+      assert.equal(state.board[1][4]?.type, "pawn");
+      assert.equal(state.board[1][4]?.color, "black");
+      assert.ok(state.coachOpeningGoal, "goal object exists");
+      assert.equal(state.coachOpeningGoal.lineKey, "e4 e5");
+      assert.match(state.coachOpeningGoal.familyName ?? "", /King's Pawn Game/);
+      assert.match(state.coachOpeningGoal.helpText ?? "", /e4/);
     } finally {
       withLine.close();
     }

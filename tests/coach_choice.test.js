@@ -102,19 +102,19 @@ describe("coach move prompt", () => {
     });
   });
 
-  it("keeps the control layer as control tints", () => {
+  it("drops legacy hints/control layers so the board never tints whole-board", () => {
     const answer =
       '{"from": "e7", "to": "e5", "comment": "Jag tar centrum.", ' +
-      '"watch": "Titta på e5-bonden.", "layers": ["control"]}';
+      '"watch": "Titta på e5-bonden.", "layers": ["control", "hints", "pins"]}';
     assert.deepEqual(coach.parseMoveAnswer(answer, moves), {
       from: "e7",
       to: "e5",
       comment: "Jag tar centrum.",
       watch: "Titta på e5-bonden.",
-      layers: ["control"],
+      layers: ["pins"],
     });
-    assert.deepEqual(coach.coachLayersToToggles(["control"]), {
-      hints: true,
+    assert.deepEqual(coach.coachLayersToToggles(["control", "hints"]), {
+      hints: false,
       showPins: false,
       showHanging: false,
       showThreats: false,
