@@ -203,6 +203,39 @@ function pieceName(colorIndex, typeIndex) {
   return `${COLORS[colorIndex]}-${TYPES[typeIndex]}.png`;
 }
 
+// REQ: board_artwork - the sheet pieces are not on an even grid, so the
+// columns split at the empty gaps between pieces (no visible pixel in any
+// row) instead of at even widths; an even split would cut into neighbors
+// and bake their slivers into the piece. Expects one interior gap per
+// piece boundary and fails clearly otherwise.
+function columnSplits(image) {
+  const emptyRuns = [];
+  let start = -1;
+  for (let x = 0; x <= image.width; x++) {
+    let seen = false;
+    for (let y = 0; y < image.height && x < image.width; y++) {
+      if (image.pixels[(y * image.width + x) * 4 + 3] > 8) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen && x < image.width) {
+      if (start < 0) start = x;
+    } else if (start >= 0) {
+      emptyRuns.push([start, x - 1]);
+      start = -1;
+    }
+  }
+  const interior = emptyRuns.filter(([from, to]) => from > 0 && to < image.width - 1);
+  if (interior.length !== TYPES.length - 1) {
+    throw new Error(`board_artwork: sheet needs ${TYPES.length - 1} gaps, found ${interior.length}`);
+  }
+  const edges = [0];
+  for (const [from, to] of interior) edges.push(Math.floor((from + to) / 2) + 1);
+  edges.push(image.width);
+  return edges;
+}
+
 function main() {
   ensureFile(BOARD_FILE, attachmentCandidates(/1000045865\.png$/));
   const sheet =
@@ -218,16 +251,23 @@ function main() {
     return 1;
   }
   const image = decodePng(sheet);
-  if (image.width % TYPES.length !== 0 || image.height % COLORS.length !== 0) {
-    console.error(`board_artwork: sheet ${image.width}x${image.height} does not split 6x2`);
+  if (image.height % COLORS.length !== 0) {
+    console.error(`board_artwork: sheet ${image.width}x${image.height} does not split into ${COLORS.length} rows`);
     return 1;
   }
-  const cellWidth = image.width / TYPES.length;
   const cellHeight = image.height / COLORS.length;
+  let edges;
+  try {
+    edges = columnSplits(image);
+  } catch (error) {
+    console.error(error.message);
+    return 1;
+  }
   fs.mkdirSync(PIECES_DIR, { recursive: true });
   for (let color = 0; color < COLORS.length; color++) {
     for (let type = 0; type < TYPES.length; type++) {
-      const box = cleanCell(image, type * cellWidth, color * cellHeight, cellWidth, cellHeight);
+      const left = edges[type];
+      const box = cleanCell(image, left, color * cellHeight, edges[type + 1] - left, cellHeight);
       const out = path.join(PIECES_DIR, pieceName(color, type));
       fs.writeFileSync(out, encodePng(image, box.left, box.top, box.width, box.height));
     }
@@ -240,4 +280,4 @@ if (require.main === module) {
   process.exitCode = main();
 }
 
-module.exports = { main, decodePng, encodePng, cleanCell };
+module.exports = { main, decodePng, encodePng, cleanCell, columnSplits };

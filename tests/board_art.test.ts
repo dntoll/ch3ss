@@ -15,6 +15,9 @@ const require = createRequire(import.meta.url);
 const server = require("../server.js") as {
   resolveFile: (url: string) => string | null;
 };
+const splitter = require("../tools/build_board_art.cjs") as {
+  decodePng: (file: string) => { width: number; height: number; pixels: Buffer };
+};
 
 interface FakeEl extends ElementLike {
   children: FakeEl[];
@@ -42,6 +45,9 @@ function makeFakeElement(): FakeEl {
     },
     setAttribute(name: string, value: string) {
       el.attrs[name] = value;
+    },
+    removeAttribute(name: string) {
+      delete el.attrs[name];
     },
     addEventListener(type: string, listener: () => void) {
       (el.listeners[type] ??= []).push(listener);
@@ -105,6 +111,19 @@ describe("board pieces as images", () => {
     assert.ok(img.listeners["error"]?.length > 0, "missing images fall back to the glyph");
   });
 
+  it("draws only the image once it loads and restores the glyph on error", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    const square = container.children.find((sq) => sq.attrs["data-square"] === "a8")!;
+    const span = pieceSpan(square)!;
+    const img = span.children.find((child) => child.attrs["src"] !== undefined)!;
+    assert.ok(img.listeners["load"]?.length > 0, "loaded images hide the glyph underneath");
+    for (const listener of img.listeners["load"]!) listener();
+    assert.equal(span.attrs["data-has-img"], "true");
+    for (const listener of img.listeners["error"]!) listener();
+    assert.equal(span.attrs["data-has-img"], undefined);
+  });
+
   it("shows captured pieces as images with the same fallback", () => {
     const element = makeFakeElement();
     renderCaptured(element, fakeDoc, {
@@ -133,6 +152,16 @@ describe("board pieces as images", () => {
     assert.match(css, /\.piece-img\s*\{[^}]*object-fit\s*:\s*contain/);
   });
 
+  it("fits each board piece to its own square and hides the glyph behind a loaded image", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const holder = css.match(/#board\s+\.piece\s*\{([^}]*)\}/);
+    assert.ok(holder, "#board .piece rule exists");
+    assert.match(holder[1], /width\s*:\s*100%/);
+    assert.match(holder[1], /height\s*:\s*100%/);
+    assert.match(holder[1], /min-width\s*:\s*0/);
+    assert.match(css, /\.piece\[data-has-img="true"\]\s*\{[^}]*color\s*:\s*transparent/);
+  });
+
   it("keeps today's filled control overlay", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     assert.match(css, /\.square\.controls-own\s*\{[^}]*background-image/);
@@ -157,6 +186,29 @@ describe("built board artwork", () => {
           [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
           `${color}-${type}.png is a PNG`,
         );
+      }
+    }
+  });
+
+  it("trims each piece to its own artwork with a transparent border", () => {
+    for (const color of COLORS) {
+      for (const type of TYPES) {
+        const name = `${color}-${type}.png`;
+        const image = splitter.decodePng(join(process.cwd(), "public", "images", "pieces", name));
+        let opaque = 0;
+        for (let y = 0; y < image.height; y++) {
+          for (let x = 0; x < image.width; x++) {
+            const alpha = image.pixels[(y * image.width + x) * 4 + 3];
+            if (alpha > 8) {
+              opaque++;
+              assert.ok(
+                x > 0 && y > 0 && x < image.width - 1 && y < image.height - 1,
+                `${name} touches its own edge: neighbor spill or clipped artwork`,
+              );
+            }
+          }
+        }
+        assert.ok(opaque > 0, `${name} shows its piece`);
       }
     }
   });

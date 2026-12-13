@@ -115,12 +115,15 @@ body {
   color: #333;
 }
 
+/* REQ: board_artwork - the board image carries the light and dark tiles,
+   so the grid stays transparent: opaque squares would paint over the
+   artwork and hide it. Tints and outlines still draw above. */
 .square.light {
-  background-color: #f0d9b5;
+  background-color: transparent;
 }
 
 .square.dark {
-  background-color: #b58863;
+  background-color: transparent;
 }
 
 /* REQ: select_piece */
@@ -674,6 +677,18 @@ section#screen-menu {
   pointer-events: none;
 }
 
+/* REQ: board_artwork - the holder fills exactly its own square, so the
+   image aligns to the square: it can no longer spill over the edge and
+   be overpainted by the next square. */
+#board .piece {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+
 .piece.black {
   color: #141414;
 }
@@ -681,6 +696,14 @@ section#screen-menu {
 .piece.white {
   color: #f7f7f7;
   text-shadow: 0 0 3px #000, 0 0 1px #000;
+}
+
+/* REQ: board_artwork - once the image loads only the image draws: the
+   glyph text turns invisible but stays in place as the fallback when
+   the image is missing. After the piece-color rules, so hiding wins. */
+.piece[data-has-img="true"] {
+  color: transparent;
+  text-shadow: none;
 }
 
 /* REQ: piece_size - no red-green tint means room for bigger glyphs; the
