@@ -359,6 +359,45 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: coach_game - a move by the player clears the board marking but
+  // keeps the coach text chips clickable.
+  it("clears the board marking on the player's move but keeps the chips", async () => {
+    const record = await store.get(id);
+    assert.ok(record !== null && record.analysis);
+    const advice = "Bra tänkt med e4.";
+    const container = makeContainer();
+    const engineHints = makeSquare();
+    const withAdvice = (state: typeof record.state, fen: string): typeof record.state =>
+      ({ ...state, coachAdvice: advice, coachFen: fen, coachIsDemo: false }) as typeof record.state;
+    const stop = startClientGame(container, makeDoc(), {
+      sender: async (action: ServerAction): Promise<ServerSession | null> => {
+        calls.push(action);
+        const session = await store.applyAction(id, action);
+        assert.ok(session.analysis);
+        return { id, state: withAdvice(session.state, session.analysis.fen), analysis: session.analysis };
+      },
+      fetchAnalysis: async () => null,
+      initial: { id, state: withAdvice(record.state, record.analysis.fen), analysis: record.analysis },
+      engineHintsElement: engineHints,
+    });
+    await tick();
+    try {
+      const chips = (): FakeSquare[] =>
+        engineHints.children.flatMap((row) => row.children).filter((child) => child.className === "coach-chip");
+      assert.equal(chips().length, 1);
+      chips()[0].click();
+      assert.ok(squareByName(container, "e4").className.includes("coach-mark"));
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      assert.equal(pieceOn(container, "e4"), "white-pawn");
+      assert.ok(!squareByName(container, "e4").className.includes("coach-mark"));
+      assert.equal(chips().length, 1);
+    } finally {
+      stop();
+    }
+  });
+
   it("keeps the last known position when the server cannot be reached", async () => {
     const record = await store.get(id);
     assert.ok(record !== null && record.analysis);

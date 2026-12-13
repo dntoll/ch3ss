@@ -1684,6 +1684,10 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
             flags: moveFlags,
             coachShown,
           };
+          // REQ: coach_game - the player's move clears the board marking
+          // at once; the text chips stay clickable.
+          activeCoachMarkKey = null;
+          activeCoachMark = null;
           void sender(action).then((next) => {
             if (next === null) {
               console.warn("server action failed; keeping the last known position");
@@ -1698,7 +1702,16 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           });
           return;
         }
+        // REQ: coach_game - the player's move clears the board marking
+        // at once; the text chips stay clickable.
+        const playedMove =
+          state.selected !== null &&
+          state.legalTargets.some((target) => target.file === file && target.row === row);
         state = { ...handleSquareClick(state, file, row), hoverDiff: null };
+        if (playedMove) {
+          activeCoachMarkKey = null;
+          activeCoachMark = null;
+        }
         persist();
         render();
         state = { ...state, animation: null };

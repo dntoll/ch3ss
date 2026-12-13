@@ -84,7 +84,7 @@ describe("coach text chips", () => {
     assert.equal(chips[0].attrs["data-squares"], "e5");
   });
 
-  it("lights a named move's from and to squares in one chip", () => {
+  it("lights a named move's from and to squares in one shared mark", () => {
     const box = makeFakeElement();
     renderEngineHints(
       box,
@@ -93,8 +93,9 @@ describe("coach text chips", () => {
       { onMark: () => {}, activeKey: null },
     );
     const chips = chipsIn(box);
-    assert.equal(chips.length, 1);
-    assert.equal(chips[0].attrs["data-squares"], "d3,h7");
+    assert.equal(chips.length, 2);
+    for (const chip of chips) assert.equal(chip.attrs["data-squares"], "d3,h7");
+    assert.equal(chips[0].styles["--coach-chip"], chips[1].styles["--coach-chip"]);
   });
 
   it("leaves engine rows as plain text", () => {

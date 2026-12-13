@@ -44,4 +44,33 @@ describe("parseCoachMarks", () => {
     assert.equal(parsed.marks.length, 1);
     assert.deepEqual(parsed.marks[0].squares, ["e4"]);
   });
+
+  it("lights only the to square of a piece move like Sf3", () => {
+    const parsed = parseCoachMarks("Spela Sf3 nästa gång.");
+    assert.equal(parsed.marks.length, 1);
+    assert.deepEqual(parsed.marks[0].squares, ["f3"]);
+  });
+
+  it("lights only the to square of captures and mating moves", () => {
+    const captured = parseCoachMarks("Sxf3 vinner bonden.");
+    assert.equal(captured.marks.length, 1);
+    assert.deepEqual(captured.marks[0].squares, ["f3"]);
+    const mate = parseCoachMarks("Och Dh7# är matt.");
+    assert.equal(mate.marks.length, 1);
+    assert.deepEqual(mate.marks[0].squares, ["h7"]);
+  });
+
+  it("shares one mark between Dh7 and its d3→h7 explanation", () => {
+    const parsed = parseCoachMarks("Jag spelade Dh7 (dam d3→h7).");
+    assert.equal(parsed.marks.length, 1);
+    assert.deepEqual([...parsed.marks[0].squares].sort(), ["d3", "h7"]);
+    const marked = parsed.segments.filter((segment) => segment.mark !== null);
+    assert.equal(marked.length, 2);
+    assert.ok(marked.every((segment) => segment.mark === parsed.marks[0]));
+  });
+
+  it("ignores ECO codes and other letter-digit text", () => {
+    const parsed = parseCoachMarks("Öppning: C50 · Italian Game.");
+    assert.equal(parsed.marks.length, 0);
+  });
 });

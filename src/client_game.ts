@@ -635,8 +635,12 @@ export function startClientGame(
           // REQ: robustness - immediate feedback: clear the selection and
           // hover preview now instead of letting them linger (and flicker
           // under the mouse) until the server answers.
+          // REQ: coach_game - the player's move clears the board marking
+          // at once; the text chips stay clickable.
           selected = null;
           hoverKey = null;
+          activeCoachMarkKey = null;
+          activeCoachMark = null;
           render();
           void sender({ type: "move", from, to, flags: moveFlags, coachShown }).then((answer) => {
             if (!adoptAnswer(answer)) return;

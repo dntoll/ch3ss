@@ -897,6 +897,49 @@ describe("turning the board", () => {
 });
 
 // REQ: control_hints
+// REQ: coach_game - a move by the player clears the board marking but
+// keeps the coach text chips clickable.
+describe("coach text marks", () => {
+  function chipFor(box: FakeSquare, squares: string): FakeSquare | undefined {
+    return box.children
+      .flatMap((row) => row.children)
+      .find((child) => child.className === "coach-chip" && child.attrs["data-squares"] === squares);
+  }
+
+  it("clears the board marking on the player's move but keeps the chips", async () => {
+    const realFetch = globalThis.fetch;
+    (globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
+      if (typeof url === "string" && url.includes("/hint")) {
+        return { ok: true, json: async () => ({ text: "Bra tänkt med e4.", fake: true }) };
+      }
+      return realFetch(url as string);
+    };
+    const container = makeContainer();
+    const engineHints = makeSquare();
+    const tip = makeSquare();
+    const stop = startGame(container, makeDoc(), {
+      engineHintsElement: engineHints,
+      tipElement: tip,
+      teacherSessionId: "test-session",
+    });
+    try {
+      tip.click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const chip = chipFor(engineHints, "e4");
+      assert.ok(chip, "e4 chip rendered");
+      chip.click();
+      assert.match(squareByName(container, "e4").className, /coach-mark/);
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      assert.doesNotMatch(squareByName(container, "e4").className, /coach-mark/);
+      assert.ok(chipFor(engineHints, "e4"), "e4 chip still clickable");
+    } finally {
+      (globalThis as unknown as { fetch: unknown }).fetch = realFetch;
+      stop();
+    }
+  });
+});
+
 describe("control hints wiring", () => {
   function squareClasses(container: FakeContainer, name: string): string {
     return squareByName(container, name).className;

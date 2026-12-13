@@ -1197,10 +1197,15 @@ whole-board control tints (hints/control): no whole-board coloring
 with numbers. Every square the coach names in its text is a clickable
 chip in the square's own color from a small palette with readable
 contrast; a named move lights its from and to squares in the move's
-color; piece plus square lights only that square; a bare piece with
-no square gets no chip. Clicking a chip marks the same squares on
-the board in the same color; one click replaces the previous
-marking, and clicking the active chip again clears it. The coach waits about two seconds
+color; a piece move naming only the to square (Sf3, captures like
+Sxf3, mates like Dh7#) lights only that square, sharing the pair's
+chip when the same move is also spelled out with both squares (Dh7
+next to "dam d3→h7"); piece plus square lights only that square; a
+bare piece with no square gets no chip. Clicking a chip marks the
+same squares on the board in the same color; one click replaces the
+previous marking, and clicking the active chip again clears it. A
+move by the player clears the board marking at once while the text
+chips stay clickable. The coach waits about two seconds
 (`COACH_MOVE_DELAY_MS`, default 2000), then answers with one of the
 engines' or the opening book's moves on the player's level and what
 the player should watch for. Feedback reads chronologically: first the
@@ -1237,9 +1242,11 @@ patches with 410 for stored legacy coach games, real coach with an
 injected provider),
 tests/hints.test.ts (chronological feedback-before-coach order),
 tests/coach_no_smart_hints.test.js (hints/control dropped, never offered),
-tests/coach_marks.test.ts (square/move/piece-square parsing),
+tests/coach_marks.test.ts (square/move/piece-square/piece-move parsing),
 tests/coach_opening_goal.test.js (goal from standard position, level-adapted lines),
 tests/coach_view.test.ts (chips, board marking, goal row),
+tests/controller.test.ts (player move clears the board marking),
+tests/thin_client.test.ts (player move clears the board marking),
 tests/requirements.test.js (the documented name resolves).
 
 ## built_client_bundle
