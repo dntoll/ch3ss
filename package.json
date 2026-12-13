@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "predev": "npm run build",
+    "prestart": "npm run build",
     "dev": "node --watch server.js",
     "start": "node server.js",
     "build": "node tools/fetch_openings.cjs && esbuild src/main.ts --bundle --format=esm --outfile=public/js/main.js --log-level=error",
