@@ -583,6 +583,24 @@ through the injected fetch so menu and game failures reach the watch),
 tests/client_bundle.test.js (no engine code paths
 that could stall the client).
 
+## storage_banner
+
+Blocked browser storage (denied cookies or storage, private mode) must
+never look like a server outage. The boot probes the storage: when it
+is unavailable the client still creates or resumes the server session
+with an in-memory id, boots the game from the server answer, and shows
+a storage banner naming the remedy (allow storage in the browser or
+leave private mode; the game is not saved between reloads). The server
+banner text stays reserved for actual request failures: a boot with no
+server answer shows only the server text (even when storage is blocked
+too, since the game cannot start without the server), and a later
+dropped server still raises the server banner over the storage one;
+recovering reloads into whichever banner still applies.
+
+Covered by: tests/session_client.test.ts (server reached despite
+throwing storage, storage probe, banner choice for both outages,
+distinct texts naming storage and private mode).
+
 ## coach_feedback
 
 A toggleable feedback row ("Återkoppling efter draget"), rendered as

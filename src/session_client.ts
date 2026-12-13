@@ -233,6 +233,52 @@ export async function startServerSession(
   }
 }
 
+// REQ: storage_banner - the two boot banners. Blocked browser storage
+// (denied cookies, private mode) must never look like a server outage:
+// the server text stays reserved for actual request failures, while the
+// storage text tells the player to allow storage or leave private mode.
+export const SERVER_OFFLINE_TEXT =
+  "Servern svarar inte. Partiet ligger kvar på servern – försöker ansluta igen…";
+export const STORAGE_BLOCKED_TEXT =
+  "Lagringen är blockerad. Tillåt lagring i webbläsaren eller avsluta privat läge – partiet sparas inte mellan omladdningar.";
+
+// REQ: storage_banner - an in-memory stand-in when browser storage is
+// unavailable, so the boot can still reach the server and play.
+export function createMemoryStorage(initial: Record<string, string> = {}): StorageLike {
+  const store: Record<string, string> = { ...initial };
+  return {
+    getItem: (key) => (key in store ? store[key] : null),
+    setItem: (key, value) => void (store[key] = value),
+    removeItem: (key) => void delete store[key],
+  };
+}
+
+// REQ: storage_banner - probe whether the storage actually persists.
+// Accessing the object is not enough: blocked cookies or private mode
+// can throw on write while reads still work.
+export function isStorageAvailable(storage: StorageLike): boolean {
+  const probeKey = "chess-storage-probe";
+  try {
+    storage.setItem(probeKey, "1");
+    storage.removeItem(probeKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// REQ: storage_banner - which banner the boot shows. A reached server
+// with blocked storage names storage; only a failed boot names the
+// server. A failed boot with blocked storage still names the server,
+// since the game cannot start without it.
+export function resolveBootBanner(options: {
+  readonly booted: boolean;
+  readonly storageAvailable: boolean;
+}): "server" | "storage" | null {
+  if (options.booted) return options.storageAvailable ? null : "storage";
+  return "server";
+}
+
 // REQ: server_sessions - boot helper: reuse the stored session id while
 // the server still knows it, otherwise create a fresh server session and
 // store its id. Null means the server is unreachable and the caller boots

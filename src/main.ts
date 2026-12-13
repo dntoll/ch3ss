@@ -9,11 +9,16 @@
 import { startClientGame } from "./client_game.ts";
 import { createReconnect } from "./reconnect.ts";
 import {
+  SERVER_OFFLINE_TEXT,
+  STORAGE_BLOCKED_TEXT,
+  createMemoryStorage,
   ensureServerSession,
   fetchEngineAnalysis,
   fetchSessionState,
   fetchVersion,
+  isStorageAvailable,
   postSessionAction,
+  resolveBootBanner,
 } from "./session_client.ts";
 import type { ServerAction, ServerSession } from "./session_client.ts";
 import type { StorageLike } from "./controller.ts";
@@ -25,11 +30,18 @@ if (container === null) {
 }
 const root: ElementLike = container;
 
-function getStorage(): StorageLike | undefined {
+// REQ: storage_banner - browser storage may be unavailable (blocked
+// cookies or storage, private mode): fall back to memory so the boot can
+// still reach the server, and remember the outage for the banner.
+function getBootStorage(): { storage: StorageLike; storageAvailable: boolean } {
   try {
-    return localStorage;
+    const candidate = localStorage;
+    if (!isStorageAvailable(candidate)) {
+      return { storage: createMemoryStorage(), storageAvailable: false };
+    }
+    return { storage: candidate, storageAvailable: true };
   } catch {
-    return undefined;
+    return { storage: createMemoryStorage(), storageAvailable: false };
   }
 }
 
@@ -38,9 +50,9 @@ function getStorage(): StorageLike | undefined {
 // the top level of the page so it shows on the menus and in the game,
 // and on reconnect the page reloads from the server-owned position, so
 // no game is lost.
+// REQ: storage_banner - the server text is only for actual request
+// failures; blocked storage gets its own text while the game still boots.
 const banner = document.getElementById("conn-banner");
-const OFFLINE_TEXT =
-  "Servern svarar inte. Partiet ligger kvar på servern – försöker ansluta igen…";
 const showBanner = (text: string | null): void => {
   if (banner === null) return;
   if (text === null) {
@@ -62,31 +74,38 @@ function showOffline(): void {
 }
 
 async function boot(): Promise<void> {
-  const storage = getStorage();
+  const { storage, storageAvailable } = getBootStorage();
   let session: ServerSession | null = null;
   try {
-    session = storage ? await ensureServerSession(fetch, storage) : null;
+    session = await ensureServerSession(fetch, storage);
   } catch {
     session = null;
   }
-  if (session === null || session.analysis == null) {
+  const bannerKind = resolveBootBanner({
+    booted: session !== null && session.analysis != null,
+    storageAvailable,
+  });
+  if (bannerKind === "server" || session === null || session.analysis == null) {
     // REQ: server_sessions - without a server answer there is no game to
     // render (the server owns every position); retry until it answers.
     // REQ: robustness - the banner shows even before the first answer,
     // so the menus say plainly that the server cannot be reached.
     showOffline();
-    showBanner(OFFLINE_TEXT);
+    showBanner(SERVER_OFFLINE_TEXT);
     setTimeout(() => void boot(), 5000);
     return;
   }
-  showBanner(null);
+  // REQ: storage_banner - the game boots from the server even with
+  // blocked storage; the banner then names storage instead of the
+  // server, so the version footer and the game recover too.
+  showBanner(bannerKind === "storage" ? STORAGE_BLOCKED_TEXT : null);
   const sessionId = session.id;
   const watch = createReconnect({
     probe: async () =>
       (await fetchSessionState(fetch, sessionId).catch(() => null)) !== null,
-    onDown: () => showBanner(OFFLINE_TEXT),
+    onDown: () => showBanner(SERVER_OFFLINE_TEXT),
     onUp: () => {
-      showBanner(null);
+      showBanner(storageAvailable ? null : STORAGE_BLOCKED_TEXT);
       location.reload();
     },
     pollMs: 5000,
