@@ -109,5 +109,8 @@ export declare function createStore(
     // REQ: opening_names - injected book rows for tests; undefined loads
     // the generated data file, null plays nameless.
     openings?: { byKey: Map<string, { eco: string; name: string }>; onLine: Set<string>; maxLen: number } | null;
+    // REQ: coach_game - injected coach for tests; production uses the
+    // real model-backed coach.
+    coach?: unknown;
   },
 ): SessionStore;

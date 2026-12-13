@@ -1267,6 +1267,35 @@ tests/controller.test.ts (player move clears the board marking),
 tests/thin_client.test.ts (player move clears the board marking),
 tests/requirements.test.js (the documented name resolves).
 
+## coach_pause
+
+A visible `Pausa coaching` button in the game view, next to `Tips`,
+shown only in coach games: it toggles to `Återuppta coaching` while
+paused. Pausing stops only automatic coaching — the comment step and
+the talking reply become one silent engine/book move at the player's
+level (book line first, then Stockfish, then Maia, then random legal),
+with no wait, no model calls, and no new texts. The manual `Tips`
+button is a separate call and works as usual while paused. Already
+shown advice stays on screen; an in-flight coach answer is aborted
+when pausing (the client drops the stale answer and unlocks the
+board), and a coach turn caught mid-thought is unblocked by the
+silent move. The silent move is logged in the session history like
+any reply, and resuming restarts the talking flow from the current
+position with nothing to catch up on. The pause is stored per session, so reloading the same game keeps
+it, but every new game starts with coaching on and clears it. The pause
+is fully separate from the settings feedback toggle (`Återkoppling efter
+draget`), which belongs to normal games only: the toggle hides while
+a coach game is on screen and never fetches there, while the pause
+button hides outside coach games, so each mode shows only its own
+control.
+
+Covered by: tests/coach_game.test.js (silent reply with no model
+calls, kept advice, rejection outside coach games),
+tests/coach_pause.test.ts (button visibility, silent flow and resume,
+manual Tips while paused, in-flight abort, reset on new game, hidden
+feedback setting), tests/requirements.test.js (the documented name
+resolves).
+
 ## built_client_bundle
 
 The client bundle (`public/js/main.js`) is a build artifact and is not

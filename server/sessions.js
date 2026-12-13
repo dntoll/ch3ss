@@ -566,6 +566,13 @@ function checkNewGame(body) {
 // were visible in the position and whether a hint had been shown
 // before the move. Strict where the server is authoritative: unknown keys
 // or non-booleans are a 400, missing means nothing was visible (clean).
+// REQ: coach_pause - the silent flag on computerMove is strict: only a
+// boolean is accepted, anything else is a 400 like other bad shapes.
+function checkSilentMove(silent) {
+  if (typeof silent !== "boolean") fail("INVALID", "silent must be a boolean");
+  return silent;
+}
+
 function checkMoveExtras(action) {
   const out = { flags: {}, coachShown: false };
   if (action.flags !== undefined) {
@@ -1565,7 +1572,12 @@ function createStore(dbPath, overrides = {}) {
   // player's level, a helpful comment on the player's move plus a comment
   // on the coach's own move with what to watch, and automatic board
   // hints. An LLM failure blocks the reply without moving.
-  async function coachReplyGame(id, modules, state) {
+  // REQ: coach_pause - the paused reply: the same engine/book candidates
+  // but no wait and no model calls. The move stays on the player's
+  // level (book line first, then Stockfish, then Maia, then random) and
+  // already shown texts stay untouched, so resuming continues from the
+  // current position with nothing to catch up on.
+  async function coachReplyGame(id, modules, state, opts = {}) {
     if (
       state.mode !== "vs-computer" ||
       state.status !== "playing" ||
@@ -1573,9 +1585,12 @@ function createStore(dbPath, overrides = {}) {
     ) {
       fail("ILLEGAL", "not the computer's turn");
     }
-    const rawDelay = Number(process.env.COACH_MOVE_DELAY_MS ?? "2000");
-    const delayMs = Number.isFinite(rawDelay) ? Math.max(0, Math.round(rawDelay)) : 2000;
-    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    const silent = opts.silent === true;
+    if (!silent) {
+      const rawDelay = Number(process.env.COACH_MOVE_DELAY_MS ?? "2000");
+      const delayMs = Number.isFinite(rawDelay) ? Math.max(0, Math.round(rawDelay)) : 2000;
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
     const fen = modules.model.toFen(
       state.board,
       state.turn,
@@ -1611,24 +1626,24 @@ function createStore(dbPath, overrides = {}) {
     }
     if (named.length === 0) fail("ILLEGAL", "no legal moves");
     const suggestions = [];
-    const addUci = (uci) => {
+    const addUci = (uci, source) => {
       if (!uci || typeof uci.from !== "string" || typeof uci.to !== "string") return;
       const found = named.find((entry) => entry.from === uci.from && entry.to === uci.to);
       if (
         found &&
         !suggestions.some((entry) => entry.from === found.from && entry.to === found.to)
       ) {
-        suggestions.push(found);
+        suggestions.push({ ...found, source });
       }
     };
     try {
       const { skill, movetimeMs } = stockfishModule.levelToPlay(state.aiLevel);
-      addUci(asUciMove(await backends.stockfish.play(fen, { skill, movetimeMs })));
+      addUci(asUciMove(await backends.stockfish.play(fen, { skill, movetimeMs })), "stockfish");
     } catch {
       // Suggestions only; the model still picks from legal moves.
     }
     try {
-      addUci(asUciMove(await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 })));
+      addUci(asUciMove(await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 })), "maia");
     } catch {
       // Suggestions only; the model still picks from legal moves.
     }
@@ -1643,11 +1658,51 @@ function createStore(dbPath, overrides = {}) {
           } catch {
             on = false;
           }
-          if (on) addUci({ from: entry.from, to: entry.to });
+          if (on) addUci({ from: entry.from, to: entry.to }, "book");
         }
       }
     } catch {
       // Suggestions only; the model still picks from legal moves.
+    }
+    if (silent) {
+      const pick =
+        suggestions.find((entry) => entry.source === "book") ??
+        suggestions.find((entry) => entry.source === "stockfish") ??
+        suggestions.find((entry) => entry.source === "maia") ??
+        null;
+      const silentMove = pick !== null ? pick.move : modules.engineClient.chooseRandomMove(legal);
+      if (!silentMove) fail("ILLEGAL", "no legal moves");
+      const silentReplied = modules.controller.advanceAfterMove(
+        state,
+        silentMove.fromFile,
+        silentMove.fromRow,
+        silentMove.toFile,
+        silentMove.toRow,
+      );
+      const keptText =
+        typeof state.feedbackText === "string" && state.feedbackText.length > 0
+          ? state.feedbackText
+          : null;
+      return {
+        ...silentReplied,
+        coachGame: true,
+        coachFocus: state.coachFocus ?? null,
+        coachNote: state.coachNote ?? null,
+        coachLineKey: state.coachLineKey ?? null,
+        coachOpeningGoal: state.coachOpeningGoal ?? null,
+        feedbackText: keptText,
+        feedbackFen: keptText === null ? null : (state.feedbackFen ?? null),
+        feedbackIsDemo: state.feedbackIsDemo === true,
+        feedbackDebug: state.feedbackDebug ?? null,
+        coachAdvice: typeof state.coachAdvice === "string" && state.coachAdvice.length > 0
+          ? state.coachAdvice
+          : null,
+        coachFen: state.coachFen ?? null,
+        coachIsDemo: state.coachIsDemo === true,
+        coachDemo: state.coachDemo === true,
+        coachDebug: state.coachDebug ?? null,
+        coachLayers: null,
+      };
     }
     const candidates = (suggestions.length > 0 ? suggestions : named).map(
       ({ from, to, san }) => ({ from, to, san }),
@@ -1996,14 +2051,21 @@ function createStore(dbPath, overrides = {}) {
           }
           case "computerMove": {
             rejectLegacyCoach(state);
+            // REQ: coach_pause - a paused coach game answers with a
+            // silent engine/book move: no wait, no model calls, shown
+            // advice kept. Silent replies are rejected outside coach
+            // games, like any other misplaced action.
+            const silent =
+              action.silent === undefined ? false : checkSilentMove(action.silent);
             // REQ: coach_game - the coach answers through the model with
             // comments and automatic hints.
             if (state.coachGame === true) {
-              return coachReplyGame(id, modules, state).then((next) => {
+              return coachReplyGame(id, modules, state, { silent }).then((next) => {
                 maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next });
                 return done(next);
               });
             }
+            if (silent === true) fail("INVALID", "silent needs a coach game");
             return computerReply(modules, backends, state).then((next) => {
               maybeRecordAdaptiveResult({ id, profiler, adaptiveStore, prev: state, next });
               return done(next);

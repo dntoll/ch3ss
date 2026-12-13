@@ -163,6 +163,10 @@ async function boot(): Promise<void> {
     confirmOkElement: document.getElementById("confirm-ok"),
     confirmCancelElement: document.getElementById("confirm-cancel"),
     tipElement: document.getElementById("tip-button"),
+    // REQ: coach_pause - the pause button next to Tips, only in coach
+    // games; the settings feedback row only in other games.
+    coachPauseElement: document.getElementById("coach-pause"),
+    feedbackRowElement: document.getElementById("feedback-hints-row"),
     autoFlipElement: document.getElementById("auto-flip"),
     hintsElement: document.getElementById("hints"),
     previewElement: document.getElementById("preview"),

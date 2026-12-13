@@ -48,7 +48,9 @@ export type ServerAction =
     }
   | { readonly type: "undo" }
   | { readonly type: "redo" }
-  | { readonly type: "computerMove" }
+  // REQ: coach_pause - a paused coach game asks for the silent
+  // engine/book reply: no wait, no model calls, shown advice kept.
+  | { readonly type: "computerMove"; readonly silent?: boolean }
   // REQ: coach_game - the first loading step: the comment on the
   // player's move, kept on screen when the reply loads second.
   | { readonly type: "coachComment" }

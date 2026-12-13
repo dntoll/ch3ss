@@ -78,6 +78,11 @@ export type ThinClientOptions = Omit<
   // model picks color, opening and moves, so there are no selectors.
   readonly coachStartElement?: ElementLike | null;
   readonly coachStatusElement?: ElementLike | null;
+  // REQ: coach_pause - the pause button in the game view, next to Tips.
+  // Only coach games show it; the settings feedback row only shows in
+  // other games, so each mode shows only its own control.
+  readonly coachPauseElement?: ElementLike | null;
+  readonly feedbackRowElement?: ElementLike | null;
   readonly sender: ThinSender;
   readonly initial: ServerSession;
   readonly viewStorage?: StartGameOptions["storage"];
@@ -177,6 +182,25 @@ export function startClientGame(
       (game.mode === "two-player" || game.turn === game.humanColor);
     button.textContent = shown >= 2 ? "Tips visat" : shown === 1 ? "Mer tips" : "Tips";
     button.disabled = !(playable && shown < 2);
+  };
+
+  // REQ: coach_pause - the pause button near Tips, shown only in coach
+  // games so each mode shows only its own control. It stays clickable
+  // while the coach thinks, so the wait can be aborted mid-thought;
+  // manual Tips is untouched and always works.
+  const syncPauseButton = (): void => {
+    const button = options?.coachPauseElement;
+    if (button !== null && button !== undefined) {
+      const coach = isCoachGame();
+      button.style?.setProperty("display", coach ? "" : "none");
+      button.textContent = coachPaused ? "Återuppta coaching" : "Pausa coaching";
+      button.disabled = !coach || game.status !== "playing";
+    }
+    // REQ: coach_pause - the settings feedback row belongs to normal
+    // games only: it hides while a coach game is on screen.
+    if (options?.feedbackRowElement !== null && options?.feedbackRowElement !== undefined) {
+      options.feedbackRowElement.style?.setProperty("display", isCoachGame() ? "none" : "");
+    }
   };
 
   // REQ: server_analysis - adopt a server-validated answer: the
@@ -299,6 +323,28 @@ export function startClientGame(
   let coachThinking: null | "player" | "coach" = null;
   const isCoachGame = (): boolean =>
     (game as unknown as { readonly coachGame?: unknown }).coachGame === true;
+  // REQ: coach_pause - pausing stops only automatic coaching. The flag
+  // lives for the ongoing game (a new game resets it); the generation
+  // drops stale answers when pausing aborts an in-flight coach turn.
+  let coachPaused = false;
+  let coachGeneration = 0;
+  let coachSilentFlight = false;
+  // REQ: coach_pause - the pause survives reloading the same game: it
+  // is stored per session and cleared on every new game.
+  const coachPauseKey = `chess-coach-paused-v1:${options.initial.id}`;
+  const writeCoachPause = (paused: boolean): void => {
+    try {
+      if (paused) viewStorage?.setItem(coachPauseKey, "1");
+      else viewStorage?.removeItem(coachPauseKey);
+    } catch {
+      // Without storage the pause only lives in memory.
+    }
+  };
+  try {
+    coachPaused = viewStorage?.getItem(coachPauseKey) === "1";
+  } catch {
+    coachPaused = false;
+  }
 
   // REQ: coach_game - the single active coach-text marking: one click
   // replaces the previous marking with the chip's own color, and
@@ -354,11 +400,33 @@ export function startClientGame(
   // overwritten, and the board stays locked until the reply is shown. A
   // missing player comment (coach to move first) goes straight to the
   // reply; a blocked step keeps the lock and the spinner.
+  // REQ: coach_pause - a paused turn is one silent engine/book move
+  // instead: no comment step, no wait, no new texts. The generation
+  // drops answers that pausing (or a new game) aborted mid-flight.
   const runCoachTurn = (): void => {
-    if (coachThinking !== null) return;
+    if (coachThinking !== null || coachSilentFlight) return;
+    if (coachPaused) {
+      coachSilentFlight = true;
+      render();
+      const gen = coachGeneration;
+      void sender({ type: "computerMove", silent: true }).then((answer) => {
+        coachSilentFlight = false;
+        if (gen !== coachGeneration) return;
+        if (!adoptAnswer(answer)) {
+          render();
+          return;
+        }
+        render();
+        game = { ...game, animation: null };
+        refreshHints();
+      });
+      return;
+    }
     coachThinking = "player";
     render();
+    const gen = coachGeneration;
     void sender({ type: "coachComment" }).then((answer) => {
+      if (gen !== coachGeneration) return;
       if (answer !== null) {
         if (!adoptAnswer(answer)) {
           coachThinking = null;
@@ -370,6 +438,7 @@ export function startClientGame(
       coachThinking = "coach";
       render();
       void sender({ type: "computerMove" }).then((reply) => {
+        if (gen !== coachGeneration) return;
         coachThinking = null;
         if (!adoptAnswer(reply)) {
           render();
@@ -389,7 +458,9 @@ export function startClientGame(
   // move as helped.
   let feedbackFlight: string | null = null;
   const refreshFeedback = (): void => {
-    if (!game.showFeedback || !feedbackTarget(game)) return;
+    // REQ: coach_pause - the settings feedback belongs to normal games
+    // only: coach games get their training texts through the coach flow.
+    if (isCoachGame() || !game.showFeedback || !feedbackTarget(game)) return;
     const fen = analysis.fen;
     if (game.feedbackFen === fen && game.feedbackText !== null) return;
     if (feedbackFlight === fen) return;
@@ -757,10 +828,13 @@ export function startClientGame(
     if (options?.undoElement) {
       // REQ: coach_game - no takebacks mid-thought: undo waits until
       // the coach's move is shown.
-      options.undoElement.disabled = game.past.length === 0 || coachThinking !== null;
+      // REQ: coach_pause - same for a paused silent reply in flight.
+      options.undoElement.disabled =
+        game.past.length === 0 || coachThinking !== null || coachSilentFlight;
     }
     if (options?.redoElement) {
-      options.redoElement.disabled = game.future.length === 0 || coachThinking !== null;
+      options.redoElement.disabled =
+        game.future.length === 0 || coachThinking !== null || coachSilentFlight;
     }
     if (options?.engineGraphElement) {
       // REQ: robustness - reserve graph space while its hints are on so
@@ -822,6 +896,7 @@ export function startClientGame(
       options.autoFlipElement.checked = game.autoFlip;
     }
     syncTipButton();
+    syncPauseButton();
     if (options?.hintsElement) {
       options.hintsElement.checked = game.hints;
     }
@@ -1002,6 +1077,30 @@ export function startClientGame(
       });
     });
   }
+  // REQ: coach_pause - pausing stops only automatic coaching: shown
+  // advice stays, an in-flight answer is aborted (its generation drops
+  // it), and a silent engine/book move unblocks a coach turn caught
+  // mid-thought. Resuming restarts the talking flow from the current
+  // position. Manual Tips is a separate call and always works.
+  if (options?.coachPauseElement) {
+    const button = options.coachPauseElement;
+    button.addEventListener("click", () => {
+      if (!isCoachGame()) return;
+      coachPaused = !coachPaused;
+      writeCoachPause(coachPaused);
+      coachGeneration += 1;
+      if (coachPaused && coachThinking !== null) coachThinking = null;
+      render();
+      if (
+        game.status === "playing" &&
+        game.turn !== game.humanColor &&
+        coachThinking === null &&
+        !coachSilentFlight
+      ) {
+        scheduleComputerMove();
+      }
+    });
+  }
   // REQ: menu_screens - navigation between menu, setup, practice,
   // settings, about, and game. The new-game button starts play on the
   // game screen.
@@ -1139,6 +1238,11 @@ export function startClientGame(
     // REQ: coach_game - a new game cancels any pending coach thought
     // and clears the coach-text board marking.
     coachThinking = null;
+    // REQ: coach_pause - every new game starts with coaching on.
+    coachPaused = false;
+    writeCoachPause(false);
+    coachGeneration += 1;
+    coachSilentFlight = false;
     activeCoachMarkKey = null;
     activeCoachMark = null;
     // REQ: flip_board - a new computer game opens from the human's
