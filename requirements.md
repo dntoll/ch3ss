@@ -1241,3 +1241,21 @@ tests/coach_marks.test.ts (square/move/piece-square parsing),
 tests/coach_opening_goal.test.js (goal from standard position, level-adapted lines),
 tests/coach_view.test.ts (chips, board marking, goal row),
 tests/requirements.test.js (the documented name resolves).
+
+## built_client_bundle
+
+The client bundle (`public/js/main.js`) is a build artifact and is not
+stored in Git (it is gitignored). It is built with `npm run build`
+(esbuild) and rebuilt automatically when the app starts through the
+`predev` and `prestart` hooks, so a fresh clone served with
+`npm run dev` serves a current bundle. The test command
+(`.trumpet/test-commit`) builds the bundle before running tests, since
+Trumpet tests in a fresh worktree with no bundle on disk; this also
+covers the browser tests and screenshots, which need the bundle served.
+Merged code takes effect only after a rebuild plus a restart of the
+host service (see AGENTS.md).
+
+Covered by: tests/build_hooks.test.js (start hooks run the build, the
+bundle is gitignored). Fresh-clone serving, the worktree test run, and
+empty `git status --short` after `npm run build` are verified manually,
+not unit-tested.

@@ -35,6 +35,19 @@ Project: chess app.
 - Keep .gitignore excluding everything that must not be pushed (dependencies,
   logs, editor and OS files, local env files). Never commit secrets.
 
+## App restart
+
+Merged code needs a rebuild plus a restart of the host service to take
+effect: the client bundle (`public/js/main.js`) is a build artifact,
+not stored in Git, and the running service keeps the old files until it
+restarts. In Trumpet, press **Restart app** in Settings after a merge.
+The restart script (`.local-tools/restart-app`, owned by the
+environment, not checked in) runs `npm run build` and then writes
+`restart` to `.devserver/control`, which the managed service watches;
+`TRUMPET_APP_RESTART_COMMAND` points at that script. If a future host
+cannot rebuild and restart the service this way, document the
+limitation instead of checking the bundle back into Git.
+
 ## Test reports
 
 - Format and rules: see `.local-tools/trumpet/instructions/practices/03-test-report.md`

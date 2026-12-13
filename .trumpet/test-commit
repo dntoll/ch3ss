@@ -15,6 +15,15 @@ JUNIT="${TRUMPET_TEST_JUNIT_PATH:-$ROOT/.trumpet/junit.xml}"
 LCOV="${TRUMPET_TEST_LCOV_PATH:-$ROOT/.trumpet/lcov.info}"
 mkdir -p "$(dirname "$JUNIT")" "$(dirname "$LCOV")"
 
+# REQ: built_client_bundle - the client bundle is a build artifact, not a
+# tracked file, so a fresh worktree has no bundle on disk. Build it first:
+# server tests hash the bundle into the version, and browser tests and
+# screenshots need it served. A failed build fails the run before tests.
+if ! npm run build; then
+  echo "test-commit: npm run build failed; cannot run tests without the client bundle" >&2
+  exit 1
+fi
+
 node --test --experimental-test-coverage \
   --test-reporter=junit --test-reporter-destination="$JUNIT" \
   --test-reporter=lcov --test-reporter-destination="$LCOV" \
