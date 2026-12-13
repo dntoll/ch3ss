@@ -686,14 +686,6 @@ section#screen-menu {
   place-items: center;
 }
 
-/* REQ: board_artwork - once the image loads only the image draws: the
-   glyph text turns invisible but stays in place as the fallback when
-   the image is missing. After the white-piece rules, so they lose. */
-.piece[data-has-img="true"] {
-  color: transparent;
-  text-shadow: none;
-}
-
 .piece.black {
   color: #141414;
 }
@@ -701,6 +693,14 @@ section#screen-menu {
 .piece.white {
   color: #f7f7f7;
   text-shadow: 0 0 3px #000, 0 0 1px #000;
+}
+
+/* REQ: board_artwork - once the image loads only the image draws: the
+   glyph text turns invisible but stays in place as the fallback when
+   the image is missing. After the piece-color rules, so hiding wins. */
+.piece[data-has-img="true"] {
+  color: transparent;
+  text-shadow: none;
 }
 
 /* REQ: piece_size - no red-green tint means room for bigger glyphs; the
