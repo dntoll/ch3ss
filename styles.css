@@ -32,7 +32,7 @@ body {
      grid sits exactly over the image's inner board and stays square. */
   box-sizing: border-box;
   padding: 12.6% 9.8% 8.1% 10.2%;
-  background-image: url("/images/board.png");
+  background-image: url("images/board.png");
   background-size: cover;
   background-position: center top;
   background-repeat: no-repeat;

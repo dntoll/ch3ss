@@ -4,6 +4,7 @@
 // (control, pins, hanging pieces, threats, overloads, hover previews) and
 // legal targets all come from the payload, so hovering and selecting need
 // no network calls and no analysis or motor code ships in this bundle.
+import { APP_BASE } from "./app_base.ts";
 import { algebraic, parseSquare } from "./analysis/squares.ts";
 import type { Color, Position } from "./model.ts";
 import { findKing } from "./model.ts";
@@ -467,7 +468,7 @@ export function startClientGame(
     feedbackFlight = fen;
     // REQ: opening_names - feedback carries the toggle so the prompt
     // names the before-move opening only with the toggle on.
-    void fetchSessionFeedback(netFetch, options.initial.id, "", 60000, game.showOpeningName).then((answer) => {
+    void fetchSessionFeedback(netFetch, options.initial.id, APP_BASE, 60000, game.showOpeningName).then((answer) => {
       if (feedbackFlight === fen) feedbackFlight = null;
       if (answer === null) return;
       if (analysis.fen !== fen) return;
@@ -1060,7 +1061,7 @@ export function startClientGame(
       tipFlight = flight;
       // REQ: opening_names - the hint carries the toggle so the prompt
       // names the current opening only with the toggle on.
-      void fetchSessionHint(netFetch, options.initial.id, level, "", 60000, game.showOpeningName).then((answer) => {
+      void fetchSessionHint(netFetch, options.initial.id, level, APP_BASE, 60000, game.showOpeningName).then((answer) => {
         if (tipFlight === flight) tipFlight = null;
         if (answer === null) return;
         if (tipFen() !== fen) return;

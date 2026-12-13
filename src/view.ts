@@ -1,3 +1,4 @@
+import { APP_BASE } from "./app_base.ts";
 import { BOARD_SIZE, FILES, isOnBoard } from "./model.ts";
 import { parseCoachMarks } from "./coach_marks.ts";
 import type { PracticeState } from "./controller.ts";
@@ -119,7 +120,7 @@ export function glyphFor(piece: Piece): string {
 // REQ: board_artwork - every piece renders from its split sheet image; the
 // unicode glyph stays underneath as the fallback when an image is missing.
 export function pieceImageFor(piece: Piece): string {
-  return `/images/pieces/${piece.color}-${piece.type}.png`;
+  return `${APP_BASE}/images/pieces/${piece.color}-${piece.type}.png`;
 }
 
 // REQ: board_artwork - the sheet image over the glyph fallback. Rendering

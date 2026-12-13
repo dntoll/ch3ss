@@ -128,7 +128,8 @@ describe("board pieces as images", () => {
 
   it("styles the board frame and the piece images in styles.css", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
-    assert.match(css, /#board\s*\{[^}]*\/images\/board\.png/);
+    // REQ: trumpet_preview - relative to the stylesheet, so it also loads under /preview.
+    assert.match(css, /#board\s*\{[^}]*url\("images\/board\.png"\)/);
     assert.match(css, /\.piece-img\s*\{[^}]*object-fit\s*:\s*contain/);
   });
 

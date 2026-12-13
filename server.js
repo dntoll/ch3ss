@@ -12,8 +12,21 @@ const { createRateLimiter } = require("./server/ratelimit.js");
 // over-budget sessions get 429 instead of loading the engines.
 const defaultLimiter = createRateLimiter({ maxPerMinute: 120 });
 
-const PORT = 3000;
-const HOST = "0.0.0.0";
+// REQ: trumpet_preview - a preview instance listens where Trumpet tells it
+// (HOST/PORT); the production app keeps 0.0.0.0:3000.
+function listenPort() {
+  const port = Number(process.env.PORT);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : 3000;
+}
+const PORT = listenPort();
+const HOST = process.env.HOST || "0.0.0.0";
+
+// REQ: trumpet_preview - the app can be served under a path prefix
+// (BASE_PATH, e.g. /preview). Empty means the root, as in production.
+function basePath() {
+  const raw = (process.env.BASE_PATH || "").replace(/\/+$/, "");
+  return /^(\/[A-Za-z0-9._-]+)+$/.test(raw) ? raw : "";
+}
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -328,9 +341,17 @@ function isTrumpetPath(url) {
   return pathname === "/trumpet" || pathname === "/trumpet/" || pathname.startsWith("/trumpet/");
 }
 
+// REQ: trumpet_preview - Trumpet serves the managed preview of a PR under
+// /preview on the same public port, so the host proxies it like /trumpet
+// (no redirect: Trumpet answers /preview itself).
+function isPreviewPath(url) {
+  const pathname = url.split("?")[0];
+  return pathname === "/preview" || pathname.startsWith("/preview/");
+}
+
 function handleTrumpetRoute(req, res) {
   const url = req.url;
-  if (!isTrumpetPath(url)) return false;
+  if (!isTrumpetPath(url) && !isPreviewPath(url)) return false;
   const queryIndex = url.indexOf("?");
   const query = queryIndex === -1 ? "" : url.slice(queryIndex);
   if (url.split("?")[0] === "/trumpet") {
@@ -475,8 +496,41 @@ function watchTrumpetRestart() {
   });
 }
 
+// REQ: trumpet_preview - under a base path only that prefix is served: the
+// bare prefix redirects to prefix + "/", the prefix is stripped before
+// routing, and everything else is 404. GET <base>/health answers the
+// preview commit (TRUMPET_PREVIEW_COMMIT) once the app serves requests.
+// Returns true when the request was answered here.
+function handleBasePath(req, res, base) {
+  const url = req.url;
+  const queryIndex = url.indexOf("?");
+  const pathname = queryIndex === -1 ? url : url.slice(0, queryIndex);
+  const query = queryIndex === -1 ? "" : url.slice(queryIndex);
+  if (pathname === base) {
+    res.writeHead(308, { Location: `${base}/${query}`, "Cache-Control": "no-store" });
+    res.end();
+    return true;
+  }
+  if (!pathname.startsWith(`${base}/`)) {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Not found\n");
+    return true;
+  }
+  req.url = url.slice(base.length);
+  const commit = process.env.TRUMPET_PREVIEW_COMMIT;
+  if (req.url === "/health" && req.method === "GET" && commit) {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(commit);
+    return true;
+  }
+  return false;
+}
+
 function requestHandler(req, res, store, limiter) {
-  if (handleTrumpetRoute(req, res)) return;
+  const base = basePath();
+  if (base !== "") {
+    if (handleBasePath(req, res, base)) return;
+  } else if (handleTrumpetRoute(req, res)) return;
   // REQ: opening_knowledge - the drill picker reads families and lines.
   const opening = openingRoute(req.url, req.method);
   if (opening !== null) {
@@ -556,12 +610,15 @@ if (require.main === module) {
       process.exit(0);
     });
   }
-  startTrumpet();
-  watchTrumpetRestart();
+  // REQ: trumpet_preview - a preview instance never hosts Trumpet.
+  if (basePath() === "") {
+    startTrumpet();
+    watchTrumpetRestart();
+  }
   createServer().listen(PORT, HOST, () => {
-    console.log(`Listening on http://${HOST}:${PORT}`);
+    console.log(`Listening on http://${HOST}:${PORT}${basePath()}/`);
     console.log(`Client version ${computeVersion()}`);
   });
 }
 
-module.exports = { clientFiles, computeVersion, createServer, requestHandler, resolveFile };
+module.exports = { basePath, clientFiles, computeVersion, createServer, requestHandler, resolveFile };
