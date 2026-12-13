@@ -55,13 +55,16 @@ exactly when control hints are off.
 ## board_artwork
 
 The board and the pieces render from the attached artwork: the board
-image stays visible as the frame around the grid, and every piece shows
-its image from the split piece sheet. The build reuses the attached
-images directly: it splits the sheet into one image per piece
-(`public/images/pieces/<color>-<type>.png`, white row first, then
-black; columns rook, knight, bishop, queen, king, pawn) and trims each
-cell to its visible bounds while clearing hidden background color noise,
-so scaling never fringes the pieces. When an image loads only the image
+image stays visible as the frame and the tiles around the grid (the grid
+squares are transparent, so opaque squares cannot paint over the
+artwork), and every piece shows its image from the split piece sheet.
+The build reuses the attached images directly: it splits the sheet into
+one image per piece (`public/images/pieces/<color>-<type>.png`, white row
+first, then black; columns rook, knight, bishop, queen, king, pawn),
+splitting columns at the empty gaps between pieces rather than at even
+widths, and trims each cell to its visible bounds while clearing hidden
+background color noise, so each image holds exactly one centered piece
+and scaling never fringes the pieces. When an image loads only the image
 draws: the glyph hides behind it, the holder fills exactly its own
 square so the image aligns to the square instead of spilling over into
 the next one, and the unicode glyphs stay as the fallback when an image

@@ -115,12 +115,15 @@ body {
   color: #333;
 }
 
+/* REQ: board_artwork - the board image carries the light and dark tiles,
+   so the grid stays transparent: opaque squares would paint over the
+   artwork and hide it. Tints and outlines still draw above. */
 .square.light {
-  background-color: #f0d9b5;
+  background-color: transparent;
 }
 
 .square.dark {
-  background-color: #b58863;
+  background-color: transparent;
 }
 
 /* REQ: select_piece */

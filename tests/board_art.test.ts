@@ -15,6 +15,9 @@ const require = createRequire(import.meta.url);
 const server = require("../server.js") as {
   resolveFile: (url: string) => string | null;
 };
+const splitter = require("../tools/build_board_art.cjs") as {
+  decodePng: (file: string) => { width: number; height: number; pixels: Buffer };
+};
 
 interface FakeEl extends ElementLike {
   children: FakeEl[];
@@ -183,6 +186,29 @@ describe("built board artwork", () => {
           [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
           `${color}-${type}.png is a PNG`,
         );
+      }
+    }
+  });
+
+  it("trims each piece to its own artwork with a transparent border", () => {
+    for (const color of COLORS) {
+      for (const type of TYPES) {
+        const name = `${color}-${type}.png`;
+        const image = splitter.decodePng(join(process.cwd(), "public", "images", "pieces", name));
+        let opaque = 0;
+        for (let y = 0; y < image.height; y++) {
+          for (let x = 0; x < image.width; x++) {
+            const alpha = image.pixels[(y * image.width + x) * 4 + 3];
+            if (alpha > 8) {
+              opaque++;
+              assert.ok(
+                x > 0 && y > 0 && x < image.width - 1 && y < image.height - 1,
+                `${name} touches its own edge: neighbor spill or clipped artwork`,
+              );
+            }
+          }
+        }
+        assert.ok(opaque > 0, `${name} shows its piece`);
       }
     }
   });
