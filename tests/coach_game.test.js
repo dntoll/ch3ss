@@ -431,6 +431,93 @@ describe("coach game", () => {
     assert.match(after.coachAdvice ?? "", /centrum/);
   });
 
+  // REQ: coach_pause - a paused coach game answers with a silent
+  // engine/book move: no model calls, no delay, shown advice kept, and
+  // silent replies are rejected outside coach games.
+  it("answers a silent move with no model calls when the game is paused", async () => {
+    let llmCalls = 0;
+    const counting = createStore(path.join(dir, "silent.db"), {
+      engines: stubEngines(),
+      openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
+      coach: {
+        async setup() {
+          return { humanColor: "white", lineKey: null, focus: "Se matt", fake: true, debug: null };
+        },
+        async chooseMove() {
+          llmCalls += 1;
+          throw new Error("the silent reply must not call the model");
+        },
+        async feedback() {
+          llmCalls += 1;
+          throw new Error("the silent reply must not call the model");
+        },
+        async hint() {
+          llmCalls += 1;
+          throw new Error("the silent reply must not call the model");
+        },
+      },
+    });
+    const previousDelay = process.env.COACH_MOVE_DELAY_MS;
+    process.env.COACH_MOVE_DELAY_MS = "2000";
+    try {
+      const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, counting)).body);
+      const play = (body) =>
+        handle({ method: "POST", url: `/api/sessions/${created.id}/actions` }, counting, body);
+      const started = await play({ type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true });
+      assert.equal(started.status, 200);
+      await play({ type: "move", from: "e2", to: "e4" });
+      const begin = Date.now();
+      const replied = await play({ type: "computerMove", silent: true });
+      const elapsed = Date.now() - begin;
+      assert.equal(replied.status, 200);
+      const state = JSON.parse(replied.body).state;
+      assert.equal(state.turn, "white");
+      assert.equal(state.lastMoveSan, "c5", "the book line comes before the engine suggestion");
+      assert.equal(state.coachGame, true);
+      assert.equal(state.feedbackText, null);
+      assert.equal(state.coachAdvice, null);
+      assert.equal(state.coachLayers, null);
+      assert.equal(llmCalls, 0, "no model calls for a silent reply");
+      assert.ok(elapsed < 1900, `silent reply skips the coach delay (took ${elapsed} ms)`);
+    } finally {
+      if (previousDelay === undefined) delete process.env.COACH_MOVE_DELAY_MS;
+      else process.env.COACH_MOVE_DELAY_MS = previousDelay;
+      counting.close();
+    }
+  });
+
+  it("keeps already shown advice on a silent reply", async () => {
+    await startCoach();
+    await action({ type: "move", from: "e2", to: "e4" });
+    const first = await action({ type: "coachComment" });
+    assert.equal(first.status, 200);
+    const kept = JSON.parse(first.body).state.feedbackText;
+    assert.match(kept ?? "", /Bra tänkt/);
+    const replied = await action({ type: "computerMove", silent: true });
+    assert.equal(replied.status, 200);
+    const state = JSON.parse(replied.body).state;
+    assert.equal(state.turn, "white");
+    assert.equal(state.lastMoveSan, "c5", "the book line comes before the engine suggestion");
+    assert.equal(state.feedbackText, kept);
+    assert.equal(state.coachAdvice, null, "no new coach text on a silent reply");
+    assert.equal(state.coachGame, true);
+  });
+
+  it("rejects silent replies outside coach games", async () => {
+    const normal = await action({
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      opponent: "classic",
+    });
+    assert.equal(normal.status, 200);
+    await action({ type: "move", from: "e2", to: "e4" });
+    const silent = await action({ type: "computerMove", silent: true });
+    assert.equal(silent.status, 400);
+    const badShape = await action({ type: "computerMove", silent: "yes" });
+    assert.equal(badShape.status, 400);
+  });
+
   it("uses the real coach with a fake provider when no key is set", async () => {
     const real = createStore(path.join(dir, "real.db"), {
       engines: stubEngines(),

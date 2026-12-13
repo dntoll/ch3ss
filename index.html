@@ -42,6 +42,8 @@
 <button id="undo" type="button">Undo</button>
 <button id="redo" type="button">Redo</button>
 <button id="tip-button" type="button">Tips</button>
+<!-- REQ: coach_pause - the pause control for coach games, next to Tips. -->
+<button id="coach-pause" type="button">Pausa coaching</button>
 <button id="resign" type="button">Ge upp</button>
 <!-- REQ: opening_knowledge - ends an ongoing drill early without recording the unplayed moves as misses. -->
 <button id="drill-abort" type="button">Avbryt övning</button>
@@ -96,7 +98,8 @@
 <div class="form-row">
 <label><input id="sf-hints" type="checkbox"> Stockfish hints</label>
 <label><input id="maia-hints" type="checkbox"> Maia hints</label>
-<label><input id="feedback-hints" type="checkbox"> Återkoppling efter draget</label>
+<!-- REQ: coach_pause - the row hides in coach games: the setting belongs to normal games only. -->
+<label id="feedback-hints-row"><input id="feedback-hints" type="checkbox"> Återkoppling efter draget</label>
 <!-- REQ: opening_names - gates the opening row and the coach prompt additions. -->
 <label><input id="opening-toggle" type="checkbox" checked> Öppningsnamn</label>
 <label><input id="coach-debug" type="checkbox"> Coach debug</label>
