@@ -47,7 +47,7 @@ import { algebraic } from "./analysis/squares.ts";
 import type { ProfilePayload, ServerAction } from "./session_client.ts";
 import { findThreats } from "./analysis/threats.ts";
 import { viewPrefsOf } from "./view_prefs.ts";
-import { renderAdaptiveNote, renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderProfile, renderStatus, renderVersion, statusText } from "./view.ts";
+import { renderAdaptiveNote, renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderIconButton, renderProfile, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { BoardArrow, CoachBoardMark, CoachMarkClick, DocumentLike, ElementLike } from "./view.ts";
 import { nextCoachMarkId } from "./coach_marks.ts";
 
@@ -1423,7 +1423,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     const playable =
       state.status === "playing" &&
       (state.mode === "two-player" || state.turn === state.humanColor);
-    button.textContent = shown >= 2 ? "Tips visat" : shown === 1 ? "Mer tips" : "Tips";
+    // REQ: compact_controls - the tip button keeps its symbol; the level
+    // goes to the accessible name so the row stays one line.
+    renderIconButton(button, "💡", shown >= 2 ? "Tips visat" : shown === 1 ? "Mer tips" : "Tips");
     button.disabled = !(playable && tipAvailable() && shown < 2);
   };
   // REQ: engine_hints - refresh the hint rows after every position change.

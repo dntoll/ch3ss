@@ -676,18 +676,18 @@ describe("tips button", () => {
       };
       try {
         newGameButton.click();
-        assert.equal(tipButton.textContent, "Tips");
+        assert.equal(tipButton.textContent, "💡"); assert.equal(tipButton.attrs["aria-label"], "Tips");
         assert.equal(tipButton.disabled, false);
         tipButton.click();
         await new Promise((resolve) => setTimeout(resolve, 60));
         const texts = (): string[] => engineHints.children.map((child) => child.textContent ?? "");
         assert.ok(texts().some((text) => text.includes("Allmän ledtråd!")), JSON.stringify(texts()));
-        assert.equal(tipButton.textContent, "Mer tips");
+        assert.equal(tipButton.textContent, "💡"); assert.equal(tipButton.attrs["aria-label"], "Mer tips");
         tipButton.click();
         await new Promise((resolve) => setTimeout(resolve, 60));
         assert.ok(texts().some((text) => text.includes("Konkret ledtråd!")), JSON.stringify(texts()));
         assert.deepEqual(seenBodies, [1, 2]);
-        assert.equal(tipButton.textContent, "Tips visat");
+        assert.equal(tipButton.textContent, "💡"); assert.equal(tipButton.attrs["aria-label"], "Tips visat");
         assert.equal(tipButton.disabled, true);
         squareByName("e2").click();
         squareByName("e4").click();

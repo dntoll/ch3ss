@@ -37,17 +37,21 @@
 <p id="adaptive-note" aria-label="Adaptive opponent"></p>
 <div id="board" role="grid" aria-label="Chess board"></div>
 <div id="captured" aria-label="Captured pieces"></div>
+<!-- REQ: compact_controls - one row of symbol-only buttons; each keeps
+  its symbol visible while `title` and `aria-label` carry the name.
+  `data-icon` names the slot so the glyph can later be swapped for
+  artwork without touching callers. -->
 <div id="controls">
-<button id="flip-board" type="button">Turn board</button>
-<button id="undo" type="button">Undo</button>
-<button id="redo" type="button">Redo</button>
-<button id="tip-button" type="button">Tips</button>
+<button id="flip-board" type="button" data-icon="flip-board" title="Turn board" aria-label="Turn board">⇄</button>
+<button id="undo" type="button" data-icon="undo" title="Undo" aria-label="Undo">↩</button>
+<button id="redo" type="button" data-icon="redo" title="Redo" aria-label="Redo">↪</button>
+<button id="tip-button" type="button" data-icon="tip-button" title="Tips" aria-label="Tips">💡</button>
 <!-- REQ: coach_pause - the pause control for coach games, next to Tips. -->
-<button id="coach-pause" type="button">Pausa coaching</button>
-<button id="resign" type="button">Ge upp</button>
+<button id="coach-pause" type="button" data-icon="coach-pause" title="Pausa coaching" aria-label="Pausa coaching">⏸</button>
+<button id="resign" type="button" data-icon="resign" title="Ge upp" aria-label="Ge upp">🏳</button>
 <!-- REQ: opening_knowledge - ends an ongoing drill early without recording the unplayed moves as misses. -->
-<button id="drill-abort" type="button">Avbryt övning</button>
-<button id="game-menu" type="button">Menu</button>
+<button id="drill-abort" type="button" data-icon="drill-abort" title="Avbryt övning" aria-label="Avbryt övning">✕</button>
+<button id="game-menu" type="button" data-icon="game-menu" title="Menu" aria-label="Menu">☰</button>
 </div>
 <div id="confirm-dialog" aria-label="Bekräfta">
 <p id="confirm-text"></p>

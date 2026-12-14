@@ -1,6 +1,7 @@
-// REQ: coach_pause - the pause control for the training game: a visible
-// button near Tips, only in coach games, toggling "Pausa coaching" and
-// "Återuppta coaching". Pausing stops only automatic coaching (the
+// REQ: coach_pause - the pause control for the training game: a symbol
+// button near Tips, only in coach games, keeping "⏸" visible while the
+// accessible name toggles "Pausa coaching" and "Återuppta coaching".
+// Pausing stops only automatic coaching (the
 // coachComment step and the talking reply become one silent engine/book
 // move), manual Tips always works, in-flight answers are dropped, and a
 // new game starts unpaused. The settings feedback toggle belongs to
@@ -237,14 +238,14 @@ describe("coach pause", () => {
     } as Parameters<typeof startClientGame>[2]);
     await tick();
     try {
-      assert.equal(normal.textContent, "Pausa coaching");
+      assert.equal(normal.textContent, "⏸"); assert.equal(normal.attrs["aria-label"], "Pausa coaching");
       assert.equal(normal.styles["display"], "none", "no pause control outside coach games");
     } finally {
       normalStop();
     }
     const { pause, stop } = await bootCoach();
     try {
-      assert.equal(pause.textContent, "Pausa coaching");
+      assert.equal(pause.textContent, "⏸"); assert.equal(pause.attrs["aria-label"], "Pausa coaching");
       assert.equal(pause.styles["display"], "", "pause control visible in coach games");
     } finally {
       stop();
@@ -255,7 +256,7 @@ describe("coach pause", () => {
     const { container, pause, stop } = await bootCoach();
     try {
       pause.click();
-      assert.equal(pause.textContent, "Återuppta coaching");
+      assert.equal(pause.textContent, "⏸"); assert.equal(pause.attrs["aria-label"], "Återuppta coaching");
       squareByName(container, "e2").click();
       squareByName(container, "e4").click();
       await waitFor("silent reply", () => seen.filter((call) => call.type === "computerMove").length >= 1);
@@ -266,9 +267,9 @@ describe("coach pause", () => {
           : call.type,
       );
       assert.deepEqual(kinds, ["move", "silentMove"], "no coachComment while paused");
-      assert.equal(pause.textContent, "Återuppta coaching", "pause survives the silent reply");
+      assert.equal(pause.textContent, "⏸"); assert.equal(pause.attrs["aria-label"], "Återuppta coaching", "pause survives the silent reply");
       pause.click();
-      assert.equal(pause.textContent, "Pausa coaching");
+      assert.equal(pause.textContent, "⏸"); assert.equal(pause.attrs["aria-label"], "Pausa coaching");
       squareByName(container, "d2").click();
       squareByName(container, "d4").click();
       await waitFor("talking reply", () => seen.filter((call) => call.type === "coachComment").length >= 1);
@@ -292,12 +293,13 @@ describe("coach pause", () => {
     const { pause, stop } = await bootCoach({ tipElement: tip, fetchFn });
     try {
       pause.click();
-      assert.equal(pause.textContent, "Återuppta coaching", "the game is paused");
+      assert.equal(pause.textContent, "⏸"); assert.equal(pause.attrs["aria-label"], "Återuppta coaching", "the game is paused");
       assert.equal(tip.disabled, false, "Tips stays enabled while paused");
       tip.click();
       await waitFor("manual hint", () => hintCalls.length >= 1);
       await tick();
-      assert.match(String(tip.textContent), /Mer tips/);
+      assert.equal(tip.textContent, "💡");
+      assert.equal(tip.attrs["aria-label"], "Mer tips");
       assert.ok(
         seen.every((call) => call.type !== "coachComment" && call.type !== "computerMove"),
         "a manual hint never triggers the automatic flow",
@@ -354,7 +356,7 @@ describe("coach pause", () => {
       await tick();
       assert.equal(undo.disabled, true, "the board locks while the coach thinks");
       pause.click();
-      assert.equal(pause.textContent, "Återuppta coaching");
+      assert.equal(pause.textContent, "⏸"); assert.equal(pause.attrs["aria-label"], "Återuppta coaching");
       await waitFor("silent reply", () =>
         seen.some((call) => call.type === "computerMove" && (call as { silent?: unknown }).silent === true),
       );
@@ -380,11 +382,11 @@ describe("coach pause", () => {
     const { pause, stop } = await bootCoach({ newGameElement: fresh });
     try {
       pause.click();
-      assert.equal(pause.textContent, "Återuppta coaching");
+      assert.equal(pause.textContent, "⏸"); assert.equal(pause.attrs["aria-label"], "Återuppta coaching");
       fresh.click();
       await waitFor("new game", () => seen.some((call) => call.type === "newGame"));
       await tick();
-      assert.equal(pause.textContent, "Pausa coaching", "a new game resets the pause");
+      assert.equal(pause.textContent, "⏸"); assert.equal(pause.attrs["aria-label"], "Pausa coaching", "a new game resets the pause");
     } finally {
       stop();
     }
@@ -476,18 +478,18 @@ describe("coach pause", () => {
     const first = await bootCoach({ viewStorage });
     try {
       first.pause.click();
-      assert.equal(first.pause.textContent, "Återuppta coaching");
+      assert.equal(first.pause.textContent, "⏸"); assert.equal(first.pause.attrs["aria-label"], "Återuppta coaching");
     } finally {
       first.stop();
     }
     const fresh = makeSquare();
     const second = await bootCoach({ viewStorage, newGameElement: fresh });
     try {
-      assert.equal(second.pause.textContent, "Återuppta coaching", "pause survives a reload");
+      assert.equal(second.pause.textContent, "⏸"); assert.equal(second.pause.attrs["aria-label"], "Återuppta coaching", "pause survives a reload");
       fresh.click();
       await waitFor("new game", () => seen.some((call) => call.type === "newGame"));
       await tick();
-      assert.equal(second.pause.textContent, "Pausa coaching", "a new game resets the pause");
+      assert.equal(second.pause.textContent, "⏸"); assert.equal(second.pause.attrs["aria-label"], "Pausa coaching", "a new game resets the pause");
       assert.equal(backing.size, 0, "no pause flag leaks into the next game");
     } finally {
       second.stop();
