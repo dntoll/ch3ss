@@ -45,4 +45,13 @@ describe("engine licenses", () => {
     assert.match(html, /github\.com\/official-stockfish\/Stockfish/);
     assert.match(html, /github\.com\/CSSLab\/maia3/);
   });
+
+  it("credits the opening book with source and license", () => {
+    const html = read("index.html");
+    assert.match(html, /Credits/);
+    assert.match(html, /Openings/);
+    assert.match(html, /chess-openings/);
+    assert.match(html, /CC0/);
+    assert.match(html, /github\.com\/lichess-org\/chess-openings/);
+  });
 });
