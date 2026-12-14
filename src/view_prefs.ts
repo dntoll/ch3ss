@@ -21,6 +21,9 @@ export interface ViewPrefs {
   readonly showFeedback: boolean;
   readonly showPreview: boolean;
   readonly showOpeningName: boolean;
+  // REQ: coach_speech - the read-aloud toggle. Off by default: old
+  // saves without the flag stay silent.
+  readonly coachSpeech: boolean;
 }
 
 export function viewPrefsOf(state: GameState): ViewPrefs {
@@ -38,6 +41,7 @@ export function viewPrefsOf(state: GameState): ViewPrefs {
     showFeedback: state.showFeedback,
     showPreview: state.showPreview,
     showOpeningName: state.showOpeningName,
+    coachSpeech: state.coachSpeech,
   };
 }
 
@@ -85,6 +89,9 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
     // REQ: opening_names - old setups without the toggle stay off;
     // a non-boolean value still invalidates the setup.
     if (data.showOpeningName !== undefined && !isBool(data.showOpeningName)) return null;
+    // REQ: coach_speech - old setups without the toggle stay off; a
+    // non-boolean value still invalidates the setup.
+    if (data.coachSpeech !== undefined && !isBool(data.coachSpeech)) return null;
     return {
       orientation: data.orientation,
       autoFlip: data.autoFlip as boolean,
@@ -99,6 +106,7 @@ export function loadViewPrefs(storage: StorageLike): ViewPrefs | null {
       showFeedback,
       showPreview: data.showPreview === true,
       showOpeningName: data.showOpeningName === true,
+      coachSpeech: data.coachSpeech === true,
     };
   } catch {
     return null;

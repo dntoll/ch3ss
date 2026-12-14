@@ -42,10 +42,11 @@ const PREFS: ViewPrefs = {
   showFeedback: true,
   showPreview: true,
   showOpeningName: true,
+  coachSpeech: true,
 };
 
 describe("view preferences", () => {
-  it("extracts the thirteen view fields from the state", () => {
+  it("extracts the fourteen view fields from the state", () => {
     assert.deepEqual(viewPrefsOf({ ...createGame(), ...PREFS }), PREFS);
   });
 

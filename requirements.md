@@ -1421,6 +1421,35 @@ manual Tips while paused, in-flight abort, reset on new game, hidden
 feedback setting), tests/requirements.test.js (the documented name
 resolves).
 
+## coach_speech
+
+A Settings toggle (`Uppläsning av coachen`) reads finished coach texts
+aloud through the browser's built-in `SpeechSynthesis`, with `sv-SE`,
+`rate 1.0` and `pitch 1.0`, preferring a Swedish voice when one exists
+and otherwise falling back to the browser's default voice. The toggle
+is off by default, persists in `localStorage` with the other view
+settings, and old saves without the flag stay silent. While it is on,
+post-move feedback and both Tips levels (1 and 2) are read automatically
+as soon as they arrive, as is the coach-game reply; the reply's two
+parts (the move comment and the coach's answer) are read as one
+utterance so the second part never interrupts the first. Only finished
+texts are read: the thinking spinner (`Coachen tänker…`) is never read,
+and the visible demo marker (`(demo – no AI key)`) is stripped before
+reading. Every new text cancels the ongoing reading first, so quick
+moves never queue audio; turning the toggle off or pausing a coach game
+stops the voice at once. The voice lives in a small synthesis module
+called from the controller; the view only renders the toggle and never
+holds speech logic. Where speech synthesis is unavailable the game works
+unchanged and stays silent.
+
+Covered by: tests/coach_speech.test.ts (voice language/rate/pitch,
+cancel before speaking, Swedish voice choice with default fallback,
+demo marker stripped, silent by default and without synthesis, toggle
+persistence, feedback and hint reading, stop on toggle-off and pause,
+coach-game parts read together, thinking text never read),
+tests/view_prefs.test.ts (toggle round-trips, old saves stay silent,
+non-boolean rejected).
+
 ## built_client_bundle
 
 The client bundle (`public/js/main.js`) is a build artifact and is not

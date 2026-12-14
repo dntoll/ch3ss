@@ -198,6 +198,8 @@ async function boot(): Promise<void> {
     sfHintsElement: document.getElementById("sf-hints"),
     maiaHintsElement: document.getElementById("maia-hints"),
     feedbackHintsElement: document.getElementById("feedback-hints"),
+    // REQ: coach_speech - the read-aloud toggle in the Engine advice group.
+    speechToggleElement: document.getElementById("coach-speech"),
     coachDebugElement: document.getElementById("coach-debug"),
     debugPanelElement: document.getElementById("coach-debug-panel"),
     engineHintsElement: document.getElementById("engine-hints"),

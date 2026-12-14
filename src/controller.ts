@@ -21,6 +21,8 @@ import { parseChallenge, parseEngineLevel, parseMaiaRating, parseOpponentKind } 
 import type { AnalyseProgress, Engine } from "./engines/types.ts";
 import type { EngineScore } from "./engines/types.ts";
 import { coachRowText, fetchSessionFeedback, fetchSessionHint } from "./coach.ts";
+import { browserCoachSpeaker } from "./speech.ts";
+import type { CoachSpeaker } from "./speech.ts";
 import {
   analyzingProgress,
   engineComputerMove,
@@ -133,6 +135,9 @@ export interface GameState {
   // REQ: opening_names - gates the opening row and the coach prompt
   // additions. New games default to on; old saves without it stay off.
   readonly showOpeningName: boolean;
+  // REQ: coach_speech - the read-aloud toggle for coach texts. View
+  // setup only: persisted with the other toggles, off by default.
+  readonly coachSpeech: boolean;
   readonly feedbackText: string | null;
   readonly feedbackFen: string | null;
   readonly feedbackIsDemo: boolean;
@@ -227,6 +232,7 @@ export function createGame(): GameState {
     hintEval: null,
     showFeedback: false,
     showOpeningName: true,
+    coachSpeech: false,
     feedbackText: null,
     feedbackFen: null,
     feedbackIsDemo: false,
@@ -446,6 +452,7 @@ export function advanceAfterMove(
     showMaiaHints: state.showMaiaHints,
     showFeedback: state.showFeedback,
     showOpeningName: state.showOpeningName,
+    coachSpeech: state.coachSpeech,
     feedbackText: null,
     feedbackFen: null,
     feedbackIsDemo: false,
@@ -966,6 +973,8 @@ export function loadGame(storage: StorageLike): GameState | null {
       save.showFeedback === true || (save.showFeedback === undefined && save.showCoachHints === true);
     // REQ: opening_names - old saves without the toggle stay off.
     const showOpeningName = save.showOpeningName === true;
+    // REQ: coach_speech - old saves without the toggle stay silent.
+    const coachSpeech = save.coachSpeech === true;
     const lastMove =
       Array.isArray(save.lastMove) && save.lastMove.every(isValidMove)
         ? (save.lastMove as Move[])
@@ -1014,6 +1023,7 @@ export function loadGame(storage: StorageLike): GameState | null {
       showMaiaHints,
       showFeedback,
       showOpeningName,
+      coachSpeech,
       feedbackText: null,
       feedbackFen: null,
       feedbackIsDemo: false,
@@ -1112,6 +1122,10 @@ export interface StartGameOptions {
   readonly sfHintsElement?: ElementLike | null;
   readonly maiaHintsElement?: ElementLike | null;
   readonly feedbackHintsElement?: ElementLike | null;
+  // REQ: coach_speech - the read-aloud toggle in Settings plus an
+  // injectable voice so tests can listen without audio.
+  readonly speechToggleElement?: ElementLike | null;
+  readonly speaker?: CoachSpeaker | null;
   readonly engineHintsElement?: ElementLike | null;
   readonly engineGraphElement?: ElementLike | null;
   readonly resignElement?: ElementLike | null;
@@ -1216,6 +1230,17 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   let computerTimer: ReturnType<typeof setTimeout> | undefined;
   const persist = (): void => {
     if (options?.storage) saveGame(state, options.storage);
+  };
+  // REQ: coach_speech - finished coach texts are read aloud while the
+  // setting is on. Several parts join into one utterance so the voice
+  // never interrupts itself between them.
+  const speaker = options?.speaker ?? browserCoachSpeaker();
+  const speakCoachTexts = (...texts: readonly (string | null)[]): void => {
+    if (!state.coachSpeech) return;
+    const combined = texts
+      .filter((text): text is string => text !== null && text.trim() !== "")
+      .join(" ");
+    speaker.speak(combined);
   };
   // REQ: eval_graph - journal fen->score for the sparkline in server mode:
   // the server clears per-position hint data on every action. Local mode
@@ -1413,6 +1438,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         animation: null,
       };
       render();
+      speakCoachTexts(answer.text);
     });
   };
   // REQ: coach_hint - the Tips button: enabled on the player's turn when
@@ -1896,6 +1922,9 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
     if (options?.feedbackHintsElement) {
       options.feedbackHintsElement.checked = state.showFeedback;
     }
+    if (options?.speechToggleElement) {
+      options.speechToggleElement.checked = state.coachSpeech;
+    }
   };
   // REQ: control_hints
   if (options?.hintsElement) {
@@ -1986,6 +2015,7 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           animation: null,
         };
         render();
+        speakCoachTexts(answer.text);
       });
     });
   }
@@ -2273,6 +2303,18 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       persist();
       render();
       refreshFeedback();
+    });
+  }
+  // REQ: coach_speech - the read-aloud toggle persists like the other
+  // view settings; turning it off stops the voice at once.
+  if (options?.speechToggleElement) {
+    const checkbox = options.speechToggleElement;
+    checkbox.addEventListener("change", () => {
+      const on = checkbox.checked === true;
+      state = { ...state, coachSpeech: on };
+      persist();
+      render();
+      if (!on) speaker.stop();
     });
   }
   scheduleComputerMove();
