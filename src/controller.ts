@@ -1115,6 +1115,13 @@ export interface StartGameOptions {
   readonly confirmTextElement?: ElementLike | null;
   readonly confirmOkElement?: ElementLike | null;
   readonly confirmCancelElement?: ElementLike | null;
+  // REQ: adaptive_opponent - the new-game abort confirmation on the setup
+  // screen, next to the New game button. Falls back to the game-view
+  // dialog elements when not wired (tests, old callers).
+  readonly setupConfirmDialogElement?: ElementLike | null;
+  readonly setupConfirmTextElement?: ElementLike | null;
+  readonly setupConfirmOkElement?: ElementLike | null;
+  readonly setupConfirmCancelElement?: ElementLike | null;
   readonly menuScreenElement?: ElementLike | null;
   readonly setupScreenElement?: ElementLike | null;
   readonly settingsScreenElement?: ElementLike | null;

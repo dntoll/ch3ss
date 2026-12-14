@@ -1039,7 +1039,11 @@ server, recorded as a loss with reason "resigned". Starting a new game
 (or via the menu) while an adaptive game is on with 4+ own moves asks
 "Partiet pågår. Avbryta och räkna det som förlust?" (Ja/Fortsätt
 spela) and, on Ja, records the old game as a loss with reason
-"abandoned". A game with undo is flagged "med ångra": a loss still
+"abandoned". The abort dialog lives on the setup screen next to the
+New game button so it is visible when asked from there (Ja starts the
+new game and shows the game view; Fortsätt spela closes the dialog and
+goes back to the ongoing game), while the "Ge upp" dialog stays in the
+game view. A game with undo is flagged "med ångra": a loss still
 counts, but a win or draw with undo moves neither the adjustment nor
 the streak and does not break a loss streak (undo wins stay out of the
 streak pair). The profile page gains a Motståndare section with the

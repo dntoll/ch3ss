@@ -256,18 +256,28 @@ export function startClientGame(
   const humanPlies = (): number =>
     game.past.filter((snapshot) => snapshot.turn === game.humanColor).length;
 
-  // REQ: adaptive_opponent - the give-up/abandon confirmation. The dialog
-  // only labels the choice (Ja/Fortsätt spela); the pending action runs
-  // when Ja is pressed and is dropped on Fortsätt spela.
-  let pendingConfirm: { readonly dialog: ConfirmDialog; readonly run: () => void } | null = null;
-  const showConfirm = (text: string, run: () => void): void => {
-    pendingConfirm = { dialog: { text }, run };
+  // REQ: adaptive_opponent - the give-up/abandon confirmations. Each
+  // dialog only labels the choice (Ja/Fortsätt spela); the pending action
+  // runs when Ja is pressed and is dropped on Fortsätt spela. The
+  // new-game abort lives on the setup screen, the give-up one in the
+  // game view, so each is visible where it is asked.
+  type ConfirmScreen = "setup" | "game";
+  let pendingConfirm: {
+    readonly dialog: ConfirmDialog;
+    readonly run: () => void;
+    readonly screen: ConfirmScreen;
+    readonly onCancel?: () => void;
+  } | null = null;
+  const showConfirm = (
+    text: string,
+    run: () => void,
+    screen: ConfirmScreen = "game",
+    onCancel?: () => void,
+  ): void => {
+    pendingConfirm = { dialog: { text }, run, screen, onCancel };
     render();
   };
-  const hideConfirm = (): void => {
-    pendingConfirm = null;
-    render();
-  };
+
 
   // REQ: coach_feedback - debug view showing exactly what the model got
   // and answered for feedback (and later hints). Local-only, never
@@ -824,12 +834,31 @@ export function startClientGame(
         humanPlies() >= 1,
       );
     }
-    if (options?.confirmDialogElement && options?.confirmTextElement) {
-      renderConfirm(
-        options.confirmDialogElement,
-        options.confirmTextElement,
-        pendingConfirm === null ? null : pendingConfirm.dialog,
-      );
+    // REQ: adaptive_opponent - the abort dialog renders on the setup
+    // screen, the give-up dialog in the game view. Without setup
+    // elements (tests, old callers) the setup dialog falls back to the
+    // game-view elements and renders there.
+    const setupDialog = options?.setupConfirmDialogElement ?? options?.confirmDialogElement;
+    const setupText = options?.setupConfirmTextElement ?? options?.confirmTextElement;
+    const gameDialog = options?.confirmDialogElement;
+    const gameText = options?.confirmTextElement;
+    if (setupDialog !== gameDialog || setupText !== gameText) {
+      if (setupDialog && setupText) {
+        renderConfirm(
+          setupDialog,
+          setupText,
+          pendingConfirm?.screen === "setup" ? pendingConfirm.dialog : null,
+        );
+      }
+      if (gameDialog && gameText) {
+        renderConfirm(
+          gameDialog,
+          gameText,
+          pendingConfirm?.screen === "game" ? pendingConfirm.dialog : null,
+        );
+      }
+    } else if (gameDialog && gameText) {
+      renderConfirm(gameDialog, gameText, pendingConfirm === null ? null : pendingConfirm.dialog);
     }
     if (options?.undoElement) {
       // REQ: coach_game - no takebacks mid-thought: undo waits until
@@ -1224,18 +1253,47 @@ export function startClientGame(
       void sender({ type: "settings", patch: { aiLevel: game.aiLevel } });
     });
   }
+  // REQ: adaptive_opponent - Ja runs the pending action for that
+  // screen, Fortsätt spela drops it. Cancelling the setup abort goes
+  // back to the ongoing game. Shared fallback elements answer for
+  // either screen; the first handler consumes the pending action.
+  // Without dedicated setup buttons (tests, old callers) the shared
+  // game-view buttons answer for the setup dialog too.
+  const ownsScreen = (clicked: ConfirmScreen, screen: ConfirmScreen): boolean => {
+    if (clicked === screen) return true;
+    if (screen === "setup") {
+      return (
+        options?.setupConfirmOkElement == null && options?.setupConfirmCancelElement == null
+      );
+    }
+    return false;
+  };
+  const confirmOk = (clicked: ConfirmScreen): void => {
+    const pending = pendingConfirm;
+    if (pending === null || !ownsScreen(clicked, pending.screen)) return;
+    pendingConfirm = null;
+    render();
+    pending.run();
+  };
+  const confirmCancel = (clicked: ConfirmScreen): void => {
+    const pending = pendingConfirm;
+    if (pending === null || !ownsScreen(clicked, pending.screen)) return;
+    const onCancel = pending.onCancel;
+    pendingConfirm = null;
+    render();
+    onCancel?.();
+  };
   if (options?.confirmOkElement) {
-    options.confirmOkElement.addEventListener("click", () => {
-      const pending = pendingConfirm;
-      pendingConfirm = null;
-      render();
-      pending?.run();
-    });
+    options.confirmOkElement.addEventListener("click", () => confirmOk("game"));
   }
   if (options?.confirmCancelElement) {
-    options.confirmCancelElement.addEventListener("click", () => {
-      hideConfirm();
-    });
+    options.confirmCancelElement.addEventListener("click", () => confirmCancel("game"));
+  }
+  if (options?.setupConfirmOkElement) {
+    options.setupConfirmOkElement.addEventListener("click", () => confirmOk("setup"));
+  }
+  if (options?.setupConfirmCancelElement) {
+    options.setupConfirmCancelElement.addEventListener("click", () => confirmCancel("setup"));
   }
   // REQ: new_game, computer_opponent - adopt a fresh server game:
   // the server owns the orientation, then the game screen shows.
@@ -1294,10 +1352,16 @@ export function startClientGame(
     };
     button.addEventListener("click", () => {
       // REQ: adaptive_opponent - starting over mid-game with 4+ own
-      // moves abandons the adaptive game, so the client confirms first.
+      // moves abandons the adaptive game, so the client confirms first
+      // on the setup screen (Fortsätt spela goes back to the game).
       // The server still records the abandon; the confirm is presentation.
       if (game.adaptive === true && game.status === "playing" && humanPlies() >= 4) {
-        showConfirm("Partiet pågår. Avbryta och räkna det som förlust?", sendNewGame);
+        showConfirm(
+          "Partiet pågår. Avbryta och räkna det som förlust?",
+          sendNewGame,
+          "setup",
+          () => showScreen("game"),
+        );
         return;
       }
       sendNewGame();

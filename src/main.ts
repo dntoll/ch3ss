@@ -163,6 +163,10 @@ async function boot(): Promise<void> {
     confirmTextElement: document.getElementById("confirm-text"),
     confirmOkElement: document.getElementById("confirm-ok"),
     confirmCancelElement: document.getElementById("confirm-cancel"),
+    setupConfirmDialogElement: document.getElementById("confirm-dialog-setup"),
+    setupConfirmTextElement: document.getElementById("confirm-text-setup"),
+    setupConfirmOkElement: document.getElementById("confirm-ok-setup"),
+    setupConfirmCancelElement: document.getElementById("confirm-cancel-setup"),
     tipElement: document.getElementById("tip-button"),
     // REQ: coach_pause - the pause button next to Tips, only in coach
     // games; the settings feedback row only in other games.
