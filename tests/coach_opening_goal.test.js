@@ -17,6 +17,8 @@ const BOOK_TSV = [
   "C50\tItalian Game\t1. e4 e5 2. Nf3 Nc6 3. Bc4",
   "B40\tSicilian Defense\t1. e4 c5",
   "C60\tRuy Lopez\t1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O",
+  "A00\tHungarian Opening\t1. g3",
+  "A00\tHungarian Opening\t1. g3 d5 2. Bg2",
 ].join("\n");
 
 function stubEngines() {
@@ -124,6 +126,103 @@ describe("coach opening goal", () => {
     assert.equal(state.coachOpeningGoal.lineKey, "e4 e5");
     assert.match(state.coachOpeningGoal.familyName ?? "", /King's Pawn Game/);
     assert.match(state.coachOpeningGoal.helpText ?? "", /e4/);
+  });
+
+  async function startCoachSession(lineKey) {
+    const sessionDir = tempDir();
+    const store = createStore(path.join(sessionDir, `goal-live.db`), {
+      engines: stubEngines(),
+      openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
+      coach: coachStub(lineKey),
+    });
+    const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, store)).body);
+    const id = created.id;
+    const gamed = await handle(
+      { method: "POST", url: `/api/sessions/${id}/actions` },
+      store,
+      { type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true },
+    );
+    assert.equal(gamed.status, 200);
+    return { store, sessionDir, id };
+  }
+
+  async function act(store, id, body) {
+    const res = await handle({ method: "POST", url: `/api/sessions/${id}/actions` }, store, body);
+    assert.equal(res.status, 200);
+    return JSON.parse(res.body).state;
+  }
+
+  // REQ: coach_game - the goal follows the book line: after the human's
+  // move it names the next human move in the line, skipping the reply.
+  it("names the next human move in the line after a played move", async () => {
+    const { store, sessionDir, id } = await startCoachSession("e4 e5 Nf3 Nc6 Bc4");
+    try {
+      const moved = await act(store, id, { type: "move", from: "e2", to: "e4" });
+      assert.ok(moved.coachOpeningGoal, "goal stays while on the line");
+      assert.match(moved.coachOpeningGoal.helpText ?? "", /Nf3/);
+      assert.doesNotMatch(moved.coachOpeningGoal.helpText ?? "", /sikta på e4/);
+    } finally {
+      store.close();
+      fs.rmSync(sessionDir, { recursive: true, force: true });
+    }
+  });
+
+  // REQ: coach_game - the Hungarian case from the card: once the booked
+  // human move is played the goal switches to the achieved state.
+  it("switches to the achieved state once the booked move is played", async () => {
+    const { store, sessionDir, id } = await startCoachSession("g3");
+    try {
+      const moved = await act(store, id, { type: "move", from: "g2", to: "g3" });
+      assert.ok(moved.coachOpeningGoal, "goal stays when the line is complete");
+      assert.match(moved.coachOpeningGoal.helpText ?? "", /g3 spelat, öppning uppnådd/);
+    } finally {
+      store.close();
+      fs.rmSync(sessionDir, { recursive: true, force: true });
+    }
+  });
+
+  // REQ: coach_game - along a longer line the goal first points at the
+  // next human move and then reports the achieved state at its end.
+  it("walks a longer line to the achieved state across the reply", async () => {
+    const { store, sessionDir, id } = await startCoachSession("g3 d5 Bg2");
+    try {
+      const moved = await act(store, id, { type: "move", from: "g2", to: "g3" });
+      assert.match(moved.coachOpeningGoal.helpText ?? "", /Bg2/);
+      const replied = await act(store, id, { type: "computerMove", silent: true });
+      assert.ok(replied.coachOpeningGoal, "goal survives the coach reply on the line");
+      const done = await act(store, id, { type: "move", from: "f1", to: "g2" });
+      assert.match(done.coachOpeningGoal.helpText ?? "", /Bg2 spelat, öppning uppnådd/);
+    } finally {
+      store.close();
+      fs.rmSync(sessionDir, { recursive: true, force: true });
+    }
+  });
+
+  // REQ: coach_game - leaving the book line breaks it and hides the goal.
+  it("hides the goal when the player leaves the book line", async () => {
+    const { store, sessionDir, id } = await startCoachSession("g3");
+    try {
+      const moved = await act(store, id, { type: "move", from: "e2", to: "e4" });
+      assert.equal(moved.coachOpeningGoal, null);
+    } finally {
+      store.close();
+      fs.rmSync(sessionDir, { recursive: true, force: true });
+    }
+  });
+
+  // REQ: coach_game - taking back the booked move brings the next-move
+  // goal back.
+  it("restores the next-move goal when the booked move is taken back", async () => {
+    const { store, sessionDir, id } = await startCoachSession("g3");
+    try {
+      await act(store, id, { type: "move", from: "g2", to: "g3" });
+      const undone = await act(store, id, { type: "undo" });
+      assert.ok(undone.coachOpeningGoal, "goal returns after undo");
+      assert.match(undone.coachOpeningGoal.helpText ?? "", /sikta på g3/);
+    } finally {
+      store.close();
+      fs.rmSync(sessionDir, { recursive: true, force: true });
+    }
   });
 
   it("adapts the offered lines to a beginner level", async () => {

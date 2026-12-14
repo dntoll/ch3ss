@@ -1470,15 +1470,44 @@ function createStore(dbPath, overrides = {}) {
       ? found.sans
       : String(lineKey).split(" ").filter((san) => san.length > 0);
     if (sans.length === 0) return null;
-    const humanIsWhite = humanColor !== "black";
-    const nextIndex = humanIsWhite ? 0 : 1;
-    const nextMove = sans.length > nextIndex ? sans[nextIndex] : sans[sans.length - 1];
     const familyName = typeof found.familyName === "string" ? found.familyName : lineKey;
+    return refreshCoachOpeningGoal({ lineKey, familyName, sans, helpText: "" }, humanColor, []);
+  }
+
+  // REQ: coach_game - the goal follows the book line as the game is
+  // played: it names the next human move in the line (opponent replies
+  // skipped), switches to the achieved state once every booked human
+  // move is played, and disappears when a move leaves the line. The
+  // family name and the line always come from the opening book.
+  function refreshCoachOpeningGoal(goal, humanColor, playedSans) {
+    if (goal === null || goal === undefined) return null;
+    const line = Array.isArray(goal.sans) ? goal.sans : [];
+    if (line.length === 0) return null;
+    const played = (playedSans ?? []).filter((san) => typeof san === "string" && san.length > 0);
+    for (let i = 0; i < played.length && i < line.length; i++) {
+      if (openingsModule.normalizeSan(played[i]) !== openingsModule.normalizeSan(line[i])) return null;
+    }
+    const humanSide = humanColor !== "black" ? "white" : "black";
+    const humanPlies = line
+      .map((san, index) => ({ san, index }))
+      .filter((entry) => (entry.index % 2 === 0 ? "white" : "black") === humanSide);
+    if (humanPlies.length === 0) return null;
+    const familyName = typeof goal.familyName === "string" ? goal.familyName : goal.lineKey;
+    const next = humanPlies.find((entry) => entry.index >= played.length) ?? null;
+    if (next === null) {
+      const lastSan = humanPlies[humanPlies.length - 1].san;
+      return {
+        lineKey: goal.lineKey,
+        familyName,
+        sans: line,
+        helpText: `Öppningsmål: ${familyName} (${line.join(" ")}). ${lastSan} spelat, öppning uppnådd.`,
+      };
+    }
     return {
-      lineKey,
+      lineKey: goal.lineKey,
       familyName,
-      sans,
-      helpText: `Öppningsmål: ${familyName} (${sans.join(" ")}). Din hjälp: sikta på ${nextMove} som nästa öppningsdrag.`,
+      sans: line,
+      helpText: `Öppningsmål: ${familyName} (${line.join(" ")}). Din hjälp: sikta på ${next.san} som nästa öppningsdrag.`,
     };
   }
 
@@ -1689,7 +1718,13 @@ function createStore(dbPath, overrides = {}) {
         coachFocus: state.coachFocus ?? null,
         coachNote: state.coachNote ?? null,
         coachLineKey: state.coachLineKey ?? null,
-        coachOpeningGoal: state.coachOpeningGoal ?? null,
+        // REQ: coach_game - the opening goal follows the book line,
+        // refreshed against the position after the reply.
+        coachOpeningGoal: refreshCoachOpeningGoal(
+          state.coachOpeningGoal ?? null,
+          silentReplied.humanColor,
+          openingsModule.historySans(silentReplied),
+        ),
         feedbackText: keptText,
         feedbackFen: keptText === null ? null : (state.feedbackFen ?? null),
         feedbackIsDemo: state.feedbackIsDemo === true,
@@ -1796,7 +1831,13 @@ function createStore(dbPath, overrides = {}) {
       coachFocus: state.coachFocus ?? null,
       coachNote: state.coachNote ?? null,
       coachLineKey: state.coachLineKey ?? null,
-      coachOpeningGoal: state.coachOpeningGoal ?? null,
+      // REQ: coach_game - the opening goal follows the book line,
+      // refreshed against the position after the reply.
+      coachOpeningGoal: refreshCoachOpeningGoal(
+        state.coachOpeningGoal ?? null,
+        replied.humanColor,
+        openingsModule.historySans(replied),
+      ),
       feedbackText: keptFeedbackText,
       feedbackFen: keptFeedbackFen,
       feedbackIsDemo: hadFeedback !== null ? hadFeedback.fake : feedback?.fake === true,
@@ -1912,6 +1953,19 @@ function createStore(dbPath, overrides = {}) {
                 coachLayers: null,
               };
             }
+            // REQ: coach_game - the opening goal follows the book line:
+            // refresh it against the new position so it names the next
+            // human move, reports the achieved state, or hides.
+            if ((final.coachGame ?? false) === true) {
+              final = {
+                ...final,
+                coachOpeningGoal: refreshCoachOpeningGoal(
+                  final.coachOpeningGoal ?? state.coachOpeningGoal ?? null,
+                  final.humanColor,
+                  openingsModule.historySans(final),
+                ),
+              };
+            }
             // REQ: coach_game - training games are separate: the player's
             // moves never feed the profile, the opening statistics or the
             // adaptive record, so the rating is untouched.
@@ -1933,7 +1987,7 @@ function createStore(dbPath, overrides = {}) {
           case "undo": {
             rejectLegacyCoach(state);
             if (state.past.length === 0) fail("ILLEGAL", "nothing to undo");
-            const next = modules.controller.undoMove(state);
+            let next = modules.controller.undoMove(state);
             // REQ: player_profile - a later undone move is not clean.
             // REQ: opening_knowledge - a later undone occasion drops out
             // of the opening statistics the same way.
@@ -1943,12 +1997,36 @@ function createStore(dbPath, overrides = {}) {
             } catch {
               // Profiling must never break the game.
             }
+            // REQ: coach_game - taking back a move restores the goal
+            // for the restored position.
+            if ((next.coachGame ?? false) === true) {
+              next = {
+                ...next,
+                coachOpeningGoal: refreshCoachOpeningGoal(
+                  next.coachOpeningGoal ?? null,
+                  next.humanColor,
+                  openingsModule.historySans(next),
+                ),
+              };
+            }
             return done(next);
           }
           case "redo": {
             rejectLegacyCoach(state);
             if (state.future.length === 0) fail("ILLEGAL", "nothing to redo");
-            return done(modules.controller.redoMove(state));
+            let next = modules.controller.redoMove(state);
+            // REQ: coach_game - redoing a move advances the goal again.
+            if ((next.coachGame ?? false) === true) {
+              next = {
+                ...next,
+                coachOpeningGoal: refreshCoachOpeningGoal(
+                  next.coachOpeningGoal ?? null,
+                  next.humanColor,
+                  openingsModule.historySans(next),
+                ),
+              };
+            }
+            return done(next);
           }
           case "resign": {
             rejectLegacyCoach(state);
