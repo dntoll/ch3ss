@@ -1254,7 +1254,13 @@ picked opening stays a visible goal to play towards from the standard
 position, e.g. "Öppningsmål: King's Pawn Game (e4 e5). Din hjälp:
 sikta på e4 som nästa öppningsdrag.", shown during the first moves.
 The family name always comes from the opening book, never as free
-text from the model. The game notes the picked level, e.g. "Coach –
+text from the model. The goal follows the book line as the game is
+played: it always names the next human move in the line (opponent
+replies skipped, e.g. "sikta på Bg2"); once every booked human move
+is played it switches to the achieved state (e.g. "g3 spelat,
+öppning uppnådd"); when a move leaves the line the line counts as
+broken and the goal is hidden. Taking back a move restores the goal
+for the restored position. The game notes the picked level, e.g. "Coach –
 träningsläge, spelar på din nivå (cirka 1500)."
 
 After the player's move the coach teaches freely after that move and
