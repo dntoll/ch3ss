@@ -669,19 +669,76 @@ describe("page layout", () => {
     assert.ok(Number(size[1]) <= 12, `adaptive note is tiny (got ${size[1]}px)`);
   });
 
-  it("places the adaptive note above the board without pushing it down", () => {
+  it("places the adaptive note below the board so the board stays on top", () => {
     const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
     const gameAt = html.indexOf('id="screen-game"');
     assert.ok(gameAt !== -1);
     const game = html.slice(gameAt);
+    const wrapAt = game.indexOf('id="board-wrap"');
     const noteAt = game.indexOf('id="adaptive-note"');
-    const boardAt = game.indexOf('id="board"');
-    assert.ok(noteAt !== -1 && boardAt !== -1);
-    assert.ok(noteAt < boardAt, "adaptive note sits above the board");
+    assert.ok(wrapAt !== -1 && noteAt !== -1);
+    assert.ok(wrapAt < noteAt, "adaptive note sits below the board");
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
     const note = css.match(/#adaptive-note\s*\{([^}]*)\}/);
     assert.ok(note, "#adaptive-note rule exists");
     assert.doesNotMatch(note[1], /min-height\s*:\s*1\.5em/);
+  });
+
+  // REQ: turn_display - the cropped frame: the grid sits exactly over the
+  // new 1106x1187 board image, so the board keeps the image's aspect and
+  // the padding ring matches its narrow frame.
+  it("uses the cropped frame geometry", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const board = css.match(/#board\s*\{([^}]*)\}/);
+    assert.ok(board, "#board rule exists");
+    assert.match(board[1], /aspect-ratio\s*:\s*1106\s*\/\s*1187/);
+    assert.match(board[1], /background-size\s*:\s*100%\s+100%/);
+    assert.match(board[1], /padding\s*:\s*12\.7%\s+5%\s+5%\s+4\.9%/);
+    const layer = css.match(/\.arrow-layer\s*\{([^}]*)\}/);
+    assert.ok(layer, ".arrow-layer rule exists");
+    assert.match(layer[1], /inset\s*:\s*12\.7%\s+5%\s+5%\s+4\.9%/);
+  });
+
+  // REQ: turn_display - the board wrapper locks to the top of the page
+  // under the notch, so only the rows below scroll past it.
+  it("locks the board wrapper to the top under the notch", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const wrap = css.match(/#board-wrap\s*\{([^}]*)\}/);
+    assert.ok(wrap, "#board-wrap rule exists");
+    assert.match(wrap[1], /position\s*:\s*sticky/);
+    assert.match(wrap[1], /top\s*:\s*env\(safe-area-inset-top/);
+  });
+
+  // REQ: turn_display - pinch zoom stops on the board itself, while the
+  // page keeps its zoom and panning still scrolls past the board.
+  it("stops pinch zoom on the board but keeps panning", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const wrap = css.match(/#board-wrap\s*\{([^}]*)\}/);
+    assert.ok(wrap, "#board-wrap rule exists");
+    assert.match(wrap[1], /touch-action\s*:\s*pan-x\s+pan-y/);
+  });
+
+  // REQ: turn_display - the banner and the note live under the board, so
+  // nothing pushes the board edge down from the top.
+  it("moves the banner and the note below the board", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const gameAt = html.indexOf('id="screen-game"');
+    assert.ok(gameAt !== -1);
+    const game = html.slice(gameAt);
+    const wrapAt = game.indexOf('id="board-wrap"');
+    const noteAt = game.indexOf('id="adaptive-note"');
+    const bannerAt = game.indexOf('id="conn-banner"');
+    assert.ok(wrapAt !== -1 && noteAt !== -1 && bannerAt !== -1);
+    assert.ok(wrapAt < noteAt, "adaptive note sits below the board");
+    assert.ok(wrapAt < bannerAt, "banner sits below the board");
+  });
+
+  // REQ: turn_display - the captured rows sit tight against the frame.
+  it("keeps captured pieces tight to the frame", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const captured = css.match(/#captured\s*\{([^}]*)\}/);
+    assert.ok(captured, "#captured rule exists");
+    assert.match(captured[1], /margin-top\s*:\s*[234]px/);
   });
 
   it("styles the captured panel", () => {

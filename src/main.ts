@@ -47,8 +47,8 @@ function getBootStorage(): { storage: StorageLike; storageAvailable: boolean } {
 }
 
 // REQ: robustness - any completed HTTP answer means the server is
-// reachable; only a network failure counts as down. The banner lives at
-// the top level of the page so it shows on the menus and in the game,
+// reachable; only a network failure counts as down. The banner lives
+// under the board in the game, so nothing pushes the board edge down,
 // and on reconnect the page reloads from the server-owned position, so
 // no game is lost.
 // REQ: storage_banner - the server text is only for actual request

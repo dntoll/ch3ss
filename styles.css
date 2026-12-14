@@ -7,17 +7,27 @@
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  place-items: center;
+  place-items: start center;
   background: #2b2b2b;
+  /* REQ: turn_display - no gap can open above the board, even on
+     pull-down: the game screen starts exactly at the top. */
+  overscroll-behavior-y: none;
 }
 
 /* REQ: mobile_board_layout - the wrapper carries the board width so
    the grid can go edge to edge on narrow screens while the cap stays
    on large ones; the overlay anchors to it. */
+/* REQ: turn_display - the wrapper locks to the top under the notch so
+   only the rows below scroll past it. Pinch zoom stops on the board
+   itself (pan-x pan-y keeps scrolling but drops the zoom gesture). */
 #board-wrap {
-  position: relative;
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 2;
   width: min(92vmin, 512px);
+  touch-action: pan-x pan-y;
 }
 
 #board {
@@ -28,20 +38,21 @@ body {
   grid-template-columns: repeat(8, minmax(0, 1fr));
   grid-template-rows: repeat(8, minmax(0, 1fr));
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 1106 / 1187;
   /* REQ: turn_display - the board locks to the top of the page while the
      hints below scroll past it. Sticky keeps the arrow overlay anchored. */
   position: sticky;
   top: 0;
   z-index: 1;
   /* REQ: board_artwork - the attached board stays visible as the frame:
-     the padding ring matches the image's own frame (top crest 12.6%,
-     right 9.8%, bottom 8.1%, left 10.2% of the 1254px source), so the
-     grid sits exactly over the image's inner board and stays square. */
+     the padding ring matches the image's own frame (top crest 12.7%,
+     right 5%, bottom 5%, left 4.9% of the 1106px-wide source), so the
+     grid sits exactly over the image's inner board. The board keeps
+     the image's own 1106/1187 aspect so the squares stay square. */
   box-sizing: border-box;
-  padding: 12.6% 9.8% 8.1% 10.2%;
+  padding: 12.7% 5% 5% 4.9%;
   background-image: url("images/board.png");
-  background-size: cover;
+  background-size: 100% 100%;
   background-position: center top;
   background-repeat: no-repeat;
 }
@@ -225,7 +236,7 @@ body {
    stay aligned with the grid squares. */
 .arrow-layer {
   position: absolute;
-  inset: 12.6% 9.8% 8.1% 10.2%;
+  inset: 12.7% 5% 5% 4.9%;
   pointer-events: none;
 }
 
@@ -346,9 +357,9 @@ body {
   min-height: 1.5em;
 }
 
-/* REQ: adaptive_opponent - the picked-level note above the board: a
+/* REQ: adaptive_opponent - the picked-level note under the board: a
    tiny muted line with almost no margin, hidden when empty, so the
-   board and coach feedback fit without scrolling. */
+   locked board and coach feedback fit without scrolling. */
 #adaptive-note {
   color: #999;
   font-family: system-ui, sans-serif;
@@ -377,9 +388,11 @@ hidden attribute, never by an empty string. */
   display: none;
 }
 
-/* REQ: captured_pieces */
+/* REQ: captured_pieces - the rows sit tight against the frame, 3px
+   below the board edge, while the board itself is locked on top. */
 #captured {
   width: min(92vmin, 512px);
+  margin-top: 3px;
   color: #f7f7f7;
   font-family: system-ui, sans-serif;
   font-size: 15px;
