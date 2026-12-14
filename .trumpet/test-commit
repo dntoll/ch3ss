@@ -34,25 +34,31 @@ node --test --experimental-test-coverage \
   tests/*.test.ts tests/*.test.js
 TEST_STATUS=$?
 
+# REQ: trumpet_views - screenshots always come from this checkout's own
+# server: on a free loopback port, under a base path (so it never starts or
+# proxies Trumpet), with throwaway session and coach data. Never the app
+# that may already serve port 3000 on the machine (production).
 if [ -n "${TRUMPET_VIEWS_DIR:-}" ]; then
   mkdir -p "$TRUMPET_VIEWS_DIR/screenshots"
-  STARTED_SERVER=0
-  if ! curl -sf --max-time 3 http://localhost:3000/version > /dev/null 2>&1; then
+  VIEWS_TMP="$(mktemp -d)"
+  VIEWS_PORT="$(node -e 'const s=require("node:net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+  VIEWS_BASE="/views"
+  VIEWS_URL="http://127.0.0.1:$VIEWS_PORT$VIEWS_BASE/"
+  env -u LLM_API_URL -u LLM_API_KEY -u LLM_MODEL \
+    HOST=127.0.0.1 PORT="$VIEWS_PORT" BASE_PATH="$VIEWS_BASE" \
+    SESSIONS_DB="$VIEWS_TMP/sessions.db" COACH_LOG_PATH="$VIEWS_TMP/coach.log" \
     node server.js > "$TRUMPET_VIEWS_DIR/server.log" 2>&1 &
-    SERVER_PID=$!
-    STARTED_SERVER=1
-    for _ in $(seq 1 30); do
-      curl -sf --max-time 2 http://localhost:3000/version > /dev/null 2>&1 && break
-      sleep 1
-    done
-  fi
-  if ! node tools/capture_views.cjs "$TRUMPET_VIEWS_DIR"; then
+  SERVER_PID=$!
+  for _ in $(seq 1 30); do
+    curl -sf --max-time 2 "${VIEWS_URL}version" > /dev/null 2>&1 && break
+    sleep 1
+  done
+  if ! CH3SS_VIEWS_URL="$VIEWS_URL" node tools/capture_views.cjs "$TRUMPET_VIEWS_DIR"; then
     echo "test-commit: view capture failed; keeping test exit $TEST_STATUS" >&2
   fi
-  if [ "$STARTED_SERVER" = 1 ]; then
-    kill "$SERVER_PID" 2> /dev/null || true
-    wait "$SERVER_PID" 2> /dev/null || true
-  fi
+  kill "$SERVER_PID" 2> /dev/null || true
+  wait "$SERVER_PID" 2> /dev/null || true
+  rm -rf "$VIEWS_TMP"
 fi
 
 exit "$TEST_STATUS"
