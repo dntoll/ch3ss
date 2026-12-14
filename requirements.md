@@ -1361,3 +1361,16 @@ Covered by: tests/build_hooks.test.js (start hooks run the build, the
 bundle is gitignored). Fresh-clone serving, the worktree test run, and
 empty `git status --short` after `npm run build` are verified manually,
 not unit-tested.
+
+## incremental_board_render
+
+Selecting a piece, hovering, or flipping the board must not rebuild
+the whole board: `renderBoard` keeps 64 persistent square elements per
+container and only rebuilds the children of squares whose piece,
+marking, coordinates, or counts changed. Untouched piece images stay
+in place, so marking a piece no longer makes every piece flicker.
+Click and hover handlers are wired once per square and always call
+the latest callbacks, and the move animation still plays once on the
+landing square.
+
+Covered by: tests/view.test.ts.

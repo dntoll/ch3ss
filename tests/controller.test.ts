@@ -1300,8 +1300,9 @@ describe("move animation playback", () => {
       squareByName(container, "e2").click();
       squareByName(container, "e4").click();
       assert.equal(glyphAnimations(container, "e4"), 1);
+      // Kept squares remember the glide; later renders must add none.
       squareByName(container, "e7").click();
-      assert.equal(glyphAnimations(container, "e4"), 0);
+      assert.equal(glyphAnimations(container, "e4"), 1);
       assert.equal(glyphAnimations(container, "e7"), 0);
     } finally {
       stop();
@@ -1325,10 +1326,13 @@ describe("move animation playback", () => {
       squareByName(container, "e2").click();
       squareByName(container, "e4").click();
       undo.click();
+      // The takeback glide itself played above and stays on its kept
+      // square; selection and hover below must not add another one.
+      const played = totalGlyphAnimations();
       squareByName(container, "g1").click();
-      assert.equal(totalGlyphAnimations(), 0);
+      assert.equal(totalGlyphAnimations(), played);
       squareByName(container, "f3").hover();
-      assert.equal(totalGlyphAnimations(), 0);
+      assert.equal(totalGlyphAnimations(), played);
     } finally {
       stop();
     }
