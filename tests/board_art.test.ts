@@ -214,6 +214,55 @@ describe("built board artwork", () => {
   });
 });
 
+// REQ: board_artwork - the grid padding sits exactly over the image's
+// inner board: every one of the 64 cell centers sampled from the
+// committed board.png alternates with the image checker pattern (a8
+// artwork is dark) with strong contrast. If the padding literals drift
+// off the frame, the centers land on frame gold or neighboring cells
+// and this fails instead of silently misaligning the squares.
+describe("board grid alignment", () => {
+  it("lands all 64 cell centers on the image checker pattern", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const board = css.match(/#board\s*\{([^}]*)\}/);
+    assert.ok(board, "#board rule exists");
+    const aspect = board[1].match(/aspect-ratio\s*:\s*(\d+)\s*\/\s*(\d+)/);
+    assert.ok(aspect, "board keeps the image aspect");
+    const pad = board[1].match(/padding\s*:\s*([\d.]+)%\s+([\d.]+)%\s+([\d.]+)%\s+([\d.]+)%/);
+    assert.ok(pad, "board padding ring exists");
+    const [topPct, rightPct, bottomPct, leftPct] = pad.slice(1).map(Number);
+    const image = splitter.decodePng(join(process.cwd(), "public", "images", "board.png"));
+    const { width: W, height: H } = image;
+    // CSS vertical padding is a fraction of the element width, so
+    // convert to fractions of the element (= image, via 100% 100%).
+    const ratio = Number(aspect[2]) / Number(aspect[1]);
+    const leftF = leftPct / 100;
+    const rightF = rightPct / 100;
+    const topF = topPct / 100 / ratio;
+    const bottomF = bottomPct / 100 / ratio;
+    const luminance = (row: number, col: number): number => {
+      const x = Math.min(W - 1, Math.round((leftF + ((col + 0.5) * (1 - leftF - rightF)) / 8) * W));
+      const y = Math.min(H - 1, Math.round((topF + ((row + 0.5) * (1 - topF - bottomF)) / 8) * H));
+      const i = (y * W + x) * 4;
+      return (image.pixels[i] + image.pixels[i + 1] + image.pixels[i + 2]) / 3;
+    };
+    let darkSum = 0;
+    let lightSum = 0;
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const value = luminance(row, col);
+        if ((row + col) % 2 === 0) {
+          assert.ok(value < 120, `cell r${row}c${col} sits on dark artwork, got ${value}`);
+          darkSum += value;
+        } else {
+          assert.ok(value > 160, `cell r${row}c${col} sits on light artwork, got ${value}`);
+          lightSum += value;
+        }
+      }
+    }
+    assert.ok(lightSum / 32 - darkSum / 32 > 100, "dark and light cells keep strong contrast");
+  });
+});
+
 // REQ: board_artwork
 describe("board artwork files", () => {
   it("serves the board and piece images as static files", () => {

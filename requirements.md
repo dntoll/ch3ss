@@ -640,14 +640,16 @@ native pool caps concurrent Stockfish processes at 2, every search has a
 thinking-time cap, and a superseded search resolves to 409.
 The client notices when the server stops answering: any completed HTTP
 answer counts as reachable, only a network failure counts as down. In
-the game a yellow banner says so plainly (it lives under the board in the
-game view, and also shows when the first server answer never arrives)
-and probing continues every 5 s; on
+a yellow banner says so plainly on every screen: the game banner lives
+under the board in the game view (so nothing pushes the board edge down)
+and a second banner lives at the top level for the menus; both also show
+when the first server answer never arrives, and probing continues every
+5 s; on
 reconnect the page reloads from the server-owned position, so no game is
 lost (view setup survives in localStorage). Every client server call
 (game actions, engine analysis, tips, feedback, the profile menu and the
-version poll) shares the watched fetch, so a failure in the game raises
-the banner under the board. Measured server response
+version poll) shares the watched fetch, so a failure anywhere raises
+both banners wherever the user is. Measured server response
 times on this host (2 CPUs, native Stockfish 17, onnxruntime-node;
 single samples): new session with render payload ~2 ms, human move with
 fresh payload ~260 ms, classic engine reply ~instant, Stockfish level-3

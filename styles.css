@@ -373,9 +373,11 @@ body {
   display: none;
 }
 
-/* REQ: robustness - the offline banner is visible and hidden by the
-hidden attribute, never by an empty string. */
-#conn-banner {
+/* REQ: robustness - the offline banners are visible and hidden by the
+hidden attribute, never by an empty string. The game banner sits under
+the board, the menus banner at the top level. */
+#conn-banner,
+#conn-banner-menus {
   color: #111;
   background: #f6c945;
   font-family: system-ui, sans-serif;
@@ -384,7 +386,8 @@ hidden attribute, never by an empty string. */
   padding: 6px 12px;
 }
 
-#conn-banner[hidden] {
+#conn-banner[hidden],
+#conn-banner-menus[hidden] {
   display: none;
 }
 

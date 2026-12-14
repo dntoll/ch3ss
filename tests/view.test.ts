@@ -733,6 +733,20 @@ describe("page layout", () => {
     assert.ok(wrapAt < bannerAt, "banner sits below the board");
   });
 
+  // REQ: robustness - the menus banner lives at the top level so the
+  // offline warning also shows on the menus, while the game banner
+  // covers the game from under the board.
+  it("keeps a menus banner at the top level next to the game banner", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const menusAt = html.indexOf('id="conn-banner-menus"');
+    const gameAt = html.indexOf('id="screen-game"');
+    assert.ok(menusAt !== -1, "menus banner exists");
+    assert.ok(gameAt !== -1);
+    assert.ok(menusAt < gameAt, "menus banner lives at the top level");
+    const game = html.slice(gameAt);
+    assert.ok(game.indexOf('id="conn-banner"') !== -1, "game banner stays under the board");
+  });
+
   // REQ: turn_display - the captured rows sit tight against the frame.
   it("keeps captured pieces tight to the frame", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
