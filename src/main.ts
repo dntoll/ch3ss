@@ -47,21 +47,27 @@ function getBootStorage(): { storage: StorageLike; storageAvailable: boolean } {
 }
 
 // REQ: robustness - any completed HTTP answer means the server is
-// reachable; only a network failure counts as down. The banner lives at
-// the top level of the page so it shows on the menus and in the game,
+// reachable; only a network failure counts as down. The game banner
+// lives under the board so nothing pushes the board edge down, and a
+// second banner at the top level covers the menus; both update together,
 // and on reconnect the page reloads from the server-owned position, so
 // no game is lost.
 // REQ: storage_banner - the server text is only for actual request
 // failures; blocked storage gets its own text while the game still boots.
-const banner = document.getElementById("conn-banner");
+const banners = [
+  document.getElementById("conn-banner"),
+  document.getElementById("conn-banner-menus"),
+];
 const showBanner = (text: string | null): void => {
-  if (banner === null) return;
-  if (text === null) {
-    banner.setAttribute("hidden", "");
-    banner.textContent = "";
-  } else {
-    banner.removeAttribute("hidden");
-    banner.textContent = text;
+  for (const banner of banners) {
+    if (banner === null) continue;
+    if (text === null) {
+      banner.setAttribute("hidden", "");
+      banner.textContent = "";
+    } else {
+      banner.removeAttribute("hidden");
+      banner.textContent = text;
+    }
   }
 };
 

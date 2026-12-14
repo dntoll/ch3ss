@@ -8,8 +8,10 @@
 </head>
 <body>
 <main>
-<!-- REQ: robustness - the offline banner lives at the top level so it shows on the menus and in the game. -->
-<div id="conn-banner" role="alert" hidden></div>
+<!-- REQ: robustness - the menus banner lives at the top level so the
+  offline warning shows on the menus; the game has its own banner under
+  the board so nothing pushes the board edge down. -->
+<div id="conn-banner-menus" role="alert" hidden></div>
 <section id="screen-menu" class="screen" aria-label="Main menu">
 <h1>Ch3ss ♙</h1>
 <div class="menu-row">
@@ -32,9 +34,6 @@
 </div>
 </section>
 <section id="screen-game" class="screen" aria-label="Game">
-<!-- REQ: adaptive_opponent - the picked-level note above the board: tiny
-   and muted so the board and coach feedback fit without scrolling. -->
-<p id="adaptive-note" aria-label="Adaptive opponent"></p>
 <!-- REQ: mobile_board_layout - the edge-to-edge board wrapper: the
   frame-top overlay (top player left, bare turn right) sits on the
   frame image above the grid. -->
@@ -42,6 +41,13 @@
 <div id="board-frame-top" aria-label="Motståndare och tur"><span id="frame-opponent"></span><span id="frame-turn"></span></div>
 <div id="board" role="grid" aria-label="Chess board"></div>
 </div>
+<!-- REQ: adaptive_opponent - the picked-level note under the board: tiny
+   and muted so the locked board and coach feedback fit without scrolling. -->
+<p id="adaptive-note" aria-label="Adaptive opponent"></p>
+<!-- REQ: robustness - the game banner lives under the board in the
+  game, so nothing pushes the board edge down from the top. The menus
+  banner at the top level covers the other screens. -->
+<div id="conn-banner" role="alert" hidden></div>
 <div id="captured" aria-label="Captured pieces"></div>
 <!-- REQ: compact_controls - one row of symbol-only buttons; each keeps
   its symbol visible while `title` and `aria-label` carry the name.

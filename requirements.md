@@ -112,8 +112,16 @@ Covered by: tests/model.test.ts, tests/controller.test.ts, tests/view.test.ts.
 
 The board frame carries an overlay with whose turn it is, and the row
 under the board announces check, checkmate, and stalemate there. The
-board itself locks to the top of the page while the rows below scroll
-past it.
+board itself locks to the top of the page, just under the notch and
+status row (safe-area inset) with no gap above it even on pull-down,
+while only the rows below scroll past it. Pinch zoom stops on the
+board itself (`touch-action: pan-x pan-y`); the rest of the page keeps
+its zoom. The offline banner and the adaptive note live under the
+board, so nothing pushes the board edge down. The captured rows sit
+tight against the frame (3px). The board art is the cropped 1106x1187
+image with almost no margin to the golden frame; the board keeps the
+image's aspect and the grid padding (top 12.7%, sides and bottom
+5%/5%/4.9%) sits exactly over its inner board.
 
 Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
 
@@ -631,15 +639,17 @@ instead of loading the engines. Searches serialize per session, the
 native pool caps concurrent Stockfish processes at 2, every search has a
 thinking-time cap, and a superseded search resolves to 409.
 The client notices when the server stops answering: any completed HTTP
-answer counts as reachable, only a network failure counts as down. A
-yellow banner says so plainly on the menus and in the game (it lives at
-the top level of the page, outside every screen, and also shows when the
-first server answer never arrives) and probing continues every 5 s; on
+answer counts as reachable, only a network failure counts as down. In
+a yellow banner says so plainly on every screen: the game banner lives
+under the board in the game view (so nothing pushes the board edge down)
+and a second banner lives at the top level for the menus; both also show
+when the first server answer never arrives, and probing continues every
+5 s; on
 reconnect the page reloads from the server-owned position, so no game is
 lost (view setup survives in localStorage). Every client server call
 (game actions, engine analysis, tips, feedback, the profile menu and the
-version poll) shares the watched fetch, so a failure anywhere raises the
-banner wherever the user is. Measured server response
+version poll) shares the watched fetch, so a failure anywhere raises
+both banners wherever the user is. Measured server response
 times on this host (2 CPUs, native Stockfish 17, onnxruntime-node;
 single samples): new session with render payload ~2 ms, human move with
 fresh payload ~260 ms, classic engine reply ~instant, Stockfish level-3
@@ -1044,7 +1054,7 @@ the last adjustment in adaptive_state (older states without the count
 start a fresh streak).
 The game view names the picked level and its reason at game start, e.g.
 "Maia 1400 – vald efter din profil (cirka 1400, 64 rena drag)", as a
-tiny muted line above the board with almost no margin (hidden when
+tiny muted line under the board with almost no margin (hidden when
 empty) so the board and coach feedback fit without scrolling on
 mobile. A finished adaptive game
 (checkmate, stalemate, resignation, or abandonment; games ended before
