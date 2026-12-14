@@ -674,6 +674,87 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: adaptive_opponent - the new-game abort dialog lives on the
+  // setup screen (not the hidden game view); Ja starts the new game and
+  // shows the game view, Fortsätt spela goes back to the ongoing game.
+  it("aborts from the setup screen and returns to the game on cancel", async () => {
+    const newGameButton = makeSquare();
+    const mode = makeSquare();
+    const engine = makeSquare();
+    const rating = makeSquare();
+    const challenge = makeSquare();
+    const gameDialog = makeSquare();
+    const gameText = makeSquare();
+    const gameOk = makeSquare();
+    const gameCancel = makeSquare();
+    const setupDialog = makeSquare();
+    const setupText = makeSquare();
+    const setupOk = makeSquare();
+    const setupCancel = makeSquare();
+    const setupScreen = makeSquare();
+    const gameScreen = makeSquare();
+    const { container, stop } = await boot({
+      newGameElement: newGameButton,
+      modeElement: mode,
+      engineElement: engine,
+      ratingElement: rating,
+      challengeElement: challenge,
+      confirmDialogElement: gameDialog,
+      confirmTextElement: gameText,
+      confirmOkElement: gameOk,
+      confirmCancelElement: gameCancel,
+      setupConfirmDialogElement: setupDialog,
+      setupConfirmTextElement: setupText,
+      setupConfirmOkElement: setupOk,
+      setupConfirmCancelElement: setupCancel,
+      setupScreenElement: setupScreen,
+      gameScreenElement: gameScreen,
+      computerDelayMs: 60000,
+    });
+    try {
+      mode.value = "white";
+      engine.value = "maia-adaptive";
+      rating.value = "1400";
+      challenge.value = "even";
+      newGameButton.click();
+      await tick();
+      const played: Array<[string, string]> = [
+        ["e2", "e4"],
+        ["e7", "e5"],
+        ["g1", "f3"],
+        ["b8", "c6"],
+        ["f1", "c4"],
+        ["f8", "c5"],
+        ["d2", "d3"],
+      ];
+      for (const [from, to] of played) {
+        squareByName(container, from).click();
+        squareByName(container, to).click();
+        await tick();
+      }
+      const newGameCount = (): number => calls.filter((call) => call.type === "newGame").length;
+      assert.equal(newGameCount(), 1);
+      newGameButton.click();
+      assert.equal(setupDialog.styles["display"], "block");
+      assert.equal(setupText.textContent, "Partiet pågår. Avbryta och räkna det som förlust?");
+      assert.equal(gameDialog.styles["display"], "none");
+      assert.equal(newGameCount(), 1);
+      setupCancel.click();
+      assert.equal(setupDialog.styles["display"], "none");
+      assert.equal(newGameCount(), 1);
+      assert.equal(gameScreen.styles["display"], "block");
+      newGameButton.click();
+      assert.equal(setupDialog.styles["display"], "block");
+      setupOk.click();
+      await tick();
+      assert.equal(newGameCount(), 2);
+      assert.equal(setupDialog.styles["display"], "none");
+      assert.equal(gameScreen.styles["display"], "block");
+    } finally {
+      stop();
+    }
+  });
+
   it("opens the profile page from the menu and renders it read-only", async () => {
     const menu = makeSquare();
     const profile = makeSquare();

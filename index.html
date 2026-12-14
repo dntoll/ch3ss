@@ -225,6 +225,16 @@
 <div id="new-game-row">
 <button id="new-game" type="button">New game</button>
 </div>
+<!-- REQ: adaptive_opponent - the new-game abort confirmation lives on the
+  setup screen next to the New game button, so it is visible when asked
+  from here; the give-up dialog stays in the game view. -->
+<div id="confirm-dialog-setup" aria-label="Bekräfta">
+<p id="confirm-text-setup"></p>
+<div class="menu-row">
+<button id="confirm-ok-setup" type="button">Ja</button>
+<button id="confirm-cancel-setup" type="button">Fortsätt spela</button>
+</div>
+</div>
 <div class="menu-row">
 <button id="setup-menu" type="button">Menu</button>
 </div>
