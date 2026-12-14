@@ -410,14 +410,20 @@ function clickSquare(container: UiEl, name: string): void {
 
 // REQ: takeback
 describe("takeback buttons", () => {
+  // REQ: mobile_board_layout - the bare turn lives in the frame-top
+  // overlay while the game runs, so the status row stays empty.
   it("undoes and redoes through the game view buttons", () => {
     const doc: DocumentLike = { createElement: () => makeUi() as unknown as ElementLike };
     const container = makeUi();
     const status = makeUi();
+    const frameOpponent = makeUi();
+    const frameTurn = makeUi();
     const undoButton = makeUi();
     const redoButton = makeUi();
     const stop = startGame(container as unknown as ElementLike, doc, {
       statusElement: status as unknown as ElementLike,
+      frameOpponentElement: frameOpponent as unknown as ElementLike,
+      frameTurnElement: frameTurn as unknown as ElementLike,
       undoElement: undoButton as unknown as ElementLike,
       redoElement: redoButton as unknown as ElementLike,
     });
@@ -426,14 +432,17 @@ describe("takeback buttons", () => {
       assert.equal(redoButton.disabled, true);
       clickSquare(container, "e2");
       clickSquare(container, "e4");
-      assert.equal(status.textContent, "Black to move.");
+      assert.equal(frameTurn.textContent, "Black to move");
+      assert.equal(status.textContent, "");
       assert.equal(undoButton.disabled, false);
       undoButton.click();
-      assert.equal(status.textContent, "White to move.");
+      assert.equal(frameTurn.textContent, "White to move");
+      assert.equal(status.textContent, "");
       assert.equal(undoButton.disabled, true);
       assert.equal(redoButton.disabled, false);
       redoButton.click();
-      assert.equal(status.textContent, "Black to move.");
+      assert.equal(frameTurn.textContent, "Black to move");
+      assert.equal(status.textContent, "");
       assert.equal(redoButton.disabled, true);
     } finally {
       stop();
