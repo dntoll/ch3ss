@@ -268,11 +268,14 @@ describe("thin client", () => {
       await tick();
       undo.click();
       await tick();
+      // The takeback glide itself played above and stays on its kept
+      // square; selection and hover below must not add another one.
+      const played = totalAnims();
       squareByName(container, "g1").click();
-      assert.equal(totalAnims(), 0);
+      assert.equal(totalAnims(), played);
       squareByName(container, "f3").hover();
       await tick();
-      assert.equal(totalAnims(), 0);
+      assert.equal(totalAnims(), played);
     } finally {
       stop();
     }
