@@ -1261,19 +1261,19 @@ describe("thin client feedback", () => {
         engineHintsElement: engineHints,
       });
       try {
-        assert.equal(tipButton.textContent, "Tips");
+        assert.equal(tipButton.textContent, "💡"); assert.equal(tipButton.attrs["aria-label"], "Tips");
         assert.equal(tipButton.disabled, false);
         tipButton.click();
         await waitFor("level 1 row", () =>
           engineHints.children.some((row) => (row.textContent ?? "").includes("Allmän ledtråd!")),
         );
-        assert.equal(tipButton.textContent, "Mer tips");
+        assert.equal(tipButton.textContent, "💡"); assert.equal(tipButton.attrs["aria-label"], "Mer tips");
         tipButton.click();
         await waitFor("level 2 row", () =>
           engineHints.children.some((row) => (row.textContent ?? "").includes("Konkret ledtråd!")),
         );
         assert.deepEqual(seenLevels, [1, 2]);
-        assert.equal(tipButton.textContent, "Tips visat");
+        assert.equal(tipButton.textContent, "💡"); assert.equal(tipButton.attrs["aria-label"], "Tips visat");
         assert.equal(tipButton.disabled, true);
         squareByName(container, "g1").click();
         squareByName(container, "f3").click();

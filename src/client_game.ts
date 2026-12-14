@@ -36,6 +36,7 @@ import {
   renderConfirm,
   renderEngineHints,
   renderEvalGraph,
+  renderIconButton,
   renderOpeningName,
   renderPracticeNote,
   renderProfile,
@@ -181,7 +182,9 @@ export function startClientGame(
     const playable =
       game.status === "playing" &&
       (game.mode === "two-player" || game.turn === game.humanColor);
-    button.textContent = shown >= 2 ? "Tips visat" : shown === 1 ? "Mer tips" : "Tips";
+    // REQ: compact_controls - the tip button keeps its symbol; the level
+    // goes to the accessible name so the row stays one line.
+    renderIconButton(button, "💡", shown >= 2 ? "Tips visat" : shown === 1 ? "Mer tips" : "Tips");
     button.disabled = !(playable && shown < 2);
   };
 
@@ -194,7 +197,9 @@ export function startClientGame(
     if (button !== null && button !== undefined) {
       const coach = isCoachGame();
       button.style?.setProperty("display", coach ? "" : "none");
-      button.textContent = coachPaused ? "Återuppta coaching" : "Pausa coaching";
+      // REQ: compact_controls - the pause button keeps its symbol; the
+      // state goes to the accessible name so the row stays one line.
+      renderIconButton(button, "⏸", coachPaused ? "Återuppta coaching" : "Pausa coaching");
       button.disabled = !coach || game.status !== "playing";
     }
     // REQ: coach_pause - the settings feedback row belongs to normal

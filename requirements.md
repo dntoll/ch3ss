@@ -1361,3 +1361,21 @@ Covered by: tests/build_hooks.test.js (start hooks run the build, the
 bundle is gitignored). Fresh-clone serving, the worktree test run, and
 empty `git status --short` after `npm run build` are verified manually,
 not unit-tested.
+
+## compact_controls
+
+The ingame controls (`#controls`) are one compact row of symbol-only
+buttons that never wraps: the buttons shrink on narrow screens and the
+row scrolls sideways as a fallback, so the coach texts below keep
+their space. Each button shows only its symbol (flip `⇄`, undo `↩`,
+redo `↪`, tips `💡`, pause `⏸`, resign `🏳`, drill abort `✕`, menu
+`☰`) while `title` and `aria-label` carry the accessible name; dynamic
+states (tip level, pause/resume) rename only the accessible name and
+keep the symbol. Each button carries `data-icon` naming its slot so the
+glyph can later be swapped for custom artwork, and `renderIconButton`
+in the view owns the symbol-plus-label update so no call site sets
+button text directly. Order, functions, confirmations and visibility
+conditions are unchanged.
+
+Covered by: tests/compact_controls.test.ts, tests/requirements.test.js
+(the documented name resolves).

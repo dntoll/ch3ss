@@ -389,16 +389,31 @@ hidden attribute, never by an empty string. */
 }
 
 /* REQ: flip_board */
+/* REQ: compact_controls - one compact row that never wraps: the buttons
+   shrink on narrow screens and the row scrolls sideways as a fallback,
+   so the coach text below keeps its space. */
 #controls {
-  margin-top: 12px;
+  margin-top: 8px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 12px;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 6px;
+  max-width: 100%;
   color: #f7f7f7;
   font-family: system-ui, sans-serif;
   font-size: 15px;
+}
+
+#controls button {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 16px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 /* REQ: new_game */

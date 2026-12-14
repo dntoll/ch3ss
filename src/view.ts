@@ -186,6 +186,16 @@ export function renderStatus(element: ElementLike, text: string): void {
   element.textContent = text;
 }
 
+// REQ: compact_controls - a symbol-only control button: the visible label
+// stays the symbol so the row fits on one line, while `title` and
+// `aria-label` carry the accessible name. Callers swap only the symbol
+// and label to use future artwork, so no call site owns button markup.
+export function renderIconButton(element: ElementLike, symbol: string, label: string): void {
+  element.textContent = symbol;
+  element.setAttribute("title", label);
+  element.setAttribute("aria-label", label);
+}
+
 // REQ: adaptive_opponent - the picked level and its reason, shown once at
 // game start. Empty when the game is not adaptive.
 export function renderAdaptiveNote(element: ElementLike, text: string | null): void {
