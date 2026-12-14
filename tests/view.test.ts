@@ -4,11 +4,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyMove, createInitialBoard } from "../src/model.ts";
 import {
+  frameOpponentLabel,
+  frameTurnText,
   glyphFor,
   isLightSquare,
   renderBoard,
   renderCaptured,
   renderConfirm,
+  renderFrameTop,
   renderOpeningName,
   renderResignButton,
   renderStatus,
@@ -1153,6 +1156,81 @@ describe("smart hint layers", () => {
     });
     rowsOf(container).get("g5")!.hover();
     assert.deepEqual(seen, [[6, 3]]);
+  });
+});
+
+// REQ: mobile_board_layout - the frame-top overlay shows the top player
+// on the left and the bare turn on the right, with no game logic.
+describe("frame-top overlay", () => {
+  it("names the turn without any check text", () => {
+    assert.equal(frameTurnText("white"), "White to move");
+    assert.equal(frameTurnText("black"), "Black to move");
+  });
+
+  it("labels the top player in two-player games", () => {
+    const base = { mode: "two-player", opponent: "classic", aiLevel: 3, maiaRating: 1500 } as const;
+    assert.equal(frameOpponentLabel({ ...base }, "black"), "Black");
+    assert.equal(frameOpponentLabel({ ...base }, "white"), "White");
+  });
+
+  it("labels engine and level against the computer", () => {
+    assert.equal(
+      frameOpponentLabel({ mode: "vs-computer", opponent: "classic", aiLevel: 3, maiaRating: 1500 }, "white"),
+      "Classic 3",
+    );
+    assert.equal(
+      frameOpponentLabel({ mode: "vs-computer", opponent: "stockfish", aiLevel: 4, maiaRating: 1500 }, "white"),
+      "Stockfish 4",
+    );
+    assert.equal(
+      frameOpponentLabel({ mode: "vs-computer", opponent: "maia", aiLevel: 3, maiaRating: 1800 }, "white"),
+      "Maia 1800",
+    );
+  });
+
+  it("writes opponent and turn into the frame elements", () => {
+    const opponent = makeFakeElement();
+    const turn = makeFakeElement();
+    renderFrameTop(opponent, turn, "Maia 1500", "White to move");
+    assert.equal(opponent.textContent, "Maia 1500");
+    assert.equal(turn.textContent, "White to move");
+  });
+
+  it("places the overlay on the frame top above the grid", () => {
+    const html = readFileSync(join(process.cwd(), "index.html"), "utf8");
+    const wrapAt = html.indexOf('id="board-wrap"');
+    const overlayAt = html.indexOf('id="board-frame-top"');
+    const opponentAt = html.indexOf('id="frame-opponent"');
+    const turnAt = html.indexOf('id="frame-turn"');
+    const boardAt = html.indexOf('id="board"');
+    assert.ok(wrapAt !== -1 && overlayAt !== -1 && opponentAt !== -1 && turnAt !== -1);
+    assert.ok(wrapAt < overlayAt && overlayAt < boardAt, "overlay sits between wrap and grid");
+    assert.ok(overlayAt < opponentAt && opponentAt < turnAt, "opponent left, turn right");
+  });
+
+  it("styles the overlay small and light with ellipsis on the left", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    const overlay = css.match(/#board-frame-top\s*\{([^}]*)\}/);
+    assert.ok(overlay, "#board-frame-top rule exists");
+    assert.match(overlay[1], /position\s*:\s*absolute/);
+    const size = overlay[1].match(/font-size\s*:\s*(\d+)px/);
+    assert.ok(size, "overlay sets a pixel font size");
+    assert.ok(Number(size[1]) <= 12, `overlay text is small (got ${size[1]}px)`);
+    const opponentRule = css.match(/#frame-opponent\s*\{([^}]*)\}/);
+    assert.ok(opponentRule, "#frame-opponent rule exists");
+    assert.match(opponentRule[1], /text-overflow\s*:\s*ellipsis/);
+    assert.match(opponentRule[1], /max-width\s*:\s*\d+%/);
+  });
+
+  it("goes edge to edge on narrow screens and caps width on large ones", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /@media[^{]*max-width\s*:\s*520px[\s\S]*#board-wrap\s*\{[^}]*width\s*:\s*100vw/);
+    assert.match(css, /#board-wrap\s*\{[^}]*width\s*:\s*min\(92vmin,\s*512px\)/);
+  });
+
+  it("hides the empty status so it takes no space during play", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    assert.match(css, /#status:empty\s*\{[^}]*display\s*:\s*none/);
   });
 });
 

@@ -29,6 +29,8 @@ import type { ServerAction, ServerEngineAnalysis, ServerSession } from "./sessio
 import { loadViewPrefs, saveViewPrefs, viewPrefsOf } from "./view_prefs.ts";
 import type { ViewPrefs } from "./view_prefs.ts";
 import {
+  frameOpponentLabel,
+  frameTurnText,
   renderAdaptiveNote,
   renderBoard,
   renderCaptured,
@@ -36,6 +38,7 @@ import {
   renderConfirm,
   renderEngineHints,
   renderEvalGraph,
+  renderFrameTop,
   renderIconButton,
   renderOpeningName,
   renderPracticeNote,
@@ -783,15 +786,33 @@ export function startClientGame(
         }
       },
     });
+    if (options?.frameOpponentElement && options?.frameTurnElement) {
+      // REQ: mobile_board_layout - the left field follows the flip: it
+      // always names the player shown on top; the right names the bare
+      // turn. Rendering only, no game logic.
+      const top = game.orientation === "black" ? "white" : "black";
+      renderFrameTop(
+        options.frameOpponentElement,
+        options.frameTurnElement,
+        frameOpponentLabel(game, top),
+        frameTurnText(game.turn),
+      );
+    }
     if (options?.statusElement) {
+      // REQ: mobile_board_layout - the row under the board shows only
+      // check and the final result; while the game runs it stays empty
+      // so it takes no space.
+      const ended = game.status !== "playing";
       renderStatus(
         options.statusElement,
-        statusText({
-          outcome: game.status,
-          winner: game.winner,
-          turn: game.turn,
-          inCheck: game.inCheck,
-        }),
+        ended || game.inCheck
+          ? statusText({
+              outcome: game.status,
+              winner: game.winner,
+              turn: game.turn,
+              inCheck: game.inCheck,
+            })
+          : "",
       );
     }
     if (options?.capturedElement) {

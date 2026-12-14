@@ -35,7 +35,13 @@
 <!-- REQ: adaptive_opponent - the picked-level note above the board: tiny
    and muted so the board and coach feedback fit without scrolling. -->
 <p id="adaptive-note" aria-label="Adaptive opponent"></p>
+<!-- REQ: mobile_board_layout - the edge-to-edge board wrapper: the
+  frame-top overlay (top player left, bare turn right) sits on the
+  frame image above the grid. -->
+<div id="board-wrap">
+<div id="board-frame-top" aria-label="Motståndare och tur"><span id="frame-opponent"></span><span id="frame-turn"></span></div>
 <div id="board" role="grid" aria-label="Chess board"></div>
+</div>
 <div id="captured" aria-label="Captured pieces"></div>
 <!-- REQ: compact_controls - one row of symbol-only buttons; each keeps
   its symbol visible while `title` and `aria-label` carry the name.

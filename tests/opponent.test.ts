@@ -515,6 +515,8 @@ describe("engine hint refresh", () => {
 
 // REQ: engine_opponent, engine_hints
 describe("engine game flow", () => {
+  // REQ: mobile_board_layout - the bare turn lives in the frame-top
+  // overlay while the game runs, so the status row stays empty.
   it("plays the computer reply and shows both hint rows", async () => {
     const stockfishCalls: string[] = [];
     const stockfish = new FakeEngine(
@@ -572,6 +574,8 @@ describe("engine game flow", () => {
     };
     const container = makeNode();
     const status = makeNode();
+    const frameOpponent = makeNode();
+    const frameTurn = makeNode();
     const modeSelect = makeNode();
     const newGameButton = makeNode();
     const engineSelect = makeNode();
@@ -581,6 +585,8 @@ describe("engine game flow", () => {
     const engineHints = makeNode();
     const stop = startGame(container, doc, {
       statusElement: status,
+      frameOpponentElement: frameOpponent,
+      frameTurnElement: frameTurn,
       modeElement: modeSelect,
       newGameElement: newGameButton,
       engineElement: engineSelect,
@@ -602,7 +608,8 @@ describe("engine game flow", () => {
       setSelect(engineSelect, "stockfish");
       newGameButton.click();
       await new Promise((resolve) => setTimeout(resolve, 80));
-      assert.equal(status.textContent, "Black to move.");
+      assert.equal(frameTurn.textContent, "Black to move");
+      assert.equal(status.textContent, "");
       assert.ok(stockfishCalls.length > 0);
       sfHints.setChecked(true);
       await new Promise((resolve) => setTimeout(resolve, 60));
@@ -620,7 +627,8 @@ describe("engine game flow", () => {
       newGameButton.click();
       await new Promise((resolve) => setTimeout(resolve, 80));
       assert.ok(maiaCalls > 0);
-      assert.equal(status.textContent, "Black to move.");
+      assert.equal(frameTurn.textContent, "Black to move");
+      assert.equal(status.textContent, "");
       assert.ok(created.includes("stockfish") && created.includes("maia"));
     } finally {
       stop();

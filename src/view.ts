@@ -187,6 +187,40 @@ export function renderStatus(element: ElementLike, text: string): void {
   element.textContent = text;
 }
 
+// REQ: mobile_board_layout - the frame-top overlay shows only whose turn
+// it is, never check or result text. Rendering only.
+export function frameTurnText(turn: Color): string {
+  return turn === "white" ? "White to move" : "Black to move";
+}
+
+export interface FrameOpponent {
+  readonly mode: "two-player" | "vs-computer";
+  readonly opponent: "classic" | "stockfish" | "maia" | "maia-adaptive";
+  readonly aiLevel: number;
+  readonly maiaRating: number;
+}
+
+// REQ: mobile_board_layout - the left frame field follows the board flip:
+// in two-player games it names the color shown on top; against the
+// computer it names the engine and its level or rating. Rendering only.
+export function frameOpponentLabel(game: FrameOpponent, top: Color): string {
+  if (game.mode === "two-player") return top === "white" ? "White" : "Black";
+  if (game.opponent === "stockfish") return `Stockfish ${game.aiLevel}`;
+  if (game.opponent === "maia" || game.opponent === "maia-adaptive") return `Maia ${game.maiaRating}`;
+  return `Classic ${game.aiLevel}`;
+}
+
+// REQ: mobile_board_layout - writes the overlay texts. Rendering only.
+export function renderFrameTop(
+  opponentElement: ElementLike,
+  turnElement: ElementLike,
+  opponent: string,
+  turn: string,
+): void {
+  opponentElement.textContent = opponent;
+  turnElement.textContent = turn;
+}
+
 // REQ: compact_controls - a symbol-only control button: the visible label
 // stays the symbol so the row fits on one line, while `title` and
 // `aria-label` carry the accessible name. Callers swap only the symbol

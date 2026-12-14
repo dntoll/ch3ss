@@ -47,7 +47,7 @@ import { algebraic } from "./analysis/squares.ts";
 import type { ProfilePayload, ServerAction } from "./session_client.ts";
 import { findThreats } from "./analysis/threats.ts";
 import { viewPrefsOf } from "./view_prefs.ts";
-import { renderAdaptiveNote, renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderIconButton, renderProfile, renderStatus, renderVersion, statusText } from "./view.ts";
+import { frameOpponentLabel, frameTurnText, renderAdaptiveNote, renderBoard, renderCaptured, renderEngineHints, renderEvalGraph, renderFrameTop, renderIconButton, renderProfile, renderStatus, renderVersion, statusText } from "./view.ts";
 import type { BoardArrow, CoachBoardMark, CoachMarkClick, DocumentLike, ElementLike } from "./view.ts";
 import { nextCoachMarkId } from "./coach_marks.ts";
 
@@ -1083,6 +1083,10 @@ export interface StartGameOptions {
   // before boot (page reload adopts the server truth over the local cache).
   readonly initialState?: GameState | null;
   readonly statusElement?: ElementLike | null;
+  // REQ: mobile_board_layout - the frame-top overlay elements: the top
+  // player on the left, the bare turn on the right.
+  readonly frameOpponentElement?: ElementLike | null;
+  readonly frameTurnElement?: ElementLike | null;
   readonly capturedElement?: ElementLike | null;
   readonly newGameElement?: ElementLike | null;
   readonly flipElement?: ElementLike | null;
@@ -1745,15 +1749,33 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
         }
       },
     });
+    if (options?.frameOpponentElement && options?.frameTurnElement) {
+      // REQ: mobile_board_layout - the left field follows the flip: it
+      // always names the player shown on top; the right names the bare
+      // turn. Rendering only, no game logic.
+      const top = state.orientation === "black" ? "white" : "black";
+      renderFrameTop(
+        options.frameOpponentElement,
+        options.frameTurnElement,
+        frameOpponentLabel(state, top),
+        frameTurnText(state.turn),
+      );
+    }
     if (options?.statusElement) {
+      // REQ: mobile_board_layout - the row under the board shows only
+      // check and the final result; while the game runs it stays empty
+      // so it takes no space.
+      const ended = state.status !== "playing";
       renderStatus(
         options.statusElement,
-        statusText({
-          outcome: state.status,
-          winner: state.winner,
-          turn: state.turn,
-          inCheck: state.inCheck,
-        }),
+        ended || state.inCheck
+          ? statusText({
+              outcome: state.status,
+              winner: state.winner,
+              turn: state.turn,
+              inCheck: state.inCheck,
+            })
+          : "",
       );
     }
     if (options?.capturedElement) {

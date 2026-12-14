@@ -138,6 +138,9 @@ async function boot(): Promise<void> {
     fetchFn: watchedFetch,
     viewStorage: storage,
     statusElement: document.getElementById("status"),
+    // REQ: mobile_board_layout - the frame-top overlay on the board frame.
+    frameOpponentElement: document.getElementById("frame-opponent"),
+    frameTurnElement: document.getElementById("frame-turn"),
     // REQ: opening_names - the row under the turn marker and its
     // toggle in the Engine advice group.
     openingElement: document.getElementById("opening"),
