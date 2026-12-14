@@ -12,6 +12,14 @@ body {
   background: #2b2b2b;
 }
 
+/* REQ: mobile_board_layout - the wrapper carries the board width so
+   the grid can go edge to edge on narrow screens while the cap stays
+   on large ones; the overlay anchors to it. */
+#board-wrap {
+  position: relative;
+  width: min(92vmin, 512px);
+}
+
 #board {
   display: grid;
   /* REQ: square_tiles - locked tracks: a wide piece glyph may overpaint
@@ -19,7 +27,7 @@ body {
      over the panels below. */
   grid-template-columns: repeat(8, minmax(0, 1fr));
   grid-template-rows: repeat(8, minmax(0, 1fr));
-  width: min(92vmin, 512px);
+  width: 100%;
   aspect-ratio: 1 / 1;
   /* REQ: turn_display - the board locks to the top of the page while the
      hints below scroll past it. Sticky keeps the arrow overlay anchored. */
@@ -36,6 +44,43 @@ body {
   background-size: cover;
   background-position: center top;
   background-repeat: no-repeat;
+}
+
+/* REQ: mobile_board_layout - small light overlay on the frame top:
+   the top player left with ellipsis, the bare turn right. */
+#board-frame-top {
+  position: absolute;
+  top: 2.5%;
+  left: 13%;
+  right: 12.5%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: #f7ead3;
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+  line-height: 1.2;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* REQ: mobile_board_layout - one line, truncated with ellipsis. The cap
+   keeps long names in the sparse left field, clear of the dense crest
+   motif in the middle of the frame top. */
+#frame-opponent {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 32%;
+}
+
+/* REQ: mobile_board_layout - the turn stays whole, never wrapped. */
+#frame-turn {
+  flex: none;
+  white-space: nowrap;
 }
 
 /* REQ: square_tiles */
@@ -283,6 +328,13 @@ body {
   min-height: 1.5em;
 }
 
+/* REQ: mobile_board_layout - the status takes no space while the game
+   runs: the controller leaves it empty, showing only check and the
+   final result. */
+#status:empty {
+  display: none;
+}
+
 /* REQ: opening_names - the opening row reads like the status line:
    same font and style. A separate rule so the #status rule keeps
    its shape. */
@@ -449,6 +501,32 @@ hidden attribute, never by an empty string. */
 section.screen {
   display: none;
   width: min(92vmin, 512px);
+}
+
+/* REQ: mobile_board_layout - edge to edge on narrow screens: only the
+   board wrapper goes full width, the rows below keep a side margin. */
+@media (max-width: 520px) {
+  section#screen-game {
+    width: 100%;
+  }
+
+  #board-wrap {
+    width: 100vw;
+  }
+
+  #adaptive-note,
+  #captured,
+  #controls,
+  #confirm-dialog,
+  #status,
+  #engine-hints,
+  #opening,
+  #practice-note,
+  #eval-graph {
+    width: auto;
+    margin-left: 8px;
+    margin-right: 8px;
+  }
 }
 
 section#screen-menu {

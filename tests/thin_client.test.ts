@@ -175,11 +175,20 @@ describe("thin client", () => {
     return { container, status, stop };
   }
 
+  // REQ: mobile_board_layout - the bare turn lives in the frame-top
+  // overlay while the game runs, so the status row stays empty.
   it("renders the server position and status", async () => {
-    const { container, status, stop } = await boot();
+    const frameOpponent = makeSquare();
+    const frameTurn = makeSquare();
+    const { container, status, stop } = await boot({
+      frameOpponentElement: frameOpponent,
+      frameTurnElement: frameTurn,
+    });
     try {
       assert.equal(pieceOn(container, "e2"), "white-pawn");
-      assert.equal(statusOf(status), "White to move.");
+      assert.equal(statusOf(frameTurn), "White to move");
+      assert.ok(statusOf(frameOpponent) !== null);
+      assert.equal(statusOf(status), "");
     } finally {
       stop();
     }

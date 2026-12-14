@@ -110,11 +110,28 @@ Covered by: tests/model.test.ts, tests/controller.test.ts, tests/view.test.ts.
 
 ## turn_display
 
-Below the buttons the interface shows whose turn it is and announces
-check, checkmate, and stalemate there. The board itself locks to the
-top of the page while the rows below scroll past it.
+The board frame carries an overlay with whose turn it is, and the row
+under the board announces check, checkmate, and stalemate there. The
+board itself locks to the top of the page while the rows below scroll
+past it.
 
 Covered by: tests/view.test.ts, tests/controller.test.ts, tests/thin_client.test.ts.
+
+## mobile_board_layout
+
+On narrow screens the board goes edge to edge (full viewport width)
+while the rows below keep their side margin; on large screens the
+512px cap stays. An overlay on the frame top shows the player on top
+of the board on the left (following the flip: the top color in
+two-player games, engine and level or rating against the computer,
+truncated with ellipsis on one line and capped to stay clear of the
+frame's crest motif) and the bare turn on the right,
+in small light text. No check or result text appears in the overlay.
+The status row under the board shows only check and the final result
+(checkmate, stalemate, resignation) and stays empty — taking no space
+— while the game runs. No game logic lives in the view.
+
+Covered by: tests/view.test.ts.
 
 ## captured_pieces
 

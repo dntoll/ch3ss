@@ -760,12 +760,22 @@ describe("starting a new game", () => {
     return makeSquare();
   }
 
+  // REQ: mobile_board_layout - the bare turn lives in the frame-top
+  // overlay while the game runs, so the status row stays empty.
   it("resets the board, turn, status, and saved game", () => {
     const storage = memoryStorage();
     const container = makeContainer();
     const status = makeStatusElement();
+    const frameOpponent = makeStatusElement();
+    const frameTurn = makeStatusElement();
     const newGameButton = makeButton();
-    startGame(container, makeDoc(), { storage, statusElement: status, newGameElement: newGameButton });
+    startGame(container, makeDoc(), {
+      storage,
+      statusElement: status,
+      frameOpponentElement: frameOpponent,
+      frameTurnElement: frameTurn,
+      newGameElement: newGameButton,
+    });
     squareByName(container, "e2").click();
     squareByName(container, "e4").click();
     assert.notEqual(loadGame(storage), null);
@@ -773,7 +783,8 @@ describe("starting a new game", () => {
     const bySquare = new Map(container.squares.map((sq) => [sq.attrs["data-square"], sq]));
     assert.equal(bySquare.get("e2")!.children[0].attrs["data-piece"], "white-pawn");
     assert.equal(bySquare.get("e4")!.children.length, 0);
-    assert.equal(status.textContent, "White to move.");
+    assert.equal(frameTurn.textContent, "White to move");
+    assert.equal(status.textContent, "");
     assert.equal(loadGame(storage), null);
   });
 
