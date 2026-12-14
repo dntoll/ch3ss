@@ -57,14 +57,20 @@ body {
   pointer-events: none;
 }
 
-/* REQ: board_coordinates */
+/* REQ: board_coordinates - the grid squares are transparent, so the
+   artwork shows through, and the artwork carries the opposite shade
+   from the square's class (a8 has class "light" over dark artwork).
+   The colors are therefore swapped relative to the class names: light
+   beige text on `.square.light`, dark brown text on `.square.dark`.
+   Both keep at least 4.5:1 (AA) contrast against the measured artwork
+   averages underneath (dark ~#71452f, light ~#e9cfb0). */
 .square.light .coordinate {
-  color: #b58863;
+  color: #f7ead3;
 }
 
 /* REQ: board_coordinates */
 .square.dark .coordinate {
-  color: #f0d9b5;
+  color: #4a2510;
 }
 
 /* REQ: board_coordinates */
