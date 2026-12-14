@@ -1436,3 +1436,20 @@ the latest callbacks, and the move animation still plays once on the
 landing square.
 
 Covered by: tests/view.test.ts.
+## app_theme
+
+The app renders one shared theme from the card palette (page
+`#101A18`, panel `#192320`, button `#252C27`, gold `#E9C382`, primary
+text `#F1E5CF`, secondary text `#B8B8A7`, borders `#51594B`, positive
+`#BED48B`, active player `#94CF98`, warning `#F0AB60` on `#35271D`,
+last-move `#D6AD43`, arrows `#A77CE8`) with `Source Serif 4` for
+headings and coach text. All buttons share five states (normal, hover,
+pressed, marked, disabled) with at least a 44px touch target; the
+marked state merges Selected and Focus with a gold edge, a soft gold
+glow and an outer gold ring. Panels, menus, the setup and settings
+groups, the engine-hint/coach text (16px, 1.5 line height) and the
+credits use the same tokens. Board tiles, pieces, move arrows and
+square markings are out of scope for this step and keep their current
+rendering.
+
+Covered by: tests/theme.test.ts.

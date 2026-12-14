@@ -124,8 +124,11 @@ describe("stockfish verdicts in plain words", () => {
 describe("engine hint styling", () => {
   it("renders hint rows in a light color on the dark background", () => {
     const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
-    assert.match(css, /#engine-hints\s*{[^}]*color:\s*#f7f7f7/);
-    assert.match(css, /#about\s*{[^}]*color:\s*#f7f7f7/);
+    // REQ: app_theme - the card palette replaces the old #f7f7f7 with
+    // the primary text #f1e5cf on the #101a18 page; the light-on-dark
+    // intent is unchanged.
+    assert.match(css, /#engine-hints\s*{[^}]*color:\s*(#f1e5cf|var\(--ink\))/);
+    assert.match(css, /#about\s*{[^}]*color:\s*(#f1e5cf|var\(--ink\))/);
   });
 });
 
