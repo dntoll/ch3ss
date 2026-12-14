@@ -1532,7 +1532,9 @@ function createStore(dbPath, overrides = {}) {
       opening = null;
     }
     if (typeof opening !== "string" || opening.length === 0) return text;
-    return `${text} Öppning: ${opening}.`;
+    // REQ: coach_prompt_safety - the displayed opening name passes the
+    // same strict character rules as prompt names.
+    return `${text} Öppning: ${coachModule.safeOpeningName(opening)}.`;
   }
 
   // REQ: coach_game - the first of the two loading steps: the coach's

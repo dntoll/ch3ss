@@ -22,6 +22,41 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createProvider } = require("./llm.js");
 
+// REQ: coach_prompt_safety - model answers are untrusted until sanitized:
+// strict character rules keep plain Swedish prose and drop markup,
+// control characters and code fences that could smuggle instructions or
+// UI payloads back. The view renders the sanitized text only.
+const MAX_ANSWER_LENGTH = 2000;
+function sanitizeAnswer(text) {
+  if (typeof text !== "string") return "";
+  const withoutControls = text.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "");
+  const withoutTags = withoutControls.replace(/<[^>]*>/g, "");
+  const withoutMarkup = withoutTags.replace(/[<>"`]/g, "");
+  return withoutMarkup.replace(/\s+/g, " ").trim().slice(0, MAX_ANSWER_LENGTH);
+}
+
+// REQ: coach_prompt_safety - prompt debug (the full prompt text) goes to
+// the client only outside production. Production keeps the prompt in the
+// server-side log, but the client answer carries no debug.
+function debugAllowed() {
+  return process.env.NODE_ENV !== "production";
+}
+
+function publicDebug(debug) {
+  return debugAllowed() ? debug : null;
+}
+
+// REQ: coach_prompt_safety - opening names reach the prompt only through
+// a strict character set: book data with anything else becomes a fixed
+// "unknown" label instead of prompt text.
+function safeOpeningName(opening) {
+  if (typeof opening !== "string" || opening.length === 0 || opening.length > 160) {
+    return "okänd öppning";
+  }
+  if (!/^[\p{L}\p{N} \t'’`,.:;()\-–—·/&]+$/u.test(opening)) return "okänd öppning";
+  return opening;
+}
+
 function defaultLogPath() {
   return process.env.COACH_LOG_PATH ?? path.join(process.cwd(), "logs", "coach.jsonl");
 }
@@ -460,7 +495,9 @@ function levelSv(level) {
 // prompt byte-identical to before.
 function openingLines(label, opening) {
   if (opening === undefined) return [];
-  return ["", "# Öppning", `${label}: ${opening ?? "ingen"}`];
+  if (opening === null) return ["", "# Öppning", `${label}: ingen`];
+  // REQ: coach_prompt_safety - the name passes the strict opening rules.
+  return ["", "# Öppning", `${label}: ${safeOpeningName(opening)}`];
 }
 
 function opponentSv(opponent) {
@@ -469,7 +506,10 @@ function opponentSv(opponent) {
 
 function playerText(input) {
   const color = input.humanColor === "black" ? "svart" : "vit";
-  const rating = `Din ungefärliga rating: ${input.maiaRating}.`;
+  // REQ: coach_prompt_safety - only a finite rating reaches the prompt;
+  // anything else states that the rating is unknown.
+  const maiaRating = Number.isFinite(input.maiaRating) ? input.maiaRating : "okänd";
+  const rating = `Din ungefärliga rating: ${maiaRating}.`;
   if (input.mode !== undefined && input.mode !== "vs-computer") {
     return `Du spelar ${color}. ${rating} Parti mellan två spelare (ingen datormotståndare).`;
   }
@@ -1096,7 +1136,9 @@ function createCoach({ provider = null, logPath = null } = {}) {
     const providerName = resolvedProvider.name;
     const cached = cache.get(key);
     if (cached !== undefined) {
-      const hit = { ...cached, debug: { ...cached.debug, cached: true } };
+      // REQ: coach_prompt_safety - the prompt never leaves the server in
+      // production, even on a cache hit.
+      const hit = { ...cached, debug: publicDebug({ ...cached.debug, cached: true }) };
       await appendLog(resolvedLogPath(), {
         ts: new Date().toISOString(),
         kind,
@@ -1108,18 +1150,20 @@ function createCoach({ provider = null, logPath = null } = {}) {
         provider: providerName,
         cached: true,
         latencyMs: Date.now() - started,
-        prompt: hit.debug.prompt,
-        answer: hit.debug.answer,
+        prompt: cached.debug.prompt,
+        answer: cached.debug.answer,
       });
       return hit;
     }
-    const answer = await resolvedProvider.complete(prompt);
+    // REQ: coach_prompt_safety - the raw model text is sanitized before
+    // it is cached, logged, or returned.
+    const answer = sanitizeAnswer(swedishFreeText(await resolvedProvider.complete(prompt)));
     const result = {
       // REQ: coach_game - free-text Swedish notation even when the model
       // answers with English piece letters.
-      text: swedishFreeText(answer),
+      text: answer,
       fake: providerName === "fake",
-      debug: { prompt, answer, provider: providerName, cached: false },
+      debug: publicDebug({ prompt, answer, provider: providerName, cached: false }),
     };
     if (cache.size >= 200) cache.clear();
     cache.set(key, result);
@@ -1191,7 +1235,9 @@ function createCoach({ provider = null, logPath = null } = {}) {
       .digest("hex");
     const cached = cache.get(key);
     if (cached !== undefined) {
-      const hit = { ...cached, debug: { ...cached.debug, cached: true } };
+      // REQ: coach_prompt_safety - the prompt never leaves the server in
+      // production, even on a cache hit.
+      const hit = { ...cached, debug: publicDebug({ ...cached.debug, cached: true }) };
       await appendLog(resolvedLogPath(), {
         ts: new Date().toISOString(),
         kind: "hint",
@@ -1211,12 +1257,14 @@ function createCoach({ provider = null, logPath = null } = {}) {
       return hit;
     }
     const prompt = buildHintPrompt(input, level);
-    let answer = await resolvedProvider.complete(prompt);
+    // REQ: coach_prompt_safety - every model attempt is sanitized before
+    // the leak check, so markup cannot smuggle squares past it.
+    let answer = sanitizeAnswer(await resolvedProvider.complete(prompt));
     let usedPrompt = prompt;
     let attempts = 1;
     if (hintAnswerLeaks(answer, level, input.bestMove)) {
       usedPrompt = buildHintPrompt(input, level, HINT_RETRY_SUFFIX[level]);
-      answer = await resolvedProvider.complete(usedPrompt);
+      answer = sanitizeAnswer(await resolvedProvider.complete(usedPrompt));
       attempts = 2;
     }
     const accepted = !hintAnswerLeaks(answer, level, input.bestMove);
@@ -1224,7 +1272,7 @@ function createCoach({ provider = null, logPath = null } = {}) {
     const result = {
       text,
       fake: providerName === "fake",
-      debug: { prompt: usedPrompt, answer: text, provider: providerName, cached: false },
+      debug: publicDebug({ prompt: usedPrompt, answer: text, provider: providerName, cached: false }),
     };
     if (accepted) {
       if (cache.size >= 200) cache.clear();
@@ -1264,7 +1312,9 @@ function createCoach({ provider = null, logPath = null } = {}) {
     const result = {
       ...parsed,
       fake: providerName === "fake",
-      debug: { prompt, answer, provider: providerName, cached: false },
+      // REQ: coach_prompt_safety - the prompt never leaves the server in
+      // production.
+      debug: publicDebug({ prompt, answer, provider: providerName, cached: false }),
     };
     await appendLog(resolvedLogPath(), {
       ts: new Date().toISOString(),
@@ -1300,7 +1350,9 @@ function createCoach({ provider = null, logPath = null } = {}) {
       comment: swedishFreeText(parsed.comment),
       watch: swedishFreeText(parsed.watch),
       fake: providerName === "fake",
-      debug: { prompt, answer, provider: providerName, cached: false },
+      // REQ: coach_prompt_safety - the prompt never leaves the server in
+      // production.
+      debug: publicDebug({ prompt, answer, provider: providerName, cached: false }),
     };
     await appendLog(resolvedLogPath(), {
       ts: new Date().toISOString(),
@@ -1394,7 +1446,9 @@ function parseSetupAnswer(answer, candidates) {
   }
   const focus = data.focus === undefined || data.focus === null ? "" : data.focus;
   if (typeof focus !== "string") return null;
-  return { humanColor: data.humanColor, lineKey, focus };
+  // REQ: coach_prompt_safety - the free-text focus is model output and
+  // passes the same strict character rules as every other answer.
+  return { humanColor: data.humanColor, lineKey, focus: sanitizeAnswer(focus) };
 }
 
 // REQ: coach_game - the move prompt for the model: the position, the
@@ -1462,7 +1516,9 @@ function parseMoveAnswer(answer, candidates) {
   const layers = Array.isArray(data.layers)
     ? data.layers.filter((layer) => COACH_LAYERS.includes(layer))
     : [];
-  return { from: data.from, to: data.to, comment, watch, layers };
+  // REQ: coach_prompt_safety - comment and watch are model output and
+  // pass the same strict character rules as every other answer.
+  return { from: data.from, to: data.to, comment: sanitizeAnswer(comment), watch: sanitizeAnswer(watch), layers };
 }
 
 // REQ: coach_game - the coach's layer names as board toggles, so the
@@ -1513,6 +1569,8 @@ function filterCoachCandidates(candidates, level, rating) {
 }
 
 module.exports = {
+  sanitizeAnswer,
+  safeOpeningName,
   buildCoachPrompt,
   buildFeedbackPrompt,
   buildHintPrompt,
