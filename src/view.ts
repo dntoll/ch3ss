@@ -127,7 +127,7 @@ export function pieceImageFor(piece: Piece): string {
 // REQ: board_artwork - the sheet image instead of the glyph fallback:
 // once the image loads the glyph hides behind it, and only a missing
 // image hides itself so the glyph underneath shows. Rendering only.
-function appendPieceImage(doc: DocumentLike, holder: ElementLike, piece: Piece): void {
+function appendPieceImage(doc: DocumentLike, holder: ElementLike, piece: Piece): ElementLike {
   const img = doc.createElement("img");
   img.className = "piece-img";
   img.setAttribute("src", pieceImageFor(piece));
@@ -141,6 +141,7 @@ function appendPieceImage(doc: DocumentLike, holder: ElementLike, piece: Piece):
     holder.removeAttribute?.("data-has-img");
   });
   holder.appendChild(img);
+  return img;
 }
 
 function labelFor(piece: Piece): string {
@@ -448,6 +449,47 @@ export function renderCaptured(
   element.appendChild(lead);
 }
 
+// REQ: incremental_board_render - the board keeps 64 persistent
+// square elements per container: a re-render only detaches and
+// re-attaches them in display order and rebuilds the children of
+// squares whose content or marking changed, so untouched <img>
+// nodes stay in place instead of reloading on every click.
+interface CachedSquare {
+  readonly square: ElementLike;
+  readonly file: number;
+  readonly row: number;
+  holder: ElementLike | null;
+  img: ElementLike | null;
+  pieceKey: string | null;
+  signature: string | null;
+  onClick: ((file: number, row: number) => void) | null;
+  onHover: ((file: number, row: number) => void) | null;
+}
+
+interface CachedBoard {
+  readonly squares: Map<string, CachedSquare>;
+  layer: ElementLike | null;
+  layerSignature: string | null;
+}
+
+const boardCache = new WeakMap<object, CachedBoard>();
+
+function clearElement(element: ElementLike): void {
+  element.innerHTML = "";
+  const children = (element as unknown as { children?: unknown }).children;
+  if (Array.isArray(children)) children.length = 0;
+}
+
+function clearStyleProperty(element: ElementLike, name: string): void {
+  const style = element.style as unknown as { removeProperty?: (name: string) => void } | undefined;
+  if (typeof style?.removeProperty === "function") {
+    style.removeProperty(name);
+    return;
+  }
+  const styles = (element as unknown as { styles?: Record<string, string> }).styles;
+  if (styles !== undefined) delete styles[name];
+}
+
 // REQ: select_piece, move_piece_ui, piece_identification, square_shading, game_end
 export function renderBoard(
   board: Board,
@@ -455,7 +497,14 @@ export function renderBoard(
   doc: DocumentLike,
   options?: RenderOptions,
 ): void {
-  container.innerHTML = "";
+  let cached = boardCache.get(container);
+  if (cached === undefined) {
+    cached = { squares: new Map(), layer: null, layerSignature: null };
+    boardCache.set(container, cached);
+  }
+  // Detach without destroying: the cached square objects survive and
+  // are re-attached below in display order.
+  clearElement(container);
   // REQ: piece_size - without the red-green control tint the glyphs get
   // more of the square; the class is reset on every render either way.
   const kept = container.className.split(" ").filter((name) => name !== "" && name !== "roomy");
@@ -492,119 +541,225 @@ export function renderBoard(
     const row = rows[rowIndex];
     for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
       const file = files[fileIndex];
-      const square = doc.createElement("div");
-      const classes = [`square ${isLightSquare(file, row) ? "light" : "dark"}`];
-      if (isSelected(options?.selected, file, row)) classes.push("selected");
-      if (isLegalTarget(options?.legalTargets, file, row)) classes.push("legal-move");
-      if (isSelected(options?.check, file, row)) classes.push("check");
-      const name = squareName(file, row);
-      // REQ: hint_layers - hanging pieces and overloaded defenders.
-      if (hanging.has(name)) classes.push("hanging");
-      if (overloaded.has(name)) classes.push("overloaded");
-      // REQ: diff_preview - where the hovered candidate flips control.
-      if (diffGain.has(name)) classes.push("diff-gain");
-      if (diffLost.has(name)) classes.push("diff-lost");
-      if (diffThreats.has(name)) classes.push("diff-threat");
-      if (lastMoveSquares.has(`${file},${row}`)) classes.push("last-move");
-      if (coachMarked.has(name)) {
-        classes.push("coach-mark");
-        if (coachColor !== null) square.style?.setProperty("--coach-mark", coachColor);
+      const key = `${file},${row}`;
+      let entry = cached.squares.get(key);
+      if (entry === undefined) {
+        const square = doc.createElement("div");
+        const fresh: CachedSquare = {
+          square,
+          file,
+          row,
+          holder: null,
+          img: null,
+          pieceKey: null,
+          signature: null,
+          onClick: null,
+          onHover: null,
+        };
+        // Wired once: the handlers below read the latest callbacks, so
+        // re-renders never stack duplicate listeners on a kept square.
+        square.addEventListener("click", () => {
+          if (fresh.onClick !== null) fresh.onClick(file, row);
+        });
+        square.addEventListener("mouseenter", () => {
+          if (fresh.onHover !== null) fresh.onHover(file, row);
+        });
+        cached.squares.set(key, fresh);
+        entry = fresh;
       }
-      // REQ: control_hints - green where you attack, red where the
-      // opponent attacks, split where both do, with attacker counts.
-      const ownControl = options?.control?.own[row]?.[file] ?? 0;
-      const enemyControl = options?.control?.enemy[row]?.[file] ?? 0;
-      if (ownControl > 0 && enemyControl > 0) {
-        classes.push("controls-both");
-      } else if (ownControl > 0) {
-        classes.push("controls-own");
-      } else if (enemyControl > 0) {
-        classes.push("controls-enemy");
-      }
-      square.className = classes.join(" ");
-      square.setAttribute("data-square", squareName(file, row));
-      // REQ: board_coordinates - ranks down the shown left edge, files
-      // along the shown bottom edge, so flipping mirrors them too.
-      if (fileIndex === 0) {
-        const rankLabel = doc.createElement("span");
-        rankLabel.className = "coordinate rank";
-        rankLabel.textContent = String(BOARD_SIZE - row);
-        square.appendChild(rankLabel);
-      }
-      if (rowIndex === rows.length - 1) {
-        const fileLabel = doc.createElement("span");
-        fileLabel.className = "coordinate file";
-        fileLabel.textContent = FILES[file];
-        square.appendChild(fileLabel);
-      }
-      if (ownControl > 0 || enemyControl > 0) {
-        const count = doc.createElement("span");
-        const both = ownControl > 0 && enemyControl > 0;
-        count.className = `control-count ${both ? "both" : ownControl > 0 ? "own" : "enemy"}`;
-        count.textContent = `(${ownControl}/${enemyControl})`;
-        square.appendChild(count);
-      }
-      const piece = board[row][file];
-      if (piece !== null) {
-        const glyph = doc.createElement("span");
-        glyph.className = `piece ${piece.color}`;
-        glyph.textContent = glyphFor(piece);
-        glyph.setAttribute("data-piece", `${piece.color}-${piece.type}`);
-        glyph.setAttribute("aria-label", labelFor(piece));
-        // REQ: board_artwork
-        appendPieceImage(doc, glyph, piece);
-        square.appendChild(glyph);
-        // REQ: move_animation - glide the landed glyph in from its origin
-        // square. Needs a measurable container; otherwise render statically.
-        const flight = flights.get(`${file},${row}`);
-        if (flight !== undefined && squareWidth !== null && squareHeight !== null) {
-          // Display coordinates run right-to-left and bottom-to-top when
-          // flipped, so mirror the glide or it travels backwards.
-          const direction = flipped ? -1 : 1;
-          const dx = direction * (flight.fromFile - file) * squareWidth;
-          const dy = direction * (flight.fromRow - row) * squareHeight;
-          glyph.animate?.(
-            [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-            { duration: 180, easing: "ease-out" },
-          );
-        }
-      }
-      if (options?.onSquareClick !== undefined) {
-        const clickedFile = file;
-        const clickedRow = row;
-        square.addEventListener("click", () => options.onSquareClick!(clickedFile, clickedRow));
-      }
-      if (options?.onSquareHover !== undefined) {
-        const hoveredFile = file;
-        const hoveredRow = row;
-        square.addEventListener("mouseenter", () => options.onSquareHover!(hoveredFile, hoveredRow));
-      }
-      container.appendChild(square);
+      entry.onClick = options?.onSquareClick ?? null;
+      entry.onHover = options?.onSquareHover ?? null;
+      updateSquare(doc, entry, board[row][file], {
+        selected: isSelected(options?.selected, file, row),
+        legalTarget: isLegalTarget(options?.legalTargets, file, row),
+        check: isSelected(options?.check, file, row),
+        hanging: hanging.has(squareName(file, row)),
+        overloaded: overloaded.has(squareName(file, row)),
+        diffGain: diffGain.has(squareName(file, row)),
+        diffLost: diffLost.has(squareName(file, row)),
+        diffThreat: diffThreats.has(squareName(file, row)),
+        lastMove: lastMoveSquares.has(key),
+        coachMarked: coachMarked.has(squareName(file, row)),
+        coachColor,
+        ownControl: options?.control?.own[row]?.[file] ?? 0,
+        enemyControl: options?.control?.enemy[row]?.[file] ?? 0,
+        showRank: fileIndex === 0,
+        showFile: rowIndex === rows.length - 1,
+        rankText: String(BOARD_SIZE - row),
+        fileText: FILES[file],
+        flight: flights.get(key),
+        squareWidth,
+        squareHeight,
+        flipped,
+      });
+      container.appendChild(entry.square);
     }
   }
   // REQ: hint_layers - arrows on top of the squares, positioned in percent
   // so flips mirror them for free.
   const arrows = options?.arrows ?? [];
-  if (arrows.length > 0) {
-    const layer = doc.createElement("div");
-    layer.className = "arrow-layer";
-    for (const arrow of arrows) {
-      const from = parseSquareName(arrow.from);
-      const to = parseSquareName(arrow.to);
-      if (from === null || to === null) continue;
-      const line = doc.createElement("div");
-      line.className = `arrow ${arrow.kind}`;
-      line.setAttribute("data-from", arrow.from);
-      line.setAttribute("data-to", arrow.to);
-      const [x1, y1] = centerPercent(from.file, from.row, flipped);
-      const [x2, y2] = centerPercent(to.file, to.row, flipped);
-      line.style?.setProperty("--x1", `${x1}%`);
-      line.style?.setProperty("--y1", `${y1}%`);
-      line.style?.setProperty("--len", `${Math.hypot(x2 - x1, y2 - y1)}%`);
-      line.style?.setProperty("--angle", `${(Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI}deg`);
-      layer.appendChild(line);
+  const layerSignature = JSON.stringify(arrows.map((arrow) => [arrow.from, arrow.to, arrow.kind])) +
+    `|${flipped}`;
+  if (arrows.length === 0) {
+    cached.layerSignature = layerSignature;
+  } else {
+    if (cached.layer === null) {
+      cached.layer = doc.createElement("div");
+      cached.layer.className = "arrow-layer";
     }
-    container.appendChild(layer);
+    if (cached.layerSignature !== layerSignature) {
+      clearElement(cached.layer);
+      for (const arrow of arrows) {
+        const from = parseSquareName(arrow.from);
+        const to = parseSquareName(arrow.to);
+        if (from === null || to === null) continue;
+        const line = doc.createElement("div");
+        line.className = `arrow ${arrow.kind}`;
+        line.setAttribute("data-from", arrow.from);
+        line.setAttribute("data-to", arrow.to);
+        const [x1, y1] = centerPercent(from.file, from.row, flipped);
+        const [x2, y2] = centerPercent(to.file, to.row, flipped);
+        line.style?.setProperty("--x1", `${x1}%`);
+        line.style?.setProperty("--y1", `${y1}%`);
+        line.style?.setProperty("--len", `${Math.hypot(x2 - x1, y2 - y1)}%`);
+        line.style?.setProperty("--angle", `${(Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI}deg`);
+        cached.layer.appendChild(line);
+      }
+      cached.layerSignature = layerSignature;
+    }
+    container.appendChild(cached.layer);
+  }
+}
+
+interface SquareMarks {
+  readonly selected: boolean;
+  readonly legalTarget: boolean;
+  readonly check: boolean;
+  readonly hanging: boolean;
+  readonly overloaded: boolean;
+  readonly diffGain: boolean;
+  readonly diffLost: boolean;
+  readonly diffThreat: boolean;
+  readonly lastMove: boolean;
+  readonly coachMarked: boolean;
+  readonly coachColor: string | null;
+  readonly ownControl: number;
+  readonly enemyControl: number;
+  readonly showRank: boolean;
+  readonly showFile: boolean;
+  readonly rankText: string;
+  readonly fileText: string;
+  readonly flight: Move | undefined;
+  readonly squareWidth: number | null;
+  readonly squareHeight: number | null;
+  readonly flipped: boolean;
+}
+
+// REQ: incremental_board_render - rebuilds one square's children only
+// when its content or marking changed; an unchanged piece keeps its
+// holder and <img> node so the image is not reloaded.
+function updateSquare(doc: DocumentLike, entry: CachedSquare, piece: Piece | null, marks: SquareMarks): void {
+  const square = entry.square;
+  const { file, row } = entry;
+  const name = squareName(file, row);
+  const classes = [`square ${isLightSquare(file, row) ? "light" : "dark"}`];
+  if (marks.selected) classes.push("selected");
+  if (marks.legalTarget) classes.push("legal-move");
+  if (marks.check) classes.push("check");
+  // REQ: hint_layers - hanging pieces and overloaded defenders.
+  if (marks.hanging) classes.push("hanging");
+  if (marks.overloaded) classes.push("overloaded");
+  // REQ: diff_preview - where the hovered candidate flips control.
+  if (marks.diffGain) classes.push("diff-gain");
+  if (marks.diffLost) classes.push("diff-lost");
+  if (marks.diffThreat) classes.push("diff-threat");
+  if (marks.lastMove) classes.push("last-move");
+  if (marks.coachMarked) classes.push("coach-mark");
+  // REQ: control_hints - green where you attack, red where the
+  // opponent attacks, split where both do, with attacker counts.
+  if (marks.ownControl > 0 && marks.enemyControl > 0) {
+    classes.push("controls-both");
+  } else if (marks.ownControl > 0) {
+    classes.push("controls-own");
+  } else if (marks.enemyControl > 0) {
+    classes.push("controls-enemy");
+  }
+  const pieceKey = piece === null ? null : `${piece.color}-${piece.type}`;
+  const signature = [
+    classes.join(" "),
+    pieceKey ?? "-",
+    marks.showRank ? `r${marks.rankText}` : "",
+    marks.showFile ? `f${marks.fileText}` : "",
+    `${marks.ownControl}/${marks.enemyControl}`,
+    marks.coachMarked ? (marks.coachColor ?? "?") : "",
+  ].join("|");
+  if (entry.signature === signature) return;
+  entry.signature = signature;
+  square.className = classes.join(" ");
+  square.setAttribute("data-square", name);
+  if (marks.coachMarked) {
+    if (marks.coachColor !== null) square.style?.setProperty("--coach-mark", marks.coachColor);
+  } else {
+    clearStyleProperty(square, "--coach-mark");
+  }
+  clearElement(square);
+  // REQ: board_coordinates - ranks down the shown left edge, files
+  // along the shown bottom edge, so flipping mirrors them too.
+  if (marks.showRank) {
+    const rankLabel = doc.createElement("span");
+    rankLabel.className = "coordinate rank";
+    rankLabel.textContent = marks.rankText;
+    square.appendChild(rankLabel);
+  }
+  if (marks.showFile) {
+    const fileLabel = doc.createElement("span");
+    fileLabel.className = "coordinate file";
+    fileLabel.textContent = marks.fileText;
+    square.appendChild(fileLabel);
+  }
+  if (marks.ownControl > 0 || marks.enemyControl > 0) {
+    const count = doc.createElement("span");
+    const both = marks.ownControl > 0 && marks.enemyControl > 0;
+    count.className = `control-count ${both ? "both" : marks.ownControl > 0 ? "own" : "enemy"}`;
+    count.textContent = `(${marks.ownControl}/${marks.enemyControl})`;
+    square.appendChild(count);
+  }
+  if (piece === null) {
+    entry.holder = null;
+    entry.img = null;
+    entry.pieceKey = null;
+    return;
+  }
+  if (entry.holder !== null && entry.pieceKey === pieceKey) {
+    square.appendChild(entry.holder);
+  } else {
+    const glyph = doc.createElement("span");
+    glyph.className = `piece ${piece.color}`;
+    glyph.textContent = glyphFor(piece);
+    glyph.setAttribute("data-piece", pieceKey!);
+    glyph.setAttribute("aria-label", labelFor(piece));
+    // REQ: board_artwork
+    const img = appendPieceImage(doc, glyph, piece);
+    entry.holder = glyph;
+    entry.img = img;
+    entry.pieceKey = pieceKey;
+    square.appendChild(glyph);
+  }
+  // REQ: move_animation - glide the landed glyph in from its origin
+  // square. Needs a measurable container; otherwise render statically.
+  // The flight is excluded from the signature above: the move that
+  // carries it also changes the piece, so the landing square always
+  // rebuilds and plays it exactly when the move renders.
+  if (marks.flight !== undefined && marks.squareWidth !== null && marks.squareHeight !== null) {
+    // Display coordinates run right-to-left and bottom-to-top when
+    // flipped, so mirror the glide or it travels backwards.
+    const direction = marks.flipped ? -1 : 1;
+    const dx = direction * (marks.flight.fromFile - file) * marks.squareWidth;
+    const dy = direction * (marks.flight.fromRow - row) * marks.squareHeight;
+    entry.holder.animate?.(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+      { duration: 180, easing: "ease-out" },
+    );
   }
 }
 

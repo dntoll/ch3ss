@@ -1379,3 +1379,16 @@ conditions are unchanged.
 
 Covered by: tests/compact_controls.test.ts, tests/requirements.test.js
 (the documented name resolves).
+
+## incremental_board_render
+
+Selecting a piece, hovering, or flipping the board must not rebuild
+the whole board: `renderBoard` keeps 64 persistent square elements per
+container and only rebuilds the children of squares whose piece,
+marking, coordinates, or counts changed. Untouched piece images stay
+in place, so marking a piece no longer makes every piece flicker.
+Click and hover handlers are wired once per square and always call
+the latest callbacks, and the move animation still plays once on the
+landing square.
+
+Covered by: tests/view.test.ts.

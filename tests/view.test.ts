@@ -195,6 +195,74 @@ describe("selection and legal-move highlights", () => {
   });
 });
 
+// REQ: incremental_board_render
+describe("incremental board render", () => {
+  function squaresOf(container: FakeEl): Map<string, FakeEl> {
+    return new Map(
+      container.children
+        .filter((sq) => sq.attrs["data-square"] !== undefined)
+        .map((sq) => [sq.attrs["data-square"], sq]),
+    );
+  }
+
+  function pieceImgOf(square: FakeEl): FakeEl | undefined {
+    const holder = square.children.find((child) => child.attrs["data-piece"] !== undefined);
+    return holder?.children.find((child) => child.className === "piece-img");
+  }
+
+  it("keeps square and image elements when only the selection changes", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    const before = squaresOf(container);
+    const untouchedImg = pieceImgOf(before.get("a8")!);
+    assert.ok(untouchedImg, "a8 has a piece image");
+    const squareBefore = before.get("e2")!;
+
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      selected: { file: 4, row: 6 },
+      legalTargets: [
+        { file: 4, row: 5 },
+        { file: 4, row: 4 },
+      ],
+    });
+
+    assert.equal(container.children.length, 64);
+    const after = squaresOf(container);
+    assert.strictEqual(after.get("e2"), squareBefore);
+    assert.strictEqual(pieceImgOf(after.get("a8")!), untouchedImg);
+    assert.match(after.get("e2")!.className, /selected/);
+    assert.match(after.get("e4")!.className, /legal-move/);
+  });
+
+  it("keeps one working click handler across re-renders", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      onSquareClick() {},
+    });
+    const clicks: [number, number][] = [];
+    renderBoard(createInitialBoard(), container, fakeDoc, {
+      onSquareClick(file, row) {
+        clicks.push([file, row]);
+      },
+    });
+    const e2 = squaresOf(container).get("e2")!;
+    assert.equal(e2.listeners["click"]?.length, 1);
+    e2.click();
+    assert.deepEqual(clicks, [[4, 6]]);
+  });
+
+  it("keeps square elements when flipping orientation", () => {
+    const container = makeFakeElement();
+    renderBoard(createInitialBoard(), container, fakeDoc);
+    const before = squaresOf(container);
+    renderBoard(createInitialBoard(), container, fakeDoc, { orientation: "black" });
+    const after = squaresOf(container);
+    assert.equal(container.children.length, 64);
+    assert.strictEqual(after.get("e2"), before.get("e2"));
+    assert.equal(container.children[0].attrs["data-square"], "h1");
+  });
+});
+
 // REQ: select_piece, move_piece_ui
 describe("move highlight styles", () => {
   it("styles .selected and .legal-move squares in styles.css", () => {
