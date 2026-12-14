@@ -169,7 +169,12 @@ Covered by: tests/model.test.ts, tests/controller.test.ts, tests/engine.test.ts,
 
 Edge squares carry chess coordinates: rank numbers down the left edge and
 file letters along the bottom edge, mirrored correctly when the board is
-flipped.
+flipped. The coordinates alternate colors by square in the brown/beige
+theme and keep at least 4.5:1 (AA) contrast for the small text against
+the measured square colors underneath: light beige on squares showing
+the dark artwork, dark brown on squares showing the light artwork
+(the transparent grid shows artwork of the opposite shade from the
+square's class).
 
 Covered by: tests/view.test.ts.
 

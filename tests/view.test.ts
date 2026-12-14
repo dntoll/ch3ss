@@ -73,6 +73,26 @@ const fakeDoc: DocumentLike = {
   },
 };
 
+// REQ: board_coordinates - WCAG 2.1 contrast of a hex text color against
+// a measured [r, g, b] square background.
+function luminanceChannel(value: number): number {
+  const s = value / 255;
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function contrastRatio(hex: string, rgb: readonly number[]): number {
+  const lum = (r: number, g: number, b: number): number =>
+    0.2126 * luminanceChannel(r) + 0.7152 * luminanceChannel(g) + 0.0722 * luminanceChannel(b);
+  const text = lum(
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  );
+  const back = lum(rgb[0], rgb[1], rgb[2]);
+  const [hi, lo] = text >= back ? [text, back] : [back, text];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 // REQ: square_shading
 describe("square shading", () => {
   it("makes a8 light, a1 dark, h1 light", () => {
@@ -941,6 +961,26 @@ describe("board coordinates", () => {
     assert.match(css, /\.coordinate\s*\{[^}]*position\s*:\s*absolute/);
     assert.match(css, /\.square\.light\s+\.coordinate\s*\{[^}]*\}/);
     assert.match(css, /\.square\.dark\s+\.coordinate\s*\{[^}]*\}/);
+  });
+
+  it("gives the coordinates AA contrast against the measured square colors", () => {
+    const css = readFileSync(join(process.cwd(), "styles.css"), "utf8");
+    // The grid squares are transparent, so the artwork shows through —
+    // and the artwork carries the opposite shade from the square's
+    // class (a8 has class "light" over dark artwork). The values below
+    // are the rendered averages: dark artwork under `.square.light`
+    // (empty dark-art cells, e.g. e4/d5) and light artwork under
+    // `.square.dark` (empty light-art cells, e.g. d4/e5), measured from
+    // a Playwright screenshot plus board.png sampling.
+    const UNDER_LIGHT_CLASS = [113, 69, 47];
+    const UNDER_DARK_CLASS = [233, 207, 176];
+    const lightColor = css.match(/\.square\.light\s+\.coordinate\s*\{[^}]*color\s*:\s*(#[0-9a-fA-F]{6})/)?.[1];
+    const darkColor = css.match(/\.square\.dark\s+\.coordinate\s*\{[^}]*color\s*:\s*(#[0-9a-fA-F]{6})/)?.[1];
+    assert.ok(lightColor, ".square.light .coordinate has a hex color");
+    assert.ok(darkColor, ".square.dark .coordinate has a hex color");
+    assert.notEqual(lightColor.toLowerCase(), darkColor.toLowerCase(), "coordinates alternate colors by square");
+    assert.ok(contrastRatio(lightColor, UNDER_LIGHT_CLASS) >= 4.5, `${lightColor} keeps AA contrast on its square`);
+    assert.ok(contrastRatio(darkColor, UNDER_DARK_CLASS) >= 4.5, `${darkColor} keeps AA contrast on its square`);
   });
 });
 
