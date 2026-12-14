@@ -821,6 +821,39 @@ tips stay clean and unshown, shown hint dirties the move),
 tests/hints.test.ts (hint row rendering), tests/server_game.test.ts
 (move carries flags and coachShown).
 
+## coach_prompt_safety
+
+The coach threat model in one place: `LLM_API_KEY` stays strictly
+server-side (used only in `server/llm.js`, never logged, never sent to
+the client — the client sees only `text`/`fake`/`debug`), the prompt is
+built only from validated server-side session data (move history,
+engine analysis, position facts, level, color, opponent), and every
+model answer is untrusted until sanitized. The client names only the
+hint level (`1` or `2`); no other client field ever reaches the prompt,
+and the level itself is validated server-side (anything but 2 means 1).
+Sanitizing (`sanitizeAnswer` in `server/coach.js`) applies strict
+character rules to every model answer before it is cached, logged, or
+returned: no HTML tags, no `<`, `>`, `"` or backticks, no control
+characters, single-space whitespace, at most 2000 characters — so the
+view can render the text (with clickable square chips parsed from the
+sanitized text only) without an injection path. Opening names pass a
+strict character set (`safeOpeningName`); anything else becomes
+"okänd öppning" in prompts and displayed answers. Only finite ratings
+reach the prompt, otherwise "okänd". Prompt debug (the full prompt
+text) goes to the client only outside production (`NODE_ENV !==
+"production"`); in production the answer carries `debug: null` while
+the server-side `logs/coach.jsonl` entry keeps prompt and sanitized
+answer as before. Hint and feedback share a strict per-session budget
+(20 requests per minute, own limiter in `server.js`) apart from the
+general 120-per-minute budget, so model cost cannot be driven up from
+outside; over-budget coach calls get 429 before any engine or model
+work starts.
+
+Covered by: tests/coach_safety.test.js (sanitizer rules, length cap,
+sanitize-before-cache-and-log, opening name allowlist, debug kept in
+test and dropped in production, no client body field in the hint
+prompt, separate coach rate limit over HTTP).
+
 ## last_move_highlight
 
 The from and to squares of the latest move keep a background tint until

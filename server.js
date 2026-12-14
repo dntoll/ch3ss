@@ -11,6 +11,11 @@ const { createRateLimiter } = require("./server/ratelimit.js");
 // REQ: robustness - at most 120 requests per session and minute;
 // over-budget sessions get 429 instead of loading the engines.
 const defaultLimiter = createRateLimiter({ maxPerMinute: 120 });
+// REQ: coach_prompt_safety - coach endpoints call a costly model, so hint
+// and feedback get their own strict per-session budget instead of the
+// general one: over-budget sessions get 429 before any engine or model
+// work starts.
+const coachLimiter = createRateLimiter({ maxPerMinute: 20 });
 
 // REQ: trumpet_preview - a preview instance listens where Trumpet tells it
 // (HOST/PORT); the production app keeps 0.0.0.0:3000.
@@ -526,7 +531,7 @@ function handleBasePath(req, res, base) {
   return false;
 }
 
-function requestHandler(req, res, store, limiter) {
+function requestHandler(req, res, store, limiter, coachLimit) {
   const base = basePath();
   if (base !== "") {
     if (handleBasePath(req, res, base)) return;
@@ -549,7 +554,11 @@ function requestHandler(req, res, store, limiter) {
   const route = sessionRoute(req.url, req.method);
   if (route !== null) {
     const check = limiter ?? defaultLimiter;
-    if (route.kind !== "create" && !check.check(route.id)) {
+    // REQ: coach_prompt_safety - hint and feedback pass the strict coach
+    // budget; everything else keeps the general one.
+    const gate =
+      route.kind === "hint" || route.kind === "feedback" ? (coachLimit ?? coachLimiter) : check;
+    if (route.kind !== "create" && !gate.check(route.id)) {
       sessionJson(res, 429, { error: "rate limited" });
       return;
     }
