@@ -1486,3 +1486,14 @@ square markings are out of scope for this step and keep their current
 rendering.
 
 Covered by: tests/theme.test.ts.
+
+## trumpet_views
+
+The view screenshots for Trumpet's Inspect step show the checked-out commit,
+never another app on the machine. With `TRUMPET_VIEWS_DIR` set,
+`.trumpet/test-commit` starts the checkout's own server on a free loopback
+port under the base path `/views` (so it never starts or proxies Trumpet),
+with throwaway session and coach data and without the LLM settings, and
+`tools/capture_views.cjs` captures `CH3SS_VIEWS_URL`. Production on port
+3000 is never used. Checked by running the test command next to a running
+production server: the footer version in the screenshots is the checkout's.

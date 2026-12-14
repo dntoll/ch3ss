@@ -4,11 +4,14 @@
 // $TRUMPET_VIEWS_DIR) screenshots land in <out-dir>/screenshots/ at
 // 1280x800 and a matching views.json is written to <out-dir>/views.json;
 // without one they land in .trumpet/screenshots/ as before.
+// CH3SS_VIEWS_URL is the app to capture (test-commit starts the checkout's
+// own server); http://localhost:3000/ is only the default for manual runs.
 process.env.PLAYWRIGHT_BROWSERS_PATH = "/opt/playwright/browsers";
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("/opt/playwright/node_modules/playwright-core");
 
+const APP_URL = process.env.CH3SS_VIEWS_URL || "http://localhost:3000/";
 const OUT = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, "..", ".trumpet");
 const SHOTS = path.join(OUT, "screenshots");
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -24,16 +27,9 @@ const VIEWS = [
 ];
 
 async function main() {
-  const proxy = process.env.HTTP_PROXY || process.env.http_proxy;
+  // The app runs next to the browser on loopback, so no proxy is used.
   const browser = await chromium.launch({
-    args: [
-      "--no-sandbox",
-      "--disable-dev-shm-usage",
-      // The sandbox reaches the dev server only through its proxy
-      // bridge, including for localhost: <-loopback disables Chromium's
-      // built-in loopback bypass.
-      ...(proxy ? [`--proxy-server=${proxy}`, "--proxy-bypass-list=<-loopback>"] : []),
-    ],
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--no-proxy-server"],
   });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -44,7 +40,7 @@ async function main() {
     let loaded = false;
     for (let attempt = 0; attempt < 3 && !loaded; attempt += 1) {
       try {
-        await page.goto("http://localhost:3000/", { waitUntil: "commit" });
+        await page.goto(APP_URL, { waitUntil: "commit" });
         loaded = true;
       } catch (error) {
         if (attempt === 2) throw error;
