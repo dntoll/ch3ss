@@ -490,7 +490,9 @@ MIT LICENSE for our own code, a THIRD_PARTY_LICENSES file recording each
 engine's license (Stockfish GPL-3.0, Maia-3 code and weights AGPL-3.0,
 maia-platform-frontend GPL-3.0, onnxruntime-node MIT, js-chess-engine MIT)
 with links to the official sources, the same source links in the README,
-and an in-app About section listing the engines with license and link.
+and an in-app About section with a Credits listing of the engines and the
+opening book (Lichess chess-openings, CC0-1.0, English names), each with
+license and link.
 The native Stockfish binary is resolved at runtime (`STOCKFISH_PATH` or
 `vendor-native/`, gitignored) and the Maia weights are read from disk;
 neither ships in git. The AGPL copyleft on Maia-3 (including network use)
