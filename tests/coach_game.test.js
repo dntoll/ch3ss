@@ -458,7 +458,10 @@ describe("coach game", () => {
       },
     });
     const previousDelay = process.env.COACH_MOVE_DELAY_MS;
-    process.env.COACH_MOVE_DELAY_MS = "2000";
+    // Large delay with a load-tolerant bound below it: if the silent path
+    // ever waits, elapsed lands at >= 30 s and fails; the skipped-delay
+    // path takes ~3 s even under full-suite load, well under 15 s.
+    process.env.COACH_MOVE_DELAY_MS = "30000";
     try {
       const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, counting)).body);
       const play = (body) =>
@@ -478,7 +481,7 @@ describe("coach game", () => {
       assert.equal(state.coachAdvice, null);
       assert.equal(state.coachLayers, null);
       assert.equal(llmCalls, 0, "no model calls for a silent reply");
-      assert.ok(elapsed < 1900, `silent reply skips the coach delay (took ${elapsed} ms)`);
+      assert.ok(elapsed < 15000, `silent reply skips the coach delay (took ${elapsed} ms)`);
     } finally {
       if (previousDelay === undefined) delete process.env.COACH_MOVE_DELAY_MS;
       else process.env.COACH_MOVE_DELAY_MS = previousDelay;
