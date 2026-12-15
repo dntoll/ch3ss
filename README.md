@@ -5,6 +5,42 @@ The long-term goal is a chess-teacher app: Stockfish judges whether a move
 is good, Maia predicts what a human at your level would play, and both can
 be played against.
 
+![The board at the starting position](docs/screenshots/board.png)
+
+## Play
+
+- Two players on one board, or play as White or Black against the computer.
+- Opponents: the classic built-in engine, Stockfish, or human-like Maia.
+- Full rules: castling, en passant, promotion, check, checkmate, stalemate,
+  undo/redo, and saved games that survive a reload.
+
+## Opening book
+
+Known opening positions show their name and ECO code under the board,
+for example `C20 · King's Pawn Game`:
+
+![The opening name after 1. e4 e5](docs/screenshots/opening-book.png)
+
+The built-in practice drill (menu: Öva) trains whole opening lines from
+the book — family, color, and line of your choice — and the player
+profile tracks your opening knowledge per family over time.
+
+## Adapted to you
+
+- **Opponent level:** AI difficulty 1–5, a Maia rating from 600 to 2600,
+  or adaptive Maia, which follows your measured rating up and down.
+- **Coach tips:** post-move feedback in plain words, a two-level Tips
+  button (theme first, concrete follow-up on request), and a full
+  "play the coach" training mode.
+- **Board choice:** flip the board to either side, auto-turn to the side
+  to move, toggleable coordinates, control hints, and pin/hanging/
+  threat/overload layers.
+
+The analysis view marks who controls each square and how many attackers
+each side has there:
+
+![Control hints and attacker counts after 1. e4 e5](docs/screenshots/coach.png)
+
 ## Run
 
 ```sh
