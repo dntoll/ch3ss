@@ -767,6 +767,34 @@ tests/view.test.ts (settings group), tests/view_prefs.test.ts
 (feedback toggle persists, old coach toggle migrates on, missing
 stays off, non-boolean rejected).
 
+## coach_history
+
+The coach sees its own two previous feedback and coach texts from the
+same game so it repeats itself less and builds on earlier points. Only
+shown, real model texts count: hints never count, and fake and fallback
+texts never record, so the history never feeds the same standard
+answer back in. Each text is truncated to about 500 characters and
+quoted oldest first in its own section at the end of the prompt, with
+the latest marked, plus an instruction to avoid repeating the same
+points, build on them, and only refer back briefly when it helps. With
+no history the section is omitted entirely. The same section feeds
+ordinary feedback, the coach-game step 1 comment, and the step 2 reply
+choice (which continues the step 1 monolog). The history is part of the
+feedback cache key, so the same position with different history never
+shares an answer, and it is logged as part of the prompt in
+`logs/coach.jsonl` like the other prompt parts. It lives in server
+memory per session and resets on restart; undo, redo, new branches,
+and new games roll it back to what is actually on the board (each
+position holds at most one feedback text and one coach text). No API or
+view change: the client only notices less repetition.
+
+Covered by: tests/coach_history.test.js (section contents, order,
+truncation, omission when empty, never in hint prompts),
+tests/server_coach_history.test.js (two previous texts in later
+feedback, undo/redo rollback, empty history in a new game even on the
+same moves, fake answers and hints never record, step 1 text in the
+step 2 prompt).
+
 ## coach_hint
 
 A "Tips" button in the game view, enabled on the player's turn when a
