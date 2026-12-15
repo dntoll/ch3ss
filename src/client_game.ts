@@ -22,6 +22,8 @@ import {
   stateWithJournalEvals,
 } from "./engine_client.ts";
 import { coachRowText, fetchSessionFeedback, fetchSessionHint } from "./coach.ts";
+import { browserCoachSpeaker } from "./speech.ts";
+import type { CoachSpeaker } from "./speech.ts";
 import { parseChallenge, parseEngineLevel, parseMaiaRating, parseOpponentKind } from "./option_parsers.ts";
 import type { PositionPayload } from "./position_payload.ts";
 import { watchForUpdates } from "./session_client.ts";
@@ -88,6 +90,10 @@ export type ThinClientOptions = Omit<
   // other games, so each mode shows only its own control.
   readonly coachPauseElement?: ElementLike | null;
   readonly feedbackRowElement?: ElementLike | null;
+  // REQ: coach_speech - the read-aloud toggle in Settings plus an
+  // injectable voice so tests can listen without audio.
+  readonly speechToggleElement?: ElementLike | null;
+  readonly speaker?: CoachSpeaker | null;
   readonly sender: ThinSender;
   readonly initial: ServerSession;
   readonly viewStorage?: StartGameOptions["storage"];
@@ -167,6 +173,17 @@ export function startClientGame(
   const netFetch: typeof fetch = options.fetchFn ?? fetch;
   const persistPrefs = (): void => {
     if (viewStorage) saveViewPrefs(viewStorage, viewPrefsOf(game));
+  };
+  // REQ: coach_speech - finished coach texts are read aloud while the
+  // setting is on. Several parts join into one utterance so the voice
+  // never interrupts itself between them.
+  const speaker = options.speaker ?? browserCoachSpeaker();
+  const speakCoachTexts = (...texts: readonly (string | null)[]): void => {
+    if (!game.coachSpeech) return;
+    const combined = texts
+      .filter((text): text is string => text !== null && text.trim() !== "")
+      .join(" ");
+    speaker.speak(combined);
   };
 
   // REQ: coach_hint - the Tips button: enabled on the player's turn.
@@ -465,6 +482,9 @@ export function startClientGame(
         }
         render();
         game = { ...game, animation: null };
+        // REQ: coach_speech - both coach-game parts as one reading, so
+        // the second part never interrupts the first.
+        speakCoachTexts(game.feedbackText, game.coachAdvice);
         refreshHints();
       });
     });
@@ -499,6 +519,9 @@ export function startClientGame(
         animation: null,
       };
       render();
+      // REQ: coach_speech - a coach game reads both parts together once
+      // the reply lands, so the voice never breaks between them.
+      if (!isCoachGame()) speakCoachTexts(answer.text);
     });
   };
 
@@ -1013,6 +1036,9 @@ export function startClientGame(
     if (options?.feedbackHintsElement) {
       options.feedbackHintsElement.checked = game.showFeedback;
     }
+    if (options?.speechToggleElement) {
+      options.speechToggleElement.checked = game.coachSpeech;
+    }
     // REQ: opening_names - the toggle sits with the other Engine advice
     // toggles: on for new games, off for saves from before it existed.
     if (options?.openingToggleElement) {
@@ -1130,6 +1156,7 @@ export function startClientGame(
           animation: null,
         };
         render();
+        speakCoachTexts(answer.text);
       });
     });
   }
@@ -1146,6 +1173,8 @@ export function startClientGame(
       writeCoachPause(coachPaused);
       coachGeneration += 1;
       if (coachPaused && coachThinking !== null) coachThinking = null;
+      // REQ: coach_speech - pausing stops the voice at once.
+      if (coachPaused) speaker.stop();
       render();
       if (
         game.status === "playing" &&
@@ -1495,6 +1524,18 @@ export function startClientGame(
       persistPrefs();
       render();
       refreshFeedback();
+    });
+  }
+  // REQ: coach_speech - the read-aloud toggle persists like the other
+  // view settings; turning it off stops the voice at once.
+  if (options?.speechToggleElement) {
+    const checkbox = options.speechToggleElement;
+    checkbox.addEventListener("change", () => {
+      const on = checkbox.checked === true;
+      game = { ...game, coachSpeech: on };
+      persistPrefs();
+      render();
+      if (!on) speaker.stop();
     });
   }
   // REQ: opening_knowledge - the drill picker in the practice menu: the
