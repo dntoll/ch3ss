@@ -36,8 +36,12 @@ TEST_STATUS=$?
 
 # REQ: trumpet_views - screenshots always come from this checkout's own
 # server: on a free loopback port, under a base path (so it never starts or
-# proxies Trumpet), with throwaway session and coach data. Never the app
-# that may already serve port 3000 on the machine (production).
+# proxies Trumpet), with throwaway session and coach data, without the LLM
+# settings, and with the scripted UCI engine as STOCKFISH_PATH (this host
+# has no native Stockfish binary; the script answers every search with the
+# same canned evaluation, so the feedback and hint views are reproducible).
+# Never the app that may already serve port 3000 on the machine
+# (production).
 if [ -n "${TRUMPET_VIEWS_DIR:-}" ]; then
   mkdir -p "$TRUMPET_VIEWS_DIR/screenshots"
   VIEWS_TMP="$(mktemp -d)"
@@ -47,6 +51,7 @@ if [ -n "${TRUMPET_VIEWS_DIR:-}" ]; then
   env -u LLM_API_URL -u LLM_API_KEY -u LLM_MODEL \
     HOST=127.0.0.1 PORT="$VIEWS_PORT" BASE_PATH="$VIEWS_BASE" \
     SESSIONS_DB="$VIEWS_TMP/sessions.db" COACH_LOG_PATH="$VIEWS_TMP/coach.log" \
+    STOCKFISH_PATH="$ROOT/tools/scripted_stockfish.cjs" \
     node server.js > "$TRUMPET_VIEWS_DIR/server.log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 30); do
