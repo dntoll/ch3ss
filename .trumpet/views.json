@@ -2,82 +2,82 @@
   "schemaVersion": 1,
   "views": [
     {
-      "description": "Start screen with buttons for new game, continue, practice, settings, about and the player profile.",
       "id": "menu",
-      "image": ".trumpet/screenshots/menu.png",
-      "title": "Main menu"
+      "title": "Main menu",
+      "description": "Start screen with buttons for new game, continue, practice, settings, about and the player profile.",
+      "image": ".trumpet/screenshots/menu.png"
     },
     {
-      "description": "Default setup: player vs player with the classic engine at intermediate level.",
       "id": "setup",
-      "image": ".trumpet/screenshots/setup.png",
-      "title": "Start new game"
+      "title": "Start new game",
+      "description": "Default setup: player vs player with the classic engine at intermediate level.",
+      "image": ".trumpet/screenshots/setup.png"
     },
     {
-      "description": "Fresh game with the standard starting position, White to move.",
       "id": "game",
-      "image": ".trumpet/screenshots/game.png",
-      "title": "Game"
+      "title": "Game",
+      "description": "Fresh game with the standard starting position, White to move.",
+      "image": ".trumpet/screenshots/game.png"
     },
     {
-      "description": "New computer game as Black: the board opens from Black's point of view and the computer (White) has made the first move.",
       "id": "game-black",
-      "image": ".trumpet/screenshots/game-black.png",
-      "title": "Game as Black"
+      "title": "Game as Black",
+      "description": "New computer game as Black: the board opens from Black's point of view and the computer (White) has made the first move.",
+      "image": ".trumpet/screenshots/game-black.png"
     },
     {
-      "description": "Post-move feedback: after the reply to 1. e4 the feedback row comments the move in Swedish.",
       "id": "game-feedback",
-      "image": ".trumpet/screenshots/game-feedback.png",
-      "title": "Game with feedback"
+      "title": "Game with feedback",
+      "description": "Post-move feedback in a two-player game after the fixed moves 1. e4 e5: the feedback row comments White's move in Swedish (flagged demo answer, no AI key).",
+      "image": ".trumpet/screenshots/game-feedback.png"
     },
     {
-      "description": "Tips button pressed twice: the level-2 hint names the piece and the threat, with the feedback row below.",
       "id": "game-hint",
-      "image": ".trumpet/screenshots/game-hint.png",
-      "title": "Game with hint"
+      "title": "Game with hint",
+      "description": "Tips pressed twice in the same position: the level-2 hint with the feedback row below (both flagged demo answers).",
+      "image": ".trumpet/screenshots/game-hint.png"
     },
     {
-      "description": "New adaptive game as White: the picked level and its reason shown at game start.",
       "id": "game-adaptive",
-      "image": ".trumpet/screenshots/game-adaptive.png",
-      "title": "Adaptive game start"
+      "title": "Adaptive game start",
+      "description": "New adaptive game as White: the picked level and its reason shown at game start (empty profile, so the manual rating applies).",
+      "image": ".trumpet/screenshots/game-adaptive.png"
     },
     {
-      "description": "The give-up confirmation in an adaptive game after 1. e4 e5: 'Ge upp partiet? Det räknas som förlust.' with Ja and Fortsätt spela.",
       "id": "game-resign",
-      "image": ".trumpet/screenshots/game-resign.png",
-      "title": "Give-up confirmation"
+      "title": "Give-up confirmation",
+      "description": "Give-up confirmation in an adaptive game after the fixed move 1. e4: 'Ge upp partiet? Det räknas som förlust.' with Ja and Fortsätt spela.",
+      "image": ".trumpet/screenshots/game-resign.png"
     },
     {
-      "description": "Default board and hint preferences, including the off-by-default Preview toggle and the post-move feedback toggle.",
       "id": "settings",
-      "image": ".trumpet/screenshots/settings.png",
-      "title": "Settings"
+      "title": "Settings",
+      "description": "Default board and hint preferences, including the off-by-default Preview toggle and the post-move feedback toggle.",
+      "image": ".trumpet/screenshots/settings.png"
     },
     {
       "id": "practice",
       "title": "Practice",
-      "description": "Practice menu with the opening drill picker: family, color, line, deviation handling, start and status.",
+      "description": "Practice menu with the opening drill picker (family, color, line, deviation handling, start and status) and the coach game section with one Starta coachparti button.",
       "image": ".trumpet/screenshots/practice.png"
     },
     {
-      "description": "Credits for the engines and the opening book, with third-party license notes.",
       "id": "about",
-      "image": ".trumpet/screenshots/about.png",
-      "title": "About"
+      "title": "About",
+      "description": "Credits for the engines and the opening book, with third-party license notes.",
+      "image": ".trumpet/screenshots/about.png"
     },
     {
-      "description": "Player profile with 166 clean moves and a ~800 rating: per-skill shares plus failed examples rendered as small read-only boards. The Menu button sits sticky at the top, above the Spelarprofil heading.",
       "id": "profile",
-      "image": ".trumpet/screenshots/profile.png",
-      "title": "Player profile"
+      "title": "Player profile",
+      "description": "Player profile with clean move count, Maia rating and per-skill shares; no example boards, keeping the profile compact.",
+      "image": ".trumpet/screenshots/profile.png"
     },
     {
-      "description": "Adaptive section of the profile (Motståndare: anchor, adjustment, one resigned loss, next level per challenge) scrolled into view with the sticky Menu button pinned at the top.",
       "id": "profile-adaptive",
-      "image": ".trumpet/screenshots/profile-adaptive.png",
-      "title": "Adaptive section"
+      "title": "Adaptive section",
+      "description": "Motståndare section of the player profile with an empty adaptive record: no rating yet, so the next level is the manual Maia rating.",
+      "image": ".trumpet/screenshots/profile-adaptive.png"
     }
   ]
 }
