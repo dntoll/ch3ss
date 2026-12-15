@@ -1094,6 +1094,80 @@ function createStore(dbPath, overrides = {}) {
   }
 
 
+  // REQ: coach_history - the shown, real feedback and coach texts per
+  // session: memory only (a restart empties it), keyed by game plus the
+  // move order at display time. Undo, redo, new branches and new games
+  // filter the history back to what is actually on the board; fake and
+  // fallback texts and hints never record. Bounded per session and in
+  // session count so idle sessions cannot grow it without limit.
+  const coachHistories = new Map();
+  const MAX_COACH_HISTORY_ENTRIES = 20;
+  const MAX_COACH_HISTORY_SESSIONS = 200;
+
+  function coachHistoryState(id) {
+    let entry = coachHistories.get(id);
+    if (entry === undefined) {
+      entry = { game: 0, entries: [] };
+      coachHistories.set(id, entry);
+      if (coachHistories.size > MAX_COACH_HISTORY_SESSIONS) {
+        const oldest = coachHistories.keys().next();
+        if (!oldest.done && oldest.value !== id) coachHistories.delete(oldest.value);
+      }
+    }
+    return entry;
+  }
+
+  function sansOfHistory(history) {
+    return (history ?? [])
+      .map((entry) => entry?.san)
+      .filter((san) => typeof san === "string" && san.length > 0);
+  }
+
+  function isSansPrefix(short, full) {
+    if (short.length > full.length) return false;
+    for (let i = 0; i < short.length; i++) {
+      if (short[i] !== full[i]) return false;
+    }
+    return true;
+  }
+
+  // The history texts for a prompt: the last two entries from earlier
+  // positions in this game, oldest first. Strict mode drops the current
+  // position itself so a refetch answers identically (and hits the prompt
+  // cache); the coach reply (step 2) includes it so the monolog
+  // continues from the step 1 text at the same position.
+  function coachHistoryTexts(id, game, sans, { strict = true } = {}) {
+    const entries = coachHistoryState(id).entries.filter(
+      (entry) =>
+        entry.game === game &&
+        isSansPrefix(entry.sans, sans) &&
+        (strict ? entry.sans.length < sans.length : true),
+    );
+    return entries.slice(-coachModule.MAX_HISTORY_ITEMS).map((entry) => entry.text);
+  }
+
+  // Each position holds at most one feedback text and one coach text,
+  // like the view: a re-shown text of the same kind replaces the older
+  // one at that position instead of doubling it.
+  function recordCoachHistory(id, game, sans, kind, text, fake) {
+    if (fake === true) return;
+    if (kind !== "feedback" && kind !== "advice") return;
+    if (typeof text !== "string" || text.trim().length === 0) return;
+    const state = coachHistoryState(id);
+    const samePosition = (entry) =>
+      entry.game === game &&
+      entry.kind === kind &&
+      entry.sans.length === sans.length &&
+      entry.sans.every((san, index) => san === sans[index]);
+    const previous = state.entries.findIndex(samePosition);
+    if (previous !== -1) {
+      if (state.entries[previous].text === text) return;
+      state.entries.splice(previous, 1);
+    }
+    state.entries.push({ game, sans: [...sans], kind, text });
+    while (state.entries.length > MAX_COACH_HISTORY_ENTRIES) state.entries.shift();
+  }
+
   // REQ: coach_feedback - locate the player's move to comment: two plies
   // ago by the player, answered by the opponent (null when the reply is
   // still pending, the game just started, or the position moved on). The
@@ -1282,8 +1356,18 @@ function createStore(dbPath, overrides = {}) {
     try {
       const facts = await feedbackFacts(modules, state, window, controller, showOpening);
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
-      const advice = await coach.feedback({ ...facts, sessionId: id });
+      // REQ: coach_history - earlier shown texts join the prompt; only a
+      // text that survives the position check records afterwards, so a
+      // superseded answer never builds history.
+      const game = coachHistoryState(id).game;
+      const sans = sansOfHistory(facts.history);
+      const advice = await coach.feedback({
+        ...facts,
+        coachHistory: coachHistoryTexts(id, game, sans),
+        sessionId: id,
+      });
       if (generationOf(id) !== gen) fail("SUPERSEDED", "position changed during analysis");
+      recordCoachHistory(id, game, sans, "feedback", advice?.text, advice?.fake);
       return advice;
     } catch (error) {
       if (error?.code === "ABORTED" || generationOf(id) !== gen) {
@@ -1575,13 +1659,23 @@ function createStore(dbPath, overrides = {}) {
         controller,
         state.showOpeningName !== false,
       );
+      // REQ: coach_history - step 1 reads and extends the same per-game
+      // history as ordinary feedback.
+      const game = coachHistoryState(id).game;
+      const sans = sansOfHistory(facts.history);
       let advice;
       try {
-        advice = await coach.feedback({ ...facts, coachFirst: true, sessionId: id });
+        advice = await coach.feedback({
+          ...facts,
+          coachFirst: true,
+          coachHistory: coachHistoryTexts(id, game, sans),
+          sessionId: id,
+        });
       } catch (error) {
         if (error?.code) throw error;
         fail("UNAVAILABLE", "coach is unavailable");
       }
+      recordCoachHistory(id, game, sans, "feedback", advice?.text, advice?.fake);
       const text = withOpeningMention(
         swedishCoachText(typeof advice?.text === "string" ? advice.text : ""),
         state,
@@ -1746,6 +1840,10 @@ function createStore(dbPath, overrides = {}) {
     );
     let choice;
     try {
+      // REQ: coach_history - step 2 continues the step 1 monolog, so it
+      // sees the same history including the step 1 text at this position.
+      const stepGame = coachHistoryState(id).game;
+      const stepSans = openingsModule.historySans(state);
       choice = await coach.chooseMove({
         sessionId: id,
         fen,
@@ -1757,6 +1855,7 @@ function createStore(dbPath, overrides = {}) {
         mode: state.mode,
         profile: profiler.getProfile(),
         candidates,
+        coachHistory: coachHistoryTexts(id, stepGame, stepSans, { strict: false }),
       });
     } catch (error) {
       if (error?.code) throw error;
@@ -1795,7 +1894,16 @@ function createStore(dbPath, overrides = {}) {
               controller,
               replied.showOpeningName !== false,
             );
-            feedback = await coach.feedback({ ...facts, sessionId: id });
+            // REQ: coach_history - a step 1 text fetched here (no comment
+            // ran first) builds history like any other shown feedback.
+            const replyGame = coachHistoryState(id).game;
+            const replySans = sansOfHistory(facts.history);
+            feedback = await coach.feedback({
+              ...facts,
+              coachHistory: coachHistoryTexts(id, replyGame, replySans),
+              sessionId: id,
+            });
+            recordCoachHistory(id, replyGame, replySans, "feedback", feedback?.text, feedback?.fake);
           } finally {
             untrackController(id, controller);
           }
@@ -1815,6 +1923,16 @@ function createStore(dbPath, overrides = {}) {
       (part) => typeof part === "string" && part.length > 0,
     ).join(" ");
     const advice = swedishCoachText(rawAdvice);
+    // REQ: coach_history - the shown step 2 text extends the history in
+    // time order, after the step 1 text at the earlier position.
+    recordCoachHistory(
+      id,
+      coachHistoryState(id).game,
+      openingsModule.historySans(replied),
+      "advice",
+      advice,
+      choice.fake,
+    );
     const keptFeedbackText =
       hadFeedback !== null
         ? hadFeedback.text
@@ -2095,6 +2213,10 @@ function createStore(dbPath, overrides = {}) {
               // Profiling must never break the game.
             }
             const picks = checkNewGame(action);
+            // REQ: coach_history - a new game starts a new history: older
+            // entries keep their game number and never match again, even
+            // when the same moves are replayed.
+            coachHistoryState(id).game += 1;
             // REQ: coach_game - a coach game starts through the model,
             // which picks the color, opening and focus.
             if (picks.coachGame === true) {

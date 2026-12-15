@@ -845,6 +845,40 @@ const HINT_FALLBACK = {
   2: "En av dina pjäser kan bli mer aktiv närmare centrum, och motståndaren har en svag punkt att sikta på.",
 };
 
+// REQ: coach_history - the coach's own two previous feedback texts, so
+// it avoids repeating itself and builds on earlier points. Only real
+// shown model texts qualify (never fake or fallback answers, never
+// hints); each text is truncated to about 500 characters and quoted
+// oldest first in its own section at the end of the prompt. With no
+// history the section is omitted entirely, keeping the prompt
+// byte-identical to before.
+const MAX_HISTORY_ITEMS = 2;
+const MAX_HISTORY_CHARS = 500;
+
+function truncateHistoryText(text) {
+  return String(text).slice(0, MAX_HISTORY_CHARS);
+}
+
+// Older texts keep their original order: the latest is always last and
+// marked as such, so the model sees what is newest without move numbers.
+function historySection(history) {
+  const items = (Array.isArray(history) ? history : [])
+    .filter((entry) => typeof entry === "string" && entry.trim().length > 0)
+    .slice(-MAX_HISTORY_ITEMS)
+    .map((entry) => sanitizeAnswer(truncateHistoryText(entry)));
+  if (items.length === 0) return [];
+  const lines = [
+    "",
+    "# Tidigare coach-kommentarer",
+    "Undvik att upprepa samma poäng som i tidigare kommentarer: bygg vidare på dem och referera bara kort vid behov.",
+  ];
+  items.forEach((item, index) => {
+    const label = index === items.length - 1 ? "Senast" : "Tidigare";
+    lines.push(`${label}: "${item}"`);
+  });
+  return lines;
+}
+
 const HINT_RETRY_SUFFIX = {
   1: [
     "",
@@ -1032,6 +1066,10 @@ function buildFeedbackPrompt(input, opts = null) {
     `Drag spelade: ${historyText(input.history, pieces)}`,
     ...lastMoveLines(input.move, pieces, input),
     ...replySection,
+    // REQ: coach_history - the quoted history closes the prompt, quoted
+    // and apart from the position facts so the model never mistakes old
+    // text for the current position.
+    ...historySection(input.coachHistory),
   ];
   return lines.join("\n");
 }
@@ -1112,6 +1150,9 @@ function feedbackKeyOf(input, providerName) {
         opponent: input.opponent,
         mode: input.mode,
         profile: profileKeyOf(input.profile),
+        // REQ: coach_history - the same position with different history
+        // must not share an answer.
+        coachHistory: (Array.isArray(input.coachHistory) ? input.coachHistory : []).slice(-MAX_HISTORY_ITEMS),
         provider: providerName,
       }),
     )
@@ -1484,6 +1525,10 @@ function buildMovePrompt(input) {
       lines.push(`- ${candidate.from}→${candidate.to}${san}`);
     }
   }
+  // REQ: coach_history - step 2 continues the step 1 monolog, so it
+  // sees the same quoted history (including the step 1 text at this
+  // position). It sits before the JSON contract, which stays last.
+  lines.push(...historySection(input.coachHistory));
   lines.push(
     "",
     "# Svar",
@@ -1569,6 +1614,10 @@ function filterCoachCandidates(candidates, level, rating) {
 }
 
 module.exports = {
+  MAX_HISTORY_ITEMS,
+  MAX_HISTORY_CHARS,
+  truncateHistoryText,
+  historySection,
   sanitizeAnswer,
   safeOpeningName,
   buildCoachPrompt,
