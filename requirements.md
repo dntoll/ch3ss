@@ -1459,13 +1459,17 @@ is off by default, persists in `localStorage` with the other view
 settings, and old saves without the flag stay silent. While it is on,
 post-move feedback and both Tips levels (1 and 2) are read automatically
 as soon as they arrive, as is the coach-game reply; the reply's two
-parts (the move comment and the coach's answer) are read as one
-utterance so the second part never interrupts the first. Only finished
+parts are read as two utterances in order: the move comment starts as
+soon as it arrives, and the coach's answer follows queued behind it so
+it never cuts the comment off (starting at once when the comment
+already ended). Only finished
 texts are read: the thinking spinner (`Coachen tänker…`) is never read,
 and the visible demo marker (`(demo – no AI key)`) is stripped before
 reading. Every new text cancels the ongoing reading first, so quick
-moves never queue audio; turning the toggle off or pausing a coach game
-stops the voice at once. The voice lives in a small synthesis module
+moves never queue audio; the queued coach-game answer is the only
+waiting text, and it is dropped together with the reading when a newer
+text interrupts or the voice is stopped; turning the toggle off or
+pausing a coach game stops the voice at once. The voice lives in a small synthesis module
 called from the controller; the view only renders the toggle and never
 holds speech logic. Where speech synthesis is unavailable the game works
 unchanged and stays silent.

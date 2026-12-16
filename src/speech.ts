@@ -31,6 +31,14 @@ export interface SpeechUtterance {
   voice: unknown;
 }
 
+// REQ: coach_speech - the end handlers the queued follow-up reading
+// waits on. The real utterance carries them; plain test doubles simply
+// leave them unset and never advance the queue on their own.
+interface EndableUtterance extends SpeechUtterance {
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+}
+
 export interface SpeechSynth {
   cancel(): void;
   speak(utterance: SpeechUtterance): void;
@@ -46,13 +54,17 @@ export function pickSwedishVoice(voices: readonly SpeechVoice[]): SpeechVoice | 
 export interface CoachSpeaker {
   readonly available: boolean;
   speak(text: string | null): void;
+  speakAfter(text: string | null): void;
   stop(): void;
 }
 
 // REQ: coach_speech - one utterance per text in Swedish at a neutral
 // rate and pitch. Every new text cancels the ongoing reading first so
 // quick moves never queue audio; empty texts and the thinking spinner
-// are never spoken because callers only pass finished coach texts.
+// are never spoken because callers only pass finished coach texts. The
+// one exception is a queued follow-up: it waits behind the ongoing
+// reading and starts when it ends, so the coach-game reply never cuts
+// off the move comment read just before it.
 export function createCoachSpeaker(
   synth: SpeechSynth | null,
   makeUtterance: (text: string) => SpeechUtterance,
@@ -61,36 +73,78 @@ export function createCoachSpeaker(
     return {
       available: false,
       speak: () => {},
+      speakAfter: () => {},
       stop: () => {},
     };
   }
+  const device: SpeechSynth = synth;
+  let speaking = false;
+  const queued: string[] = [];
+  let epoch = 0;
   const voice: CoachSpeaker = {
     available: true,
     speak: (text: string | null) => {
       const clean = stripDemoMark(text ?? "").trim();
       if (clean === "") return;
+      epoch += 1;
+      queued.length = 0;
       try {
-        synth.cancel();
-        const utterance = makeUtterance(clean);
-        utterance.lang = COACH_SPEECH_LANG;
-        utterance.rate = COACH_SPEECH_RATE;
-        utterance.pitch = COACH_SPEECH_PITCH;
-        const swedish = pickSwedishVoice(synth.getVoices());
-        if (swedish !== null) utterance.voice = swedish;
-        synth.speak(utterance);
+        device.cancel();
       } catch {
         // Speech must never break the game: a denied or missing voice
         // simply leaves the text on screen.
       }
+      speaking = false;
+      sayNow(clean);
+    },
+    speakAfter: (text: string | null) => {
+      const clean = stripDemoMark(text ?? "").trim();
+      if (clean === "") return;
+      if (speaking) queued.push(clean);
+      else sayNow(clean);
     },
     stop: () => {
+      epoch += 1;
+      queued.length = 0;
+      speaking = false;
       try {
-        synth.cancel();
+        device.cancel();
       } catch {
         // Same as above: stopping a missing voice is a no-op.
       }
     },
   };
+  function sayNow(clean: string): void {
+    const turn = ++epoch;
+    const finish = (): void => {
+      // A cancelled reading ends late: only the latest turn advances.
+      if (turn !== epoch) return;
+      const next = queued.shift();
+      if (next === undefined) {
+        speaking = false;
+        return;
+      }
+      sayNow(next);
+    };
+    try {
+      const utterance = makeUtterance(clean);
+      utterance.lang = COACH_SPEECH_LANG;
+      utterance.rate = COACH_SPEECH_RATE;
+      utterance.pitch = COACH_SPEECH_PITCH;
+      const swedish = pickSwedishVoice(device.getVoices());
+      if (swedish !== null) utterance.voice = swedish;
+      const endable = utterance as EndableUtterance;
+      endable.onend = finish;
+      endable.onerror = finish;
+      speaking = true;
+      device.speak(utterance);
+    } catch {
+      // Speech must never break the game: a denied or missing voice
+      // simply leaves the text on screen.
+      speaking = false;
+      queued.length = 0;
+    }
+  }
   return voice;
 }
 

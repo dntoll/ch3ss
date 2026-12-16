@@ -175,8 +175,8 @@ export function startClientGame(
     if (viewStorage) saveViewPrefs(viewStorage, viewPrefsOf(game));
   };
   // REQ: coach_speech - finished coach texts are read aloud while the
-  // setting is on. Several parts join into one utterance so the voice
-  // never interrupts itself between them.
+  // setting is on. Each new text interrupts the ongoing reading, except
+  // the coach-game reply, which waits behind the move comment instead.
   const speaker = options.speaker ?? browserCoachSpeaker();
   const speakCoachTexts = (...texts: readonly (string | null)[]): void => {
     if (!game.coachSpeech) return;
@@ -184,6 +184,10 @@ export function startClientGame(
       .filter((text): text is string => text !== null && text.trim() !== "")
       .join(" ");
     speaker.speak(combined);
+  };
+  const queueCoachText = (text: string | null): void => {
+    if (!game.coachSpeech) return;
+    speaker.speakAfter(text);
   };
 
   // REQ: coach_hint - the Tips button: enabled on the player's turn.
@@ -470,6 +474,9 @@ export function startClientGame(
           return;
         }
         render();
+        // REQ: coach_speech - the move comment starts reading at once,
+        // without waiting for the coach's reply to land.
+        speakCoachTexts(game.feedbackText);
       }
       coachThinking = "coach";
       render();
@@ -482,9 +489,10 @@ export function startClientGame(
         }
         render();
         game = { ...game, animation: null };
-        // REQ: coach_speech - both coach-game parts as one reading, so
-        // the second part never interrupts the first.
-        speakCoachTexts(game.feedbackText, game.coachAdvice);
+        // REQ: coach_speech - the coach's reply follows as its own
+        // utterance queued behind the comment, so it never cuts the
+        // comment off; when the comment already ended it starts at once.
+        queueCoachText(game.coachAdvice);
         refreshHints();
       });
     });
@@ -519,8 +527,8 @@ export function startClientGame(
         animation: null,
       };
       render();
-      // REQ: coach_speech - a coach game reads both parts together once
-      // the reply lands, so the voice never breaks between them.
+      // REQ: coach_speech - normal-game feedback is read at once; coach
+      // games read their training texts through the coach flow instead.
       if (!isCoachGame()) speakCoachTexts(answer.text);
     });
   };
