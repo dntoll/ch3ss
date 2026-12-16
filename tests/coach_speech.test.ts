@@ -27,6 +27,8 @@ import { createGame } from "../src/controller.ts";
 
 interface FakeUtterance extends SpeechUtterance {
   voice: unknown;
+  onend?: (() => void) | null;
+  onerror?: (() => void) | null;
 }
 
 function makeSynth(voices: readonly { lang: string }[] = []): SpeechSynth & {
@@ -133,6 +135,60 @@ describe("coach speech module", () => {
   });
 
   // REQ: coach_speech
+  it("queues a follow-up behind the ongoing reading instead of cutting it off", () => {
+    const synth = makeSynth();
+    const speaker = createCoachSpeaker(synth, makeUtterance);
+    speaker.speak("Första.");
+    speaker.speakAfter("Andra.");
+    assert.equal(synth.spoken.length, 1);
+    synth.spoken[0].onend?.();
+    assert.equal(synth.spoken.length, 2);
+    assert.equal(synth.spoken[1].text, "Andra.");
+    assert.equal(synth.spoken[1].lang, COACH_SPEECH_LANG);
+  });
+
+  // REQ: coach_speech
+  it("speaks a follow-up at once when nothing is being read", () => {
+    const synth = makeSynth();
+    const speaker = createCoachSpeaker(synth, makeUtterance);
+    speaker.speakAfter("Hej!");
+    assert.equal(synth.spoken.length, 1);
+    assert.equal(synth.spoken[0].text, "Hej!");
+  });
+
+  // REQ: coach_speech
+  it("drops a queued follow-up on stop and on a new interrupting text", () => {
+    const synth = makeSynth();
+    const speaker = createCoachSpeaker(synth, makeUtterance);
+    speaker.speak("Första.");
+    speaker.speakAfter("Andra.");
+    speaker.stop();
+    synth.spoken[0].onend?.();
+    assert.equal(synth.spoken.length, 1);
+    speaker.speak("Tredje.");
+    speaker.speakAfter("Fjärde.");
+    speaker.speak("Femte.");
+    assert.deepEqual(
+      synth.spoken.map((utterance) => utterance.text),
+      ["Första.", "Tredje.", "Femte."],
+    );
+    synth.spoken[2].onend?.();
+    assert.equal(synth.spoken.length, 3);
+  });
+
+  // REQ: coach_speech
+  it("never queues empty or demo-only follow-ups", () => {
+    const synth = makeSynth();
+    const speaker = createCoachSpeaker(synth, makeUtterance);
+    speaker.speak("Första.");
+    speaker.speakAfter(null);
+    speaker.speakAfter("   ");
+    speaker.speakAfter(" (demo – no AI key)");
+    synth.spoken[0].onend?.();
+    assert.equal(synth.spoken.length, 1);
+  });
+
+  // REQ: coach_speech
   it("speech stays off for old saves and round-trips when set", () => {
     const storage = memoryStorage();
     saveViewPrefs(storage, { ...createGame(), coachSpeech: true });
@@ -216,13 +272,21 @@ const tick = async (): Promise<void> => {
 
 function fakeSpeaker(): {
   readonly spoken: string[];
+  readonly queued: string[];
   stops: number;
-  readonly speaker: { speak(text: string | null): void; stop(): void; readonly available: boolean };
+  readonly speaker: {
+    speak(text: string | null): void;
+    speakAfter(text: string | null): void;
+    stop(): void;
+    readonly available: boolean;
+  };
 } {
   const spoken: string[] = [];
+  const queued: string[] = [];
   let stops = 0;
   return {
     spoken,
+    queued,
     get stops() {
       return stops;
     },
@@ -232,6 +296,12 @@ function fakeSpeaker(): {
     speaker: {
       speak: (text: string | null) => {
         if (text !== null) spoken.push(text);
+      },
+      speakAfter: (text: string | null) => {
+        if (text !== null) {
+          queued.push(text);
+          spoken.push(text);
+        }
       },
       stop: () => {
         stops += 1;
@@ -406,9 +476,9 @@ describe("coach speech in the game", () => {
     }
   });
 
-  // REQ: coach_speech - the two coach-game texts are read as one without
-  // interruption in between, and pausing stops the voice at once.
-  it("reads both coach-game parts together and stops on pause", async () => {
+  // REQ: coach_speech - the two coach-game texts are read as separate
+  // utterances in order, and pausing stops the voice at once.
+  it("reads both coach-game parts in order and stops on pause", async () => {
     const started = await store.applyAction(id, {
       type: "newGame",
       mode: "vs-computer",
@@ -455,6 +525,80 @@ describe("coach speech in the game", () => {
       await tick();
       await tick();
       assert.equal(fake.spoken.length, spokenBefore, "pause adds no new reading");
+    } finally {
+      stop();
+    }
+  });
+
+  // REQ: coach_speech - the move comment starts reading as soon as it
+  // arrives, before the coach's reply has landed; the reply follows as a
+  // second, queued utterance instead of restarting or cutting off the
+  // first one.
+  it("reads the move comment first and queues the coach reply behind it", async () => {
+    const started = await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      maiaRating: 1500,
+      coach: true,
+    });
+    assert.ok(started.analysis);
+    const initial: ServerSession = { id, state: started.state, analysis: started.analysis };
+    const container = makeContainer();
+    const speechToggle = makeCheckbox();
+    const fake = fakeSpeaker();
+    const real = sender();
+    let allowComment = false;
+    let allowMove = false;
+    const gated: ThinSender = async (action: ServerAction): Promise<ServerSession | null> => {
+      if (action.type === "coachComment") {
+        while (!allowComment) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      if (action.type === "computerMove") {
+        while (!allowMove) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      return real(action);
+    };
+    const stop = startClientGame(container, makeDoc(), {
+      sender: gated,
+      initial,
+      fetchAnalysis: async () => null,
+      speechToggleElement: speechToggle,
+      speaker: fake.speaker,
+      viewStorage: memoryStorage(),
+    });
+    try {
+      speechToggle.setChecked(true);
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      await tick();
+      allowComment = true;
+      const first = Date.now() + 15000;
+      while (fake.spoken.length === 0 && Date.now() < first) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.equal(fake.spoken.length, 1);
+      assert.ok(fake.spoken[0].includes("Bra tänkt"), JSON.stringify(fake.spoken));
+      await tick();
+      await tick();
+      assert.equal(fake.spoken.length, 1, "the reply is still gated");
+      allowMove = true;
+      const second = Date.now() + 15000;
+      while (fake.spoken.length < 2 && Date.now() < second) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.equal(fake.spoken.length, 2);
+      assert.ok(
+        fake.spoken[1].includes("centrum") || fake.spoken[1].includes("Se upp"),
+        JSON.stringify(fake.spoken),
+      );
+      assert.deepEqual(fake.queued, [fake.spoken[1]]);
+      assert.ok(
+        fake.spoken.every((text) => !text.includes("Coachen tänker")),
+        JSON.stringify(fake.spoken),
+      );
     } finally {
       stop();
     }
