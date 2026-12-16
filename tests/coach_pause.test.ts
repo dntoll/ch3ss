@@ -94,6 +94,11 @@ function squareByName(container: FakeContainer, name: string): FakeSquare {
   return found;
 }
 
+function pieceOn(container: FakeContainer, name: string): string | null {
+  const square = squareByName(container, name);
+  return (square.children[0]?.attrs["data-piece"] as string | undefined) ?? null;
+}
+
 const tick = async (): Promise<void> => {
   await new Promise((resolve) => setTimeout(resolve, 20));
 };
@@ -465,6 +470,163 @@ describe("coach pause", () => {
       assert.equal(normalRow.styles["display"], "", "feedback setting visible in normal games");
     } finally {
       normalStop();
+    }
+  });
+
+  // REQ: computer_opponent, coach_pause - pausing mid-thought drops the
+  // lock only for the silent engine/book reply: while that reply is in
+  // flight the board stays locked, so the human can never move the
+  // opponent's pieces through the pause window.
+  it("locks the board during the paused silent reply", async () => {
+    let releaseComment: (() => void) | null = null;
+    const takeRelease = (): (() => void) | null => releaseComment;
+    const myStore = store;
+    const myId = id;
+    const gatingSender: ThinSender = async (action) => {
+      seen.push(action);
+      if (action.type === "coachComment") {
+        await new Promise<void>((resolve) => {
+          releaseComment = resolve;
+        });
+      }
+      try {
+        const session = await myStore.applyAction(myId, action);
+        assert.ok(session.analysis);
+        return { id: myId, state: session.state, analysis: session.analysis };
+      } catch {
+        return null;
+      }
+    };
+    const started = await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      maiaRating: 1500,
+      coach: true,
+    });
+    assert.ok(started.analysis);
+    const container = makeContainer();
+    const pause = makeSquare();
+    const stop = startClientGame(container, makeDoc(), {
+      sender: gatingSender,
+      initial: { id, state: started.state, analysis: started.analysis },
+      fetchAnalysis: async () => null,
+      coachPauseElement: pause,
+    } as Parameters<typeof startClientGame>[2]);
+    await tick();
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await waitFor("comment requested", () => seen.some((call) => call.type === "coachComment"));
+      pause.click();
+      assert.equal(pause.attrs["aria-label"], "Återuppta coaching");
+      // The silent reply is now in flight on the computer's turn: the
+      // clicks land before any promise resolves, so the window is open.
+      squareByName(container, "e7").click();
+      squareByName(container, "e5").click();
+      await tick();
+      await tick();
+      assert.deepEqual(
+        seen.filter((call) => call.type === "move").map((call) => (call as { from: string }).from),
+        ["e2"],
+        "no opponent move is posted through the pause window",
+      );
+      assert.ok(
+        !squareByName(container, "e7").className.includes("selected"),
+        "the computer's pawn is not selectable during the silent reply",
+      );
+      const release = takeRelease();
+      assert.ok(release !== null, "the talky answer was still in flight");
+      release();
+      await waitFor("silent reply lands", () => pieceOn(container, "e7") === null);
+      squareByName(container, "g1").click();
+      squareByName(container, "f3").click();
+      await waitFor("human moves again", () => seen.filter((call) => call.type === "move").length >= 2);
+    } finally {
+      stop();
+    }
+  });
+
+  // REQ: computer_opponent, coach_pause - a reload with a stored pause
+  // boots straight into the silent reply: the board stays locked until
+  // it lands, so the human can never move the opponent's pieces there
+  // either.
+  it("locks the board when booting into a paused coach reply", async () => {
+    const started = await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      maiaRating: 1500,
+      coach: true,
+    });
+    assert.ok(started.analysis);
+    const human = await store.applyAction(id, { type: "move", from: "e2", to: "e4" });
+    assert.ok(human.analysis);
+    assert.equal(human.state.turn, "black");
+    const backing = new Map<string, string>([[`chess-coach-paused-v1:${id}`, "1"]]);
+    const viewStorage = {
+      getItem: (key: string): string | null => backing.get(key) ?? null,
+      setItem: (key: string, value: string): void => void backing.set(key, value),
+      removeItem: (key: string): void => void backing.delete(key),
+    };
+    let releaseSilent: (() => void) | null = null;
+    const takeSilentRelease = (): (() => void) | null => releaseSilent;
+    const myStore = store;
+    const myId = id;
+    const gatingSender: ThinSender = async (action) => {
+      seen.push(action);
+      if (action.type === "computerMove") {
+        await new Promise<void>((resolve) => {
+          releaseSilent = resolve;
+        });
+      }
+      try {
+        const session = await myStore.applyAction(myId, action);
+        assert.ok(session.analysis);
+        return { id: myId, state: session.state, analysis: session.analysis };
+      } catch {
+        return null;
+      }
+    };
+    const container = makeContainer();
+    const pause = makeSquare();
+    const stop = startClientGame(container, makeDoc(), {
+      sender: gatingSender,
+      initial: { id, state: human.state, analysis: human.analysis },
+      fetchAnalysis: async () => null,
+      coachPauseElement: pause,
+      viewStorage,
+    } as Parameters<typeof startClientGame>[2]);
+    await tick();
+    try {
+      assert.equal(pause.attrs["aria-label"], "Återuppta coaching", "the stored pause is restored");
+      await waitFor("silent reply requested", () =>
+        seen.some((call) => call.type === "computerMove"),
+      );
+      squareByName(container, "e7").click();
+      squareByName(container, "e5").click();
+      await tick();
+      await tick();
+      assert.ok(
+        seen.every((call) => call.type !== "move"),
+        "no move is posted while the reloaded silent reply is pending",
+      );
+      assert.ok(
+        !squareByName(container, "e7").className.includes("selected"),
+        "the computer's pawn is not selectable after a paused reload",
+      );
+      assert.equal(pieceOn(container, "e7"), "black-pawn", "the reply has not landed yet");
+      const release = takeSilentRelease();
+      assert.ok(release !== null, "the silent reply was still in flight");
+      release();
+      await waitFor("silent reply lands", () => pieceOn(container, "e7") === null);
+      squareByName(container, "d2").click();
+      squareByName(container, "d4").click();
+      await waitFor("human moves again", () => seen.some((call) => call.type === "move"));
+    } finally {
+      stop();
     }
   });
 

@@ -693,6 +693,10 @@ export function handleSquareClick(state: GameState, file: number, row: number): 
   const piece = state.board[row]?.[file] ?? null;
   const targets = (atFile: number, atRow: number): Position[] =>
     legalMoves(state.board, atFile, atRow, state.enPassantTarget, state.castlingRights);
+  // REQ: computer_opponent - in computer games only the human's own
+  // pieces are selectable; in two-player games either side to move is.
+  const isOwnPiece = (color: Color): boolean =>
+    state.mode === "two-player" ? color === state.turn : color === state.humanColor;
 
   if (state.selected !== null) {
     if (state.selected.file === file && state.selected.row === row) {
@@ -702,13 +706,13 @@ export function handleSquareClick(state: GameState, file: number, row: number): 
       const from = state.selected;
       return advanceAfterMove(state, from.file, from.row, file, row);
     }
-    if (piece !== null && piece.color === state.turn) {
+    if (piece !== null && isOwnPiece(piece.color)) {
       return { ...state, selected: clicked, legalTargets: targets(file, row), hoverDiff: null };
     }
     return { ...state, selected: null, legalTargets: [], hoverDiff: null };
   }
 
-  if (piece !== null && piece.color === state.turn) {
+  if (piece !== null && isOwnPiece(piece.color)) {
     return { ...state, selected: clicked, legalTargets: targets(file, row) };
   }
   return state;

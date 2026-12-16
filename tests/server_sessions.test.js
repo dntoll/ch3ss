@@ -101,6 +101,33 @@ describe("server sessions", () => {
     assert.equal(illegal.status, 422);
   });
 
+  // REQ: computer_opponent - in computer games the human moves only
+  // their own side: a move on the computer's turn is illegal and the
+  // position is kept.
+  it("rejects a move on the computer's turn in vs-computer games", async () => {
+    const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, store)).body);
+    const url = `/api/sessions/${created.id}/actions`;
+    const started = await handle({ method: "POST", url }, store, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      opponent: "classic",
+      maiaRating: 1500,
+    });
+    assert.equal(started.status, 200);
+    const moved = await handle({ method: "POST", url }, store, { type: "move", from: "e2", to: "e4" });
+    assert.equal(moved.status, 200);
+    const theirs = await handle({ method: "POST", url }, store, { type: "move", from: "e7", to: "e5" });
+    assert.equal(theirs.status, 422);
+    const kept = JSON.parse((await handle({ method: "GET", url: `/api/sessions/${created.id}` }, store)).body)
+      .state;
+    assert.equal(kept.turn, "black");
+    assert.equal(kept.past.length, 1);
+    assert.equal(kept.board[1][4].type, "pawn");
+    assert.equal(kept.board[3][4], null);
+  });
+
   it("rejects malformed actions with 400", async () => {
     const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, store)).body);
     for (const body of [

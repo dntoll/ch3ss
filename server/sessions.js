@@ -860,6 +860,12 @@ function resolvePractice(book, profiler, spec) {
 function applyValidatedMove(modules, state, from, to) {
   const { controller, model } = modules;
   if (state.status !== "playing") fail("ILLEGAL", "game is over");
+  // REQ: computer_opponent - the human moves only their own side: a
+  // move action on the computer's turn is illegal and keeps the
+  // position. Two-player games are unaffected.
+  if (state.mode === "vs-computer" && state.turn !== state.humanColor) {
+    fail("ILLEGAL", "not the player's turn");
+  }
   const fromSq = squareToCoords(from);
   const toSq = squareToCoords(to);
   const piece = state.board[fromSq.row]?.[fromSq.file] ?? null;

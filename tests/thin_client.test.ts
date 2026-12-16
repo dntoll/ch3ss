@@ -229,6 +229,51 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: computer_opponent - in computer games only the human's pieces
+  // are selectable and only on the human's turn: while the computer's
+  // reply is pending the board is locked, so the opponent's pieces can
+  // never be moved by the human.
+  it("locks the board on the computer's turn in vs-computer games", async () => {
+    await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      opponent: "classic",
+      maiaRating: 1500,
+    });
+    // The classic reply waits out the long delay, so the computer's turn
+    // stays open while the clicks below land.
+    const { container, stop } = await boot({ computerDelayMs: 60000 });
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      assert.equal(
+        calls.filter((call) => call.type === "move").length,
+        1,
+        "the human move is posted",
+      );
+      squareByName(container, "e7").click();
+      await tick();
+      assert.ok(
+        !squareByName(container, "e7").className.includes("selected"),
+        "the computer's pawn is not selectable on its turn",
+      );
+      squareByName(container, "e5").click();
+      await tick();
+      assert.equal(
+        calls.filter((call) => call.type === "move").length,
+        1,
+        "no move is posted on the computer's turn",
+      );
+      assert.equal(pieceOn(container, "e7"), "black-pawn");
+      assert.equal(pieceOn(container, "e5"), null);
+    } finally {
+      stop();
+    }
+  });
+
   it("reports a shown preview in the move flags only when the setting is on", async () => {
     const off = await boot();
     try {
