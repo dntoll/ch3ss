@@ -195,7 +195,7 @@ export function frameTurnText(turn: Color): string {
 
 export interface FrameOpponent {
   readonly mode: "two-player" | "vs-computer";
-  readonly opponent: "classic" | "stockfish" | "maia" | "maia-adaptive";
+  readonly opponent: "classic" | "stockfish" | "maia" | "maia-adaptive" | "mixed";
   readonly aiLevel: number;
   readonly maiaRating: number;
 }
@@ -207,6 +207,8 @@ export function frameOpponentLabel(game: FrameOpponent, top: Color): string {
   if (game.mode === "two-player") return top === "white" ? "White" : "Black";
   if (game.opponent === "stockfish") return `Stockfish ${game.aiLevel}`;
   if (game.opponent === "maia" || game.opponent === "maia-adaptive") return `Maia ${game.maiaRating}`;
+  // REQ: mixed_opponent - the mixed game names both strengths it draws on.
+  if (game.opponent === "mixed") return `Mixed ${game.aiLevel}/${game.maiaRating}`;
   return `Classic ${game.aiLevel}`;
 }
 

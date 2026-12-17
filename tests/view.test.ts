@@ -1259,6 +1259,14 @@ describe("frame-top overlay", () => {
     );
   });
 
+  // REQ: mixed_opponent
+  it("labels the mixed opponent with level and rating", () => {
+    assert.equal(
+      frameOpponentLabel({ mode: "vs-computer", opponent: "mixed", aiLevel: 3, maiaRating: 1500 }, "white"),
+      "Mixed 3/1500",
+    );
+  });
+
   it("writes opponent and turn into the frame elements", () => {
     const opponent = makeFakeElement();
     const turn = makeFakeElement();

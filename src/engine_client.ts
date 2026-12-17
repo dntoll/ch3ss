@@ -7,11 +7,13 @@ import { allLegalMoves, toFen } from "./model.ts";
 import type { Color, Move } from "./model.ts";
 import { parseSquare } from "./analysis/squares.ts";
 import type { GameState, OpponentKind, StorageLike } from "./controller.ts";
+import type { EngineChooser } from "./engine.ts";
 import type {
   AnalyseProgress,
   BestMoveResult,
   Engine,
   EngineLimits,
+  EngineMove,
   EngineScore,
 } from "./engines/types.ts";
 import {
@@ -27,6 +29,9 @@ import type { LegalMoveInfo } from "./position_payload.ts";
 export function engineLimitsFor(kind: OpponentKind, state: GameState): EngineLimits {
   if (kind === "stockfish") return { level: state.aiLevel };
   if (kind === "maia") return { elo: state.maiaRating, temperature: 1 };
+  // REQ: mixed_opponent - the mixed reply fans out to per-engine limits
+  // instead of one shared set, so it carries none itself.
+  if (kind === "mixed") return {};
   return {};
 }
 
@@ -113,6 +118,121 @@ export async function engineComputerMove(
     ) ?? null;
   if (match !== null) return match;
   return chooseRandomMove(all, random);
+}
+
+// REQ: mixed_opponent - one computer reply pooled from every model: one
+// classic move, up to three Stockfish MultiPV lines at the game level,
+// and three temperature-sampled Maia moves at the game rating.
+// Duplicates (from/to plus promotion) collapse, illegal or missing
+// answers are ignored, and the pick is uniform among the legal
+// survivors. An empty pool falls back to a random legal move so the
+// game never stalls; null only means it is not the computer's turn.
+export interface MixedEngineDeps {
+  readonly stockfish?: Engine | null;
+  readonly maia?: Engine | null;
+}
+
+// REQ: mixed_opponent - the dedup key: from/to plus promotion, so e7e8q
+// and e7e8r count as different candidates.
+export function mixedMoveKey(move: {
+  readonly from: string;
+  readonly to: string;
+  readonly promotion?: string;
+}): string {
+  return `${move.from}${move.to}${move.promotion ?? ""}`;
+}
+
+const MIXED_STOCKFISH_LINES = 3;
+const MIXED_MAIA_SAMPLES = 3;
+const MIXED_LAN_PATTERN = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+
+function mixedCandidateFromLine(line: string): EngineMove | null {
+  const first = line.trim().split(/\s+/)[0] ?? "";
+  if (!MIXED_LAN_PATTERN.test(first)) return null;
+  if (first.length > 4) return { from: first.slice(0, 2), to: first.slice(2, 4), promotion: first[4] };
+  return { from: first.slice(0, 2), to: first.slice(2, 4) };
+}
+
+function algebraicSquare(file: number, row: number): string {
+  return `${"abcdefgh"[file]}${8 - row}`;
+}
+
+export async function mixedEngineComputerMove(
+  state: GameState,
+  deps: MixedEngineDeps,
+  classic: EngineChooser | null = null,
+  random: () => number = Math.random,
+): Promise<Move | null> {
+  if (state.mode !== "vs-computer" || state.turn === state.humanColor || state.status !== "playing") {
+    return null;
+  }
+  const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+  const candidates: EngineMove[] = [];
+  if (classic !== null) {
+    try {
+      const pick = classic(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+      if (pick !== null) {
+        candidates.push({
+          from: algebraicSquare(pick.fromFile, pick.fromRow),
+          to: algebraicSquare(pick.toFile, pick.toRow),
+        });
+      }
+    } catch {
+      // A failed classic suggestion is ignored like any missing answer.
+    }
+  }
+  if (deps.stockfish !== null && deps.stockfish !== undefined) {
+    try {
+      const analysis = await deps.stockfish.analyse(fen, {
+        level: state.aiLevel,
+        multipv: MIXED_STOCKFISH_LINES,
+      });
+      if (analysis.fen === fen) {
+        for (const line of analysis.pv.slice(0, MIXED_STOCKFISH_LINES)) {
+          const candidate = mixedCandidateFromLine(line);
+          if (candidate !== null) candidates.push(candidate);
+        }
+      }
+    } catch {
+      // A failed Stockfish answer only shrinks the pool.
+    }
+  }
+  if (deps.maia !== null && deps.maia !== undefined) {
+    for (let sample = 0; sample < MIXED_MAIA_SAMPLES; sample += 1) {
+      try {
+        const result = await deps.maia.bestMove(fen, { elo: state.maiaRating, temperature: 1 });
+        if (result.fen === fen && result.move !== null) candidates.push(result.move);
+      } catch {
+        // A failed Maia sample only shrinks the pool.
+      }
+    }
+  }
+  const seen = new Set<string>();
+  const unique = candidates.filter((candidate) => {
+    const key = mixedMoveKey(candidate);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const all = allLegalMoves(state.board, state.turn, state.enPassantTarget, state.castlingRights);
+  if (all.length === 0) return null;
+  const legal = unique
+    .map((candidate) => {
+      const from = parseSquare(candidate.from);
+      const to = parseSquare(candidate.to);
+      return (
+        all.find(
+          (move) =>
+            move.fromFile === from.file &&
+            move.fromRow === from.row &&
+            move.toFile === to.file &&
+            move.toRow === to.row,
+        ) ?? null
+      );
+    })
+    .filter((move): move is Move => move !== null);
+  if (legal.length === 0) return chooseRandomMove(all, random);
+  return legal[Math.floor(random() * legal.length) % legal.length];
 }
 
 // REQ: engine_hints

@@ -11,11 +11,11 @@ export function parseEngineLevel(value: unknown): EngineLevel {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 3;
 }
 
-// REQ: engine_opponent, adaptive_opponent
+// REQ: engine_opponent, adaptive_opponent, mixed_opponent
 // REQ: coach_game - coach games start from Öva with the coach flag, so
 // the removed "coach" opponent falls back to classic like any unknown.
 export function parseOpponentKind(value: unknown): OpponentKind {
-  return value === "stockfish" || value === "maia" || value === "maia-adaptive"
+  return value === "stockfish" || value === "maia" || value === "maia-adaptive" || value === "mixed"
     ? value
     : "classic";
 }
