@@ -187,8 +187,14 @@ engine dropdown offers Classic, Stockfish, Maia with a manual rating,
 and adaptive Maia, which picks its level from the player profile (see
 adaptive_opponent). Difficulty is selectable
 from level 1 (beginner) to 5 (expert) and defaults to intermediate.
+In every computer mode the human moves only their own side: the
+opponent's pieces are never selectable, the board stays locked while a
+computer reply (including a paused silent reply, see coach_pause) is
+pending, and the server rejects a human move action on the computer's
+turn as `ILLEGAL` without changing the position. Two-player games are
+unaffected.
 
-Covered by: tests/model.test.ts, tests/controller.test.ts, tests/engine.test.ts, tests/server_analysis.test.js, tests/thin_client.test.ts.
+Covered by: tests/model.test.ts, tests/controller.test.ts, tests/engine.test.ts, tests/server_analysis.test.js, tests/thin_client.test.ts, tests/server_sessions.test.js, tests/coach_pause.test.ts, tests/server_adaptive.test.js, tests/server_coach_history.test.js, tests/server_feedback.test.js, tests/coach_game.test.js.
 
 ## board_coordinates
 
@@ -1440,13 +1446,17 @@ is fully separate from the settings feedback toggle (`Återkoppling efter
 draget`), which belongs to normal games only: the toggle hides while
 a coach game is on screen and never fetches there, while the pause
 button hides outside coach games, so each mode shows only its own
-control.
+control. While a paused silent reply is in flight — including the boot
+after a reload with a stored pause — the board stays locked (see
+computer_opponent), so the opponent's pieces can never be moved through
+the pause window.
 
 Covered by: tests/coach_game.test.js (silent reply with no model
 calls, kept advice, rejection outside coach games),
 tests/coach_pause.test.ts (button visibility, silent flow and resume,
 manual Tips while paused, in-flight abort, reset on new game, hidden
-feedback setting), tests/requirements.test.js (the documented name
+feedback setting, locked board during the paused silent reply and on
+boot with a stored pause), tests/requirements.test.js (the documented name
 resolves).
 
 ## coach_speech

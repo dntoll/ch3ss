@@ -229,6 +229,51 @@ describe("thin client", () => {
     }
   });
 
+  // REQ: computer_opponent - in computer games only the human's pieces
+  // are selectable and only on the human's turn: while the computer's
+  // reply is pending the board is locked, so the opponent's pieces can
+  // never be moved by the human.
+  it("locks the board on the computer's turn in vs-computer games", async () => {
+    await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 3,
+      opponent: "classic",
+      maiaRating: 1500,
+    });
+    // The classic reply waits out the long delay, so the computer's turn
+    // stays open while the clicks below land.
+    const { container, stop } = await boot({ computerDelayMs: 60000 });
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      await tick();
+      assert.equal(
+        calls.filter((call) => call.type === "move").length,
+        1,
+        "the human move is posted",
+      );
+      squareByName(container, "e7").click();
+      await tick();
+      assert.ok(
+        !squareByName(container, "e7").className.includes("selected"),
+        "the computer's pawn is not selectable on its turn",
+      );
+      squareByName(container, "e5").click();
+      await tick();
+      assert.equal(
+        calls.filter((call) => call.type === "move").length,
+        1,
+        "no move is posted on the computer's turn",
+      );
+      assert.equal(pieceOn(container, "e7"), "black-pawn");
+      assert.equal(pieceOn(container, "e5"), null);
+    } finally {
+      stop();
+    }
+  });
+
   it("reports a shown preview in the move flags only when the setting is on", async () => {
     const off = await boot();
     try {
@@ -631,6 +676,36 @@ describe("thin client", () => {
     const text = makeSquare();
     const ok = makeSquare();
     const cancel = makeSquare();
+    // REQ: computer_opponent - the opponent's replies arrive through the
+    // client's own computer timer with scripted answers, so the test only
+    // ever clicks white moves, never the opponent's pieces.
+    const scripted: Array<{ from: string; to: string }> = [
+      { from: "e7", to: "e5" },
+      { from: "b8", to: "c6" },
+      { from: "f8", to: "c5" },
+    ];
+    store.close();
+    store = createStore(path.join(dir, "stub.db"), {
+      engines: {
+        stockfish: {
+          async analyse() {
+            return { score: { cp: 20, mate: null }, best: null, lines: [] };
+          },
+          async play() {
+            return { move: null };
+          },
+        },
+        maia: {
+          async analyse() {
+            return { probs: [] };
+          },
+          async play() {
+            return scripted.shift() ?? null;
+          },
+        },
+      },
+    });
+    id = (await store.create()).id;
     const { container, stop } = await boot({
       newGameElement: newGameButton,
       modeElement: mode,
@@ -641,8 +716,30 @@ describe("thin client", () => {
       confirmTextElement: text,
       confirmOkElement: ok,
       confirmCancelElement: cancel,
-      computerDelayMs: 60000,
+      computerDelayMs: 20,
     });
+    const waitForPiece = async (square: string, piece: string | null): Promise<void> => {
+      const start = Date.now();
+      for (;;) {
+        if (pieceOn(container, square) === piece) return;
+        if (Date.now() - start > 30000) throw new Error(`timed out waiting for ${piece} on ${square}`);
+        await tick();
+      }
+    };
+    const waitForReplies = async (n: number): Promise<void> => {
+      const start = Date.now();
+      for (;;) {
+        if (calls.filter((call) => call.type === "computerMove").length >= n) return;
+        if (Date.now() - start > 30000) throw new Error(`timed out waiting for ${n} black replies`);
+        await tick();
+      }
+    };
+    const playWhite = async (from: string, to: string, reply: number | null): Promise<void> => {
+      squareByName(container, from).click();
+      squareByName(container, to).click();
+      await tick();
+      if (reply !== null) await waitForReplies(reply);
+    };
     try {
       mode.value = "white";
       engine.value = "maia-adaptive";
@@ -650,20 +747,14 @@ describe("thin client", () => {
       challenge.value = "even";
       newGameButton.click();
       await tick();
-      const played: Array<[string, string]> = [
-        ["e2", "e4"],
-        ["e7", "e5"],
-        ["g1", "f3"],
-        ["b8", "c6"],
-        ["f1", "c4"],
-        ["f8", "c5"],
-        ["d2", "d3"],
-      ];
-      for (const [from, to] of played) {
-        squareByName(container, from).click();
-        squareByName(container, to).click();
-        await tick();
-      }
+      await playWhite("e2", "e4", 1);
+      await waitForPiece("e5", "black-pawn");
+      await playWhite("g1", "f3", 2);
+      await waitForPiece("c6", "black-knight");
+      await playWhite("f1", "c4", 3);
+      await waitForPiece("c5", "black-bishop");
+      await playWhite("d2", "d3", 4);
+      await tick();
       const newGameCount = (): number => calls.filter((call) => call.type === "newGame").length;
       assert.equal(newGameCount(), 1);
       newGameButton.click();
@@ -702,6 +793,36 @@ describe("thin client", () => {
     const setupCancel = makeSquare();
     const setupScreen = makeSquare();
     const gameScreen = makeSquare();
+    // REQ: computer_opponent - the opponent's replies arrive through the
+    // client's own computer timer with scripted answers, so the test only
+    // ever clicks white moves, never the opponent's pieces.
+    const scripted: Array<{ from: string; to: string }> = [
+      { from: "e7", to: "e5" },
+      { from: "b8", to: "c6" },
+      { from: "f8", to: "c5" },
+    ];
+    store.close();
+    store = createStore(path.join(dir, "stub.db"), {
+      engines: {
+        stockfish: {
+          async analyse() {
+            return { score: { cp: 20, mate: null }, best: null, lines: [] };
+          },
+          async play() {
+            return { move: null };
+          },
+        },
+        maia: {
+          async analyse() {
+            return { probs: [] };
+          },
+          async play() {
+            return scripted.shift() ?? null;
+          },
+        },
+      },
+    });
+    id = (await store.create()).id;
     const { container, stop } = await boot({
       newGameElement: newGameButton,
       modeElement: mode,
@@ -718,8 +839,30 @@ describe("thin client", () => {
       setupConfirmCancelElement: setupCancel,
       setupScreenElement: setupScreen,
       gameScreenElement: gameScreen,
-      computerDelayMs: 60000,
+      computerDelayMs: 20,
     });
+    const waitForPiece = async (square: string, piece: string | null): Promise<void> => {
+      const start = Date.now();
+      for (;;) {
+        if (pieceOn(container, square) === piece) return;
+        if (Date.now() - start > 30000) throw new Error(`timed out waiting for ${piece} on ${square}`);
+        await tick();
+      }
+    };
+    const waitForReplies = async (n: number): Promise<void> => {
+      const start = Date.now();
+      for (;;) {
+        if (calls.filter((call) => call.type === "computerMove").length >= n) return;
+        if (Date.now() - start > 30000) throw new Error(`timed out waiting for ${n} black replies`);
+        await tick();
+      }
+    };
+    const playWhite = async (from: string, to: string, reply: number | null): Promise<void> => {
+      squareByName(container, from).click();
+      squareByName(container, to).click();
+      await tick();
+      if (reply !== null) await waitForReplies(reply);
+    };
     try {
       mode.value = "white";
       engine.value = "maia-adaptive";
@@ -727,20 +870,14 @@ describe("thin client", () => {
       challenge.value = "even";
       newGameButton.click();
       await tick();
-      const played: Array<[string, string]> = [
-        ["e2", "e4"],
-        ["e7", "e5"],
-        ["g1", "f3"],
-        ["b8", "c6"],
-        ["f1", "c4"],
-        ["f8", "c5"],
-        ["d2", "d3"],
-      ];
-      for (const [from, to] of played) {
-        squareByName(container, from).click();
-        squareByName(container, to).click();
-        await tick();
-      }
+      await playWhite("e2", "e4", 1);
+      await waitForPiece("e5", "black-pawn");
+      await playWhite("g1", "f3", 2);
+      await waitForPiece("c6", "black-knight");
+      await playWhite("f1", "c4", 3);
+      await waitForPiece("c5", "black-bishop");
+      await playWhite("d2", "d3", 4);
+      await tick();
       const newGameCount = (): number => calls.filter((call) => call.type === "newGame").length;
       assert.equal(newGameCount(), 1);
       newGameButton.click();

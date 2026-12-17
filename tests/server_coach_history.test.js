@@ -8,7 +8,8 @@ const path = require("node:path");
 const { createStore } = require("../server/sessions.js");
 const { handle, tempDir } = require("./server_helper.js");
 
-function stubEngines() {
+function stubEngines(scripted) {
+  const queue = scripted ?? [];
   return {
     stockfish: {
       async analyse() {
@@ -18,8 +19,12 @@ function stubEngines() {
           lines: [{ multipv: 3, depth: 10, score: { cp: 20, mate: null }, pv: ["d2d4"] }],
         };
       },
+      // REQ: computer_opponent - the opponent's scripted replies come
+      // through the server's computerMove, never through the human move
+      // action. An empty queue falls back to a harmless default (random
+      // legal move when it is illegal here).
       async play() {
-        return null;
+        return { move: queue.length > 0 ? queue.shift() : { from: "e7", to: "e5" }, score: null };
       },
     },
     maia: {
@@ -70,6 +75,7 @@ describe("server coach history", () => {
   let dir;
   let store;
   let seen;
+  let scriptedReplies;
   let savedDelay;
   let savedKey;
   let savedLog;
@@ -77,6 +83,7 @@ describe("server coach history", () => {
   beforeEach(() => {
     dir = tempDir();
     seen = [];
+    scriptedReplies = [];
     savedDelay = process.env.COACH_MOVE_DELAY_MS;
     savedKey = process.env.LLM_API_KEY;
     savedLog = process.env.COACH_LOG_PATH;
@@ -84,7 +91,7 @@ describe("server coach history", () => {
     delete process.env.LLM_API_KEY;
     process.env.COACH_LOG_PATH = path.join(dir, "coach.jsonl");
     store = createStore(path.join(dir, "sessions.db"), {
-      engines: stubEngines(),
+      engines: stubEngines(scriptedReplies),
       coach: recordingCoach(seen),
     });
   });
@@ -121,6 +128,18 @@ describe("server coach history", () => {
     assert.equal(res.status, 200);
   }
 
+  // REQ: computer_opponent - the opponent's moves in these games go
+  // through computerMove with a scripted stub reply, the way the client
+  // drives them; posting them as human moves is illegal.
+  async function reply(id, from, to) {
+    scriptedReplies.push({ from, to });
+    const res = await handle({ method: "POST", url: `/api/sessions/${id}/actions` }, store, {
+      type: "computerMove",
+    });
+    assert.equal(res.status, 200);
+    return JSON.parse(res.body).state;
+  }
+
   async function feedback(id) {
     const res = await handle({ method: "POST", url: `/api/sessions/${id}/feedback` }, store, {});
     assert.equal(res.status, 200);
@@ -132,19 +151,19 @@ describe("server coach history", () => {
     const id = created.id;
     await newGame(id);
     await move(id, "e2", "e4");
-    await move(id, "e7", "e5");
+    await reply(id, "e7", "e5");
     await move(id, "g1", "f3");
-    await move(id, "b8", "c6");
+    await reply(id, "b8", "c6");
     const first = await feedback(id);
     assert.equal(first.text, "Coachtext 1");
     assert.deepEqual(seen[0], []);
     await move(id, "f1", "c4");
-    await move(id, "g8", "f6");
+    await reply(id, "g8", "f6");
     const second = await feedback(id);
     assert.equal(second.text, "Coachtext 2");
     assert.deepEqual(seen[1], ["Coachtext 1"]);
     await move(id, "d2", "d3");
-    await move(id, "d7", "d6");
+    await reply(id, "d7", "d6");
     const third = await feedback(id);
     assert.equal(third.text, "Coachtext 3");
     assert.deepEqual(seen[2], ["Coachtext 1", "Coachtext 2"]);
@@ -156,15 +175,15 @@ describe("server coach history", () => {
     const url = `/api/sessions/${id}/actions`;
     await newGame(id);
     await move(id, "e2", "e4");
-    await move(id, "e7", "e5");
+    await reply(id, "e7", "e5");
     await move(id, "g1", "f3");
-    await move(id, "b8", "c6");
+    await reply(id, "b8", "c6");
     await feedback(id);
     await move(id, "f1", "c4");
-    await move(id, "g8", "f6");
+    await reply(id, "g8", "f6");
     await feedback(id);
     await move(id, "d2", "d3");
-    await move(id, "d7", "d6");
+    await reply(id, "d7", "d6");
     await feedback(id);
     assert.deepEqual(seen[2], ["Coachtext 1", "Coachtext 2"]);
     await handle({ method: "POST", url }, store, { type: "undo" });
@@ -186,38 +205,45 @@ describe("server coach history", () => {
     const id = created.id;
     await newGame(id);
     await move(id, "e2", "e4");
-    await move(id, "e7", "e5");
+    await reply(id, "e7", "e5");
     await move(id, "g1", "f3");
-    await move(id, "b8", "c6");
+    await reply(id, "b8", "c6");
     await feedback(id);
     assert.deepEqual(seen[0], []);
     await newGame(id);
     await move(id, "e2", "e4");
-    await move(id, "e7", "e5");
+    await reply(id, "e7", "e5");
     await move(id, "g1", "f3");
-    await move(id, "b8", "c6");
+    await reply(id, "b8", "c6");
     await feedback(id);
     assert.deepEqual(seen[1], []);
   });
 
   it("skips fake answers so demos never build history", async () => {
-    const fakeStore = createStore(path.join(dir, "fake.db"), { engines: stubEngines() });
+    const fakeReplies = [];
+    const fakeStore = createStore(path.join(dir, "fake.db"), { engines: stubEngines(fakeReplies) });
     try {
       const created = JSON.parse((await handle({ method: "POST", url: "/api/sessions" }, fakeStore)).body);
       const id = created.id;
       const url = `/api/sessions/${id}/actions`;
       const play = (body) => handle({ method: "POST", url }, fakeStore, body);
+      // REQ: computer_opponent - the opponent's replies go through
+      // computerMove with scripted stub answers, never the human move.
+      const answer = (from, to) => {
+        fakeReplies.push({ from, to });
+        return play({ type: "computerMove" });
+      };
       await play({ type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, opponent: "stockfish", maiaRating: 1500 });
       await play({ type: "move", from: "e2", to: "e4" });
-      await play({ type: "move", from: "e7", to: "e5" });
+      await answer("e7", "e5");
       await play({ type: "move", from: "g1", to: "f3" });
-      await play({ type: "move", from: "b8", to: "c6" });
+      await answer("b8", "c6");
       const first = JSON.parse(
         (await handle({ method: "POST", url: `/api/sessions/${id}/feedback` }, fakeStore, {})).body,
       );
       assert.equal(first.fake, true);
       await play({ type: "move", from: "f1", to: "c4" });
-      await play({ type: "move", from: "g8", to: "f6" });
+      await answer("g8", "f6");
       const second = JSON.parse(
         (await handle({ method: "POST", url: `/api/sessions/${id}/feedback` }, fakeStore, {})).body,
       );
@@ -233,13 +259,13 @@ describe("server coach history", () => {
     const id = created.id;
     await newGame(id);
     await move(id, "e2", "e4");
-    await move(id, "e7", "e5");
+    await reply(id, "e7", "e5");
     await move(id, "g1", "f3");
-    await move(id, "b8", "c6");
+    await reply(id, "b8", "c6");
     await feedback(id);
     await handle({ method: "POST", url: `/api/sessions/${id}/hint` }, store, { level: 1 });
     await move(id, "f1", "c4");
-    await move(id, "g8", "f6");
+    await reply(id, "g8", "f6");
     await feedback(id);
     assert.deepEqual(seen[1], ["Coachtext 1"]);
   });

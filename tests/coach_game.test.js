@@ -288,10 +288,12 @@ describe("coach game", () => {
       const started = await play({ type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true });
       assert.equal(started.status, 200);
       await play({ type: "move", from: "e2", to: "e4" });
-      const before = JSON.parse((await play({ type: "move", from: "e7", to: "e5" })).body ?? "{}");
-      void before;
+      // REQ: computer_opponent - the opponent's reply is never posted
+      // through the human move action; undo plus redo restores the
+      // computer-to-move position the 503 case needs.
       const undoBack = await play({ type: "undo" });
       assert.equal(undoBack.status, 200);
+      await play({ type: "redo" });
       const replied = await play({ type: "computerMove" });
       assert.equal(replied.status, 503);
       const record = await failing.get(other);

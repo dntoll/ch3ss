@@ -37,7 +37,7 @@ function seedProfilePeak(profileDbPath, peak, count) {
   }
 }
 
-function stubEngines() {
+function stubEngines(scripted) {
   return {
     stockfish: {
       async analyse() {
@@ -55,8 +55,11 @@ function stubEngines() {
       async analyse() {
         return { probs: [] };
       },
+      // REQ: computer_opponent - the opponent's scripted replies come
+      // through the server's computerMove, never through the human move
+      // action. An empty queue falls back to a random legal move.
       async play() {
-        return null;
+        return scripted.length > 0 ? scripted.shift() : null;
       },
     },
   };
@@ -67,10 +70,12 @@ describe("server adaptive games", () => {
   let store;
   let id;
   let url;
+  let scriptedReplies;
 
   beforeEach(async () => {
     dir = tempDir();
-    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines() });
+    scriptedReplies = [];
+    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines(scriptedReplies) });
     const created = JSON.parse(
       (await handle({ method: "POST", url: "/api/sessions" }, store)).body,
     );
@@ -99,6 +104,16 @@ describe("server adaptive games", () => {
 
   async function move(from, to) {
     const res = await handle({ method: "POST", url }, store, { type: "move", from, to });
+    assert.equal(res.status, 200);
+    return JSON.parse(res.body).state;
+  }
+
+  // REQ: computer_opponent - the opponent's moves in adaptive games go
+  // through computerMove with a scripted stub reply, the way the client
+  // drives them; posting them as human moves is illegal.
+  async function reply(from, to) {
+    scriptedReplies.push({ from, to });
+    const res = await handle({ method: "POST", url }, store, { type: "computerMove" });
     assert.equal(res.status, 200);
     return JSON.parse(res.body).state;
   }
@@ -149,9 +164,9 @@ describe("server adaptive games", () => {
   it("records a finished adaptive game with level, anchor, and adjustment", async () => {
     await newGame();
     await move("f2", "f4");
-    await move("e7", "e5");
+    await reply("e7", "e5");
     await move("g2", "g4");
-    const mated = await move("d8", "h4");
+    const mated = await reply("d8", "h4");
     assert.equal(mated.status, "checkmate");
     assert.equal(mated.winner, "black");
     const games = await adaptiveGames();
@@ -169,9 +184,9 @@ describe("server adaptive games", () => {
     await move("e2", "e4");
     await handle({ method: "POST", url }, store, { type: "undo" });
     await move("f2", "f4");
-    await move("e7", "e5");
+    await reply("e7", "e5");
     await move("g2", "g4");
-    const mated = await move("d8", "h4");
+    const mated = await reply("d8", "h4");
     assert.equal(mated.status, "checkmate");
     const games = await adaptiveGames();
     assert.equal(games.length, 1);
@@ -192,9 +207,9 @@ describe("server adaptive games", () => {
     // Two fool's mates as White, then the adjustment kicks in.
     for (const expected of [1400, 1300]) {
       await move("f2", "f4");
-      await move("e7", "e5");
+      await reply("e7", "e5");
       await move("g2", "g4");
-      const mated = await move("d8", "h4");
+      const mated = await reply("d8", "h4");
       assert.equal(mated.status, "checkmate");
       await store.waitForProfile();
       state = await newGame({ opponent: "maia-adaptive", maiaRating: 1500, challenge: "even" });
@@ -203,9 +218,9 @@ describe("server adaptive games", () => {
     assert.equal(state.adaptiveAdjustment, -100);
     // A third straight loss is only the first game of a new streak: no step.
     await move("f2", "f4");
-    await move("e7", "e5");
+    await reply("e7", "e5");
     await move("g2", "g4");
-    const matedAgain = await move("d8", "h4");
+    const matedAgain = await reply("d8", "h4");
     assert.equal(matedAgain.status, "checkmate");
     await store.waitForProfile();
     const third = await newGame({ opponent: "maia-adaptive", maiaRating: 1500, challenge: "even" });
@@ -219,9 +234,9 @@ describe("server adaptive games", () => {
   it("records a rematch ending once, even after undo and redo", async () => {
     await newGame();
     await move("f2", "f4");
-    await move("e7", "e5");
+    await reply("e7", "e5");
     await move("g2", "g4");
-    await move("d8", "h4");
+    await reply("d8", "h4");
     await handle({ method: "POST", url }, store, { type: "undo" });
     await handle({ method: "POST", url }, store, { type: "redo" });
     const games = await adaptiveGames();
@@ -262,9 +277,9 @@ describe("server adaptive games", () => {
     assert.equal(classic.status, 422, "classic opponent is not adaptive");
     await newGame();
     await move("f2", "f4");
-    await move("e7", "e5");
+    await reply("e7", "e5");
     await move("g2", "g4");
-    await move("d8", "h4");
+    await reply("d8", "h4");
     const mated = await handle({ method: "POST", url }, store, { type: "resign" });
     assert.equal(mated.status, 422, "game is over");
     // Only the mated game recorded; the refused resign added nothing.
@@ -277,18 +292,18 @@ describe("server adaptive games", () => {
   it("records starting over mid-game with 4+ own moves as abandoned", async () => {
     await newGame();
     await move("e2", "e4");
-    await move("e7", "e5");
+    await reply("e7", "e5");
     await move("g1", "f3");
-    await move("b8", "c6");
+    await reply("b8", "c6");
     await move("f1", "c4");
     await newGame();
     assert.deepEqual(await adaptiveGames(), []);
     await move("e2", "e4");
-    await move("e7", "e5");
+    await reply("e7", "e5");
     await move("g1", "f3");
-    await move("b8", "c6");
+    await reply("b8", "c6");
     await move("f1", "c4");
-    await move("f8", "c5");
+    await reply("f8", "c5");
     await move("d2", "d3");
     const fresh = await newGame();
     assert.equal(fresh.status, "playing");
@@ -303,11 +318,11 @@ describe("server adaptive games", () => {
     for (let game = 0; game < 2; game += 1) {
       await newGame({ opponent: "maia-adaptive", maiaRating: 1500 });
       await move("e2", "e4");
-      await move("e7", "e5");
+      await reply("e7", "e5");
       await move("g1", "f3");
-      await move("b8", "c6");
+      await reply("b8", "c6");
       await move("f1", "c4");
-      await move("f8", "c5");
+      await reply("f8", "c5");
       await move("d2", "d3");
       await store.waitForProfile();
       const state = await newGame({ opponent: "maia-adaptive", maiaRating: 1500 });

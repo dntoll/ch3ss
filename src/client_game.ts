@@ -727,9 +727,16 @@ export function startClientGame(
               threats: [...hover.threats],
             },
       onSquareClick(file, row) {
+        // REQ: computer_opponent - the board is locked on the
+        // computer's turn: only the human's own pieces are ever
+        // selectable, on the human's turn only, in every computer
+        // mode (classic, Stockfish, Maia and coach, including the
+        // paused silent reply and the boot after a reload with a
+        // stored pause). Two-player games are unaffected.
+        if (game.mode === "vs-computer" && game.turn !== game.humanColor) return;
         // REQ: coach_game - the board is locked for new moves during
         // both loading steps until the coach's move is shown.
-        if (coachThinking !== null) return;
+        if (coachThinking !== null || coachSilentFlight) return;
         // REQ: server_analysis - a click on a legal target is a move
         // action for the server; selection and clearing stay local and
         // need no roundtrip.

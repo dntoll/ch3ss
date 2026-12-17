@@ -1078,6 +1078,19 @@ describe("computer opponent", () => {
     assert.equal(handleSquareClick(game, 4, 1), game); // clicking e7 does nothing
   });
 
+  // REQ: computer_opponent - the opponent's pieces are never selectable
+  // in computer games: neither on the human's turn nor while the
+  // computer is to move.
+  it("never selects the opponent's pieces in vs-computer games", () => {
+    const asWhite = newGame("vs-computer", "white");
+    const blackPiece = handleSquareClick(asWhite, 4, 1); // e7 on white's turn
+    assert.equal(blackPiece.selected, null);
+    assert.deepEqual(blackPiece.legalTargets, []);
+    const asBlack = newGame("vs-computer", "black"); // white (computer) to move
+    assert.equal(handleSquareClick(asBlack, 4, 6), asBlack);
+    assert.equal(handleSquareClick(asBlack, 4, 1), asBlack);
+  });
+
   it("replies with a legal move", () => {
     let game = newGame("vs-computer", "white");
     game = handleSquareClick(game, 4, 6);
