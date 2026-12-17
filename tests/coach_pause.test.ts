@@ -99,6 +99,13 @@ function pieceOn(container: FakeContainer, name: string): string | null {
   return (square.children[0]?.attrs["data-piece"] as string | undefined) ?? null;
 }
 
+function boardSnapshot(container: FakeContainer): string {
+  return container.squares
+    .map((square) => `${square.attrs["data-square"]}:${square.children[0]?.attrs["data-piece"] ?? "-"}`)
+    .sort()
+    .join(" ");
+}
+
 const tick = async (): Promise<void> => {
   await new Promise((resolve) => setTimeout(resolve, 20));
 };
@@ -519,6 +526,10 @@ describe("coach pause", () => {
       squareByName(container, "e2").click();
       squareByName(container, "e4").click();
       await waitFor("comment requested", () => seen.some((call) => call.type === "coachComment"));
+      // Snapshot the e4 position before pausing: the silent reply always
+      // moves a black piece, so any later difference means it landed.
+      // Taken here, it cannot race the reply it precedes.
+      const beforeSilent = boardSnapshot(container);
       pause.click();
       assert.equal(pause.attrs["aria-label"], "Återuppta coaching");
       // The silent reply is now in flight on the computer's turn: the
@@ -539,7 +550,9 @@ describe("coach pause", () => {
       const release = takeRelease();
       assert.ok(release !== null, "the talky answer was still in flight");
       release();
-      await waitFor("silent reply lands", () => pieceOn(container, "e7") === null);
+      // The silent engine/book reply can be any legal first move, so wait
+      // for any board change rather than a specific square.
+      await waitFor("silent reply lands", () => boardSnapshot(container) !== beforeSilent);
       squareByName(container, "g1").click();
       squareByName(container, "f3").click();
       await waitFor("human moves again", () => seen.filter((call) => call.type === "move").length >= 2);
@@ -605,6 +618,10 @@ describe("coach pause", () => {
       await waitFor("silent reply requested", () =>
         seen.some((call) => call.type === "computerMove"),
       );
+      // The gated silent reply cannot have landed yet: snapshot the
+      // post-e4 board it precedes. The reply can be any legal black move,
+      // so the landing check below watches for any board change.
+      const beforeSilent = boardSnapshot(container);
       squareByName(container, "e7").click();
       squareByName(container, "e5").click();
       await tick();
@@ -617,11 +634,11 @@ describe("coach pause", () => {
         !squareByName(container, "e7").className.includes("selected"),
         "the computer's pawn is not selectable after a paused reload",
       );
-      assert.equal(pieceOn(container, "e7"), "black-pawn", "the reply has not landed yet");
+      assert.equal(boardSnapshot(container), beforeSilent, "the reply has not landed yet");
       const release = takeSilentRelease();
       assert.ok(release !== null, "the silent reply was still in flight");
       release();
-      await waitFor("silent reply lands", () => pieceOn(container, "e7") === null);
+      await waitFor("silent reply lands", () => boardSnapshot(container) !== beforeSilent);
       squareByName(container, "d2").click();
       squareByName(container, "d4").click();
       await waitFor("human moves again", () => seen.some((call) => call.type === "move"));

@@ -9,7 +9,8 @@ const path = require("node:path");
 const { createStore } = require("../server/sessions.js");
 const { handle, tempDir } = require("./server_helper.js");
 
-function stubEngines(seen) {
+function stubEngines(seen, scripted) {
+  const queue = scripted ?? [];
   return {
     stockfish: {
       async analyse(fen) {
@@ -23,8 +24,11 @@ function stubEngines(seen) {
           lines: [{ multipv: 3, depth: 10, score: { cp: 100, mate: null }, pv: ["d2d4"] }],
         };
       },
+      // REQ: computer_opponent - the opponent's scripted replies come
+      // through the server's computerMove, never through the human move
+      // action.
       async play() {
-        return null;
+        return { move: queue.length > 0 ? queue.shift() : { from: "e7", to: "e5" }, score: null };
       },
     },
     maia: {
@@ -45,17 +49,27 @@ describe("server feedback", () => {
   let savedKey;
   let savedLog;
   let seen;
+  let scriptedReplies;
 
   beforeEach(() => {
     dir = tempDir();
     seen = [];
+    scriptedReplies = [];
     savedKey = process.env.LLM_API_KEY;
     savedLog = process.env.COACH_LOG_PATH;
     delete process.env.LLM_API_KEY;
     logPath = path.join(dir, "coach.jsonl");
     process.env.COACH_LOG_PATH = logPath;
-    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines(seen) });
+    store = createStore(path.join(dir, "sessions.db"), { engines: stubEngines(seen, scriptedReplies) });
   });
+
+  // REQ: computer_opponent - the opponent's replies go through
+  // computerMove with a scripted stub answer, never the human move.
+  async function reply(url, from, to) {
+    scriptedReplies.push({ from, to });
+    const res = await handle({ method: "POST", url }, store, { type: "computerMove" });
+    assert.equal(res.status, 200);
+  }
 
   afterEach(() => {
     store.close();
@@ -80,10 +94,10 @@ describe("server feedback", () => {
       maiaRating: 1500,
     });
     await handle({ method: "POST", url }, store, { type: "move", from: "e2", to: "e4" });
-    await handle({ method: "POST", url }, store, { type: "move", from: "e7", to: "e5" });
+    await reply(url, "e7", "e5");
     await handle({ method: "POST", url }, store, { type: "move", from: "g1", to: "f3" });
     // Black hangs the queen: White to move with Nxh4 winning now.
-    await handle({ method: "POST", url }, store, { type: "move", from: "d8", to: "h4" });
+    await reply(url, "d8", "h4");
     return created.id;
   }
 
@@ -163,7 +177,7 @@ describe("server feedback", () => {
     assert.equal(pending.status, 400);
     // The player's latest move with no reply yet: still nothing to
     // comment, even though the two-ply shape is present.
-    await handle({ method: "POST", url }, store, { type: "move", from: "e7", to: "e5" });
+    await reply(url, "e7", "e5");
     await handle({ method: "POST", url }, store, { type: "move", from: "g1", to: "f3" });
     const noReply = await handle(
       { method: "POST", url: `/api/sessions/${created.id}/feedback` },
@@ -199,19 +213,29 @@ describe("server feedback opening", () => {
   let logPath;
   let savedKey;
   let savedLog;
+  let scriptedReplies;
 
   beforeEach(() => {
     dir = tempDir();
+    scriptedReplies = [];
     savedKey = process.env.LLM_API_KEY;
     savedLog = process.env.COACH_LOG_PATH;
     delete process.env.LLM_API_KEY;
     logPath = path.join(dir, "coach.jsonl");
     process.env.COACH_LOG_PATH = logPath;
     store = createStore(path.join(dir, "sessions.db"), {
-      engines: stubEngines([]),
+      engines: stubEngines([], scriptedReplies),
       openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
     });
   });
+
+  // REQ: computer_opponent - the opponent's replies go through
+  // computerMove with a scripted stub answer, never the human move.
+  async function reply(url, from, to) {
+    scriptedReplies.push({ from, to });
+    const res = await handle({ method: "POST", url }, store, { type: "computerMove" });
+    assert.equal(res.status, 200);
+  }
 
   afterEach(() => {
     store.close();
@@ -236,9 +260,9 @@ describe("server feedback opening", () => {
       maiaRating: 1500,
     });
     await handle({ method: "POST", url }, store, { type: "move", from: "e2", to: "e4" });
-    await handle({ method: "POST", url }, store, { type: "move", from: "e7", to: "e5" });
+    await reply(url, "e7", "e5");
     await handle({ method: "POST", url }, store, { type: "move", from: "g1", to: "f3" });
-    await handle({ method: "POST", url }, store, { type: "move", from: "d8", to: "h4" });
+    await reply(url, "d8", "h4");
     return created.id;
   }
 
