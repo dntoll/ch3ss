@@ -16,6 +16,12 @@ const LINE_RECENT_N = 10;
 // needs at least this many attempts on the line, so one miss never steers
 // the recommendation.
 const MIN_LINE_ATTEMPTS = 3;
+// REQ: coach_opening_variety - how the coach varies the opening: the
+// chance of a new line instead of repeating the weakest one, and within
+// the new pick the share of unplayed lines in known families (the rest
+// is lines from entirely new families).
+const NEW_LINE_PROBABILITY = 0.25;
+const NEW_LINE_KNOWN_FAMILY_SHARE = 0.7;
 
 // REQ: opening_knowledge - family means the coarse group from the book
 // name before the colon ("Sicilian Defense: Najdorf" -> "Sicilian Defense"),
@@ -145,6 +151,161 @@ function pickLine(lines, color, main) {
   return null;
 }
 
+// REQ: coach_opening_variety - combined book fidelity for one coach
+// candidate line: occasions and the recent book rate across practice and
+// games, weighted by the recent window of each kind. Missing history
+// stays empty, never zero.
+function coachLineStats(profileOpenings, lineKey) {
+  let occasions = 0;
+  let recentHits = 0;
+  let recentTotal = 0;
+  for (const kind of ["parti", "ovning"]) {
+    const families = profileOpenings?.[kind]?.families;
+    if (!Array.isArray(families)) continue;
+    for (const family of families) {
+      const found = (family.lines ?? []).find((entry) => entry.key === lineKey);
+      if (found === undefined) continue;
+      const all = found.all ?? null;
+      occasions += all?.occasions ?? 0;
+      const rate = all?.recentBookRate;
+      const recentN = all?.recentN ?? 0;
+      if (typeof rate === "number" && recentN > 0) {
+        recentHits += rate * recentN;
+        recentTotal += recentN;
+      }
+    }
+  }
+  return {
+    occasions,
+    recentRate: recentTotal > 0 ? recentHits / recentTotal : null,
+  };
+}
+
+// REQ: coach_opening_variety - combined occasions for one family across
+// practice and games. Families the player never tried are absent from
+// the aggregation and count as zero.
+function coachFamilyOccasions(profileOpenings, familyId) {
+  let occasions = 0;
+  for (const kind of ["parti", "ovning"]) {
+    const families = profileOpenings?.[kind]?.families;
+    if (!Array.isArray(families)) continue;
+    const found = families.find((entry) => entry.id === familyId);
+    if (found !== undefined) occasions += found.all?.occasions ?? 0;
+  }
+  return occasions;
+}
+
+// REQ: coach_opening_variety - the coach's varied opening pick within an
+// already level-filtered pool: ~75% repetition of the weakest practised
+// line (at least MIN_LINE_ATTEMPTS attempts, lowest recent book rate),
+// ~25% a new line (70% an unplayed line in a known family, 30% a line
+// from an entirely new family). Missing sides fall over to the other:
+// no weak history picks new, no new lines repeat weak. With neither,
+// the longest pool line is the default. The picked lineKey never equals
+// the previous coach game's line when any alternative exists; a lone
+// line is kept rather than leaving the coach without a goal. Returns
+// { lineKey, reason } or null for an empty pool.
+function chooseCoachOpeningLine({ pool, profileOpenings, lastLineKey = null, random = Math.random } = {}) {
+  const seen = new Set();
+  const lines = [];
+  for (const entry of Array.isArray(pool) ? pool : []) {
+    if (entry === null || entry === undefined) continue;
+    if (typeof entry.lineKey !== "string" || entry.lineKey.length === 0) continue;
+    if (seen.has(entry.lineKey)) continue;
+    seen.add(entry.lineKey);
+    lines.push(entry);
+  }
+  if (lines.length === 0) return null;
+  const rand = typeof random === "function" ? random : Math.random;
+  const openings = profileOpenings ?? null;
+  const stats = new Map();
+  for (const entry of lines) {
+    stats.set(entry.lineKey, coachLineStats(openings, entry.lineKey));
+  }
+  const familyOccasions = new Map();
+  for (const entry of lines) {
+    const familyId = entry.familyId ?? null;
+    if (familyId !== null && !familyOccasions.has(familyId)) {
+      familyOccasions.set(familyId, coachFamilyOccasions(openings, familyId));
+    }
+  }
+  const played = (entry) => (stats.get(entry.lineKey)?.occasions ?? 0) > 0;
+  const weakOrder = lines
+    .filter((entry) => (stats.get(entry.lineKey)?.occasions ?? 0) >= MIN_LINE_ATTEMPTS)
+    .map((entry) => ({
+      entry,
+      rate: stats.get(entry.lineKey)?.recentRate ?? Number.POSITIVE_INFINITY,
+      occasions: stats.get(entry.lineKey)?.occasions ?? 0,
+    }))
+    .sort(
+      (a, b) =>
+        a.rate - b.rate ||
+        b.occasions - a.occasions ||
+        (a.entry.lineKey < b.entry.lineKey ? -1 : 1),
+    )
+    .map(({ entry }) => entry);
+  const unplayedKnown = lines.filter(
+    (entry) =>
+      !played(entry) && (familyOccasions.get(entry.familyId ?? null) ?? 0) > 0,
+  );
+  const newFamily = lines.filter(
+    (entry) => (familyOccasions.get(entry.familyId ?? null) ?? 0) === 0,
+  );
+  const drawFrom = (list) => {
+    if (list.length === 0) return null;
+    const index = Math.min(list.length - 1, Math.floor(rand() * list.length));
+    return list[index];
+  };
+  const drawNew = () => {
+    const knownFirst = rand() < NEW_LINE_KNOWN_FAMILY_SHARE;
+    const first = knownFirst ? unplayedKnown : newFamily;
+    const second = knownFirst ? newFamily : unplayedKnown;
+    return drawFrom(first) ?? drawFrom(second);
+  };
+  const mainLine = lines.reduce((best, entry) => {
+    const length = (entry) =>
+      Array.isArray(entry.sans) ? entry.sans.length : String(entry.lineKey).split(" ").filter(Boolean).length;
+    return length(entry) > length(best) ? entry : best;
+  });
+  const weakBest = weakOrder.length > 0 ? weakOrder[0] : null;
+  let primary = null;
+  let secondary = null;
+  if (rand() < NEW_LINE_PROBABILITY) {
+    const fresh = drawNew();
+    primary =
+      fresh !== null
+        ? { lineKey: fresh.lineKey, reason: unplayedKnown.includes(fresh) ? "ny-linje" : "ny-familj" }
+        : null;
+    secondary = weakBest !== null ? { lineKey: weakBest.lineKey, reason: "svagaste" } : null;
+    if (primary === null) primary = secondary;
+  } else {
+    primary = weakBest !== null ? { lineKey: weakBest.lineKey, reason: "svagaste" } : null;
+    if (primary === null) {
+      const fresh = drawNew();
+      primary =
+        fresh !== null
+          ? { lineKey: fresh.lineKey, reason: unplayedKnown.includes(fresh) ? "ny-linje" : "ny-familj" }
+          : null;
+    }
+  }
+  if (primary === null) primary = { lineKey: mainLine.lineKey, reason: "huvudlinje" };
+  if (typeof lastLineKey === "string" && primary.lineKey === lastLineKey) {
+    const taken = new Set([lastLineKey, primary.lineKey]);
+    const alternates = [];
+    const consider = (candidate) => {
+      if (candidate !== null && !taken.has(candidate.lineKey)) {
+        taken.add(candidate.lineKey);
+        alternates.push(candidate);
+      }
+    };
+    consider(secondary);
+    for (const entry of weakOrder) consider({ lineKey: entry.lineKey, reason: "svagaste" });
+    if (mainLine.lineKey !== lastLineKey) consider({ lineKey: mainLine.lineKey, reason: "huvudlinje" });
+    if (alternates.length > 0) primary = alternates[0];
+  }
+  return primary;
+}
+
 // REQ: opening_knowledge - one family summary for the profile and the
 // drill picker: per-color plus total stats, per-line stats, the main
 // line, and the per-color recommendation (weakest when one qualifies,
@@ -215,6 +376,9 @@ module.exports = {
   RECENT_N,
   LINE_RECENT_N,
   MIN_LINE_ATTEMPTS,
+  NEW_LINE_PROBABILITY,
+  NEW_LINE_KNOWN_FAMILY_SHARE,
+  chooseCoachOpeningLine,
   slugFamily,
   familyOf,
   listFamilies,

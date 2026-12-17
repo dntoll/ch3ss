@@ -1426,6 +1426,34 @@ tests/controller.test.ts (player move clears the board marking),
 tests/thin_client.test.ts (player move clears the board marking),
 tests/requirements.test.js (the documented name resolves).
 
+## coach_opening_variety
+
+The coach varies the opening from game to game instead of offering the
+same lines: before the model, the level-filtered book lines narrow to
+one varied line, while the goal still resolves against the whole
+level-filtered pool and the goal display is unchanged. About 75% of
+coach games repeat the weakest practised line (at least 3 attempts on
+the line, lowest recent book rate across practice and games, both
+colors combined since the human color is picked after); about 25% of
+games introduce something new instead (70% an unplayed line in an
+already played family, 30% a line from an entirely new family, with
+"played" counted from the existing opening history). A missing side
+falls over to the other: no weak history picks new, no new lines
+repeat weak, and with neither the longest pool line is the default.
+The same line never starts two coach games in a row: the previous
+game's line is remembered next to the session database (so it
+survives restarts) and the next-weakest or another new line is picked
+instead; a lone line is kept rather than leaving the coach without a
+goal. Variation never breaks game start: a failed pick or a missing
+history keeps the whole pool, and an unreadable book keeps the
+previous behavior.
+
+Covered by: tests/coach_opening_variety.test.js (weakest repetition,
+new fallback and 70/30 weighting, no immediate repeat, single-line
+pool, empty pool, narrowed single-candidate setup with no repeat
+across restarts), tests/requirements.test.js (the documented name
+resolves).
+
 ## coach_pause
 
 A visible `Pausa coaching` button in the game view, next to `Tips`,
