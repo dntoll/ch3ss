@@ -1489,6 +1489,40 @@ function createStore(dbPath, overrides = {}) {
     return null;
   }
 
+  // REQ: coach_opening_variety - where the previous coach game's line is
+  // remembered: next to the session database (data/ style, survives
+  // restarts) so consecutive coach games vary even across server
+  // restarts. Tests point it elsewhere with COACH_OPENING_STATE_PATH.
+  // Reads and writes never throw: variety must not break game start.
+  function readLastCoachLine() {
+    try {
+      const override = process.env.COACH_OPENING_STATE_PATH;
+      const file =
+        typeof override === "string" && override.length > 0
+          ? override
+          : path.join(path.dirname(dbPath), "coach_opening_state.json");
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      return typeof parsed?.lineKey === "string" && parsed.lineKey.length > 0
+        ? parsed.lineKey
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeLastCoachLine(lineKey) {
+    try {
+      const override = process.env.COACH_OPENING_STATE_PATH;
+      const file =
+        typeof override === "string" && override.length > 0
+          ? override
+          : path.join(path.dirname(dbPath), "coach_opening_state.json");
+      fs.writeFileSync(file, JSON.stringify({ lineKey, at: new Date().toISOString() }));
+    } catch {
+      // A forgotten last line only risks a repeat, never a broken game.
+    }
+  }
+
   // REQ: coach_game - starting a training game asks the model for the
   // human's color, the training opening and the focus, reading the
   // player profile and the adaptive level. An LLM failure blocks the
@@ -1497,37 +1531,57 @@ function createStore(dbPath, overrides = {}) {
   // play towards, with a help text for the next opening move. The
   // offered lines are adapted to the player's level (shorter lines
   // for beginners).
+  // REQ: coach_opening_variety - the offered lines are narrowed to one
+  // varied line before the model: weakest repetition or a weighted new
+  // pick, never the previous game's line. Level filtering still
+  // applies; a failed pick keeps the whole pool so the game starts.
   async function coachSetupGame(id, modules, state, picks) {
-    const candidates = [];
+    let allLines = [];
     try {
-      const byKey = bookOf()?.byKey;
-      if (byKey instanceof Map) {
-        for (const [key, entry] of byKey) {
-          const sans = String(key).split(" ").filter((san) => san.length > 0);
-          if (sans.length === 0) continue;
-          candidates.push({
-            lineKey: key,
-            familyName: knowledgeModule.familyOf(entry.eco, entry.name).name,
-            sans,
-          });
-          if (candidates.length >= 40) break;
+      const book = bookOf();
+      if (book !== null && book !== undefined) {
+        for (const family of knowledgeModule.listFamilies(book)) {
+          for (const line of family.lines) {
+            allLines.push({
+              lineKey: line.key,
+              familyId: family.id,
+              familyName: family.name,
+              sans: [...line.sans],
+            });
+          }
         }
       }
     } catch {
       // An unreadable book just leaves no candidates.
+      allLines = [];
     }
     const profile = profiler.getProfile();
     const rating = profile?.ratingEstimate?.rating ?? picks.maiaRating;
     const level = picks.aiLevel;
-    let offered = candidates;
+    let pool = allLines;
     try {
-      offered = coachModule.filterCoachCandidates(candidates, level, rating);
+      pool = coachModule.filterCoachCandidates(allLines, level, rating);
     } catch {
-      offered = candidates;
+      pool = allLines;
+    }
+    let offered = pool;
+    try {
+      const selected = knowledgeModule.chooseCoachOpeningLine({
+        pool,
+        profileOpenings: profile.openings ?? null,
+        lastLineKey: readLastCoachLine(),
+        random: Math.random,
+      });
+      if (selected !== null) {
+        const match = pool.filter((entry) => entry.lineKey === selected.lineKey);
+        if (match.length > 0) offered = match;
+      }
+    } catch {
+      offered = pool;
     }
     let setup;
     try {
-      setup = await coach.setup({ sessionId: id, profile, candidates: offered.length > 0 ? offered : candidates });
+      setup = await coach.setup({ sessionId: id, profile, candidates: offered.length > 0 ? offered : pool });
     } catch (error) {
       if (error?.code) throw error;
       fail("UNAVAILABLE", "coach is unavailable");
@@ -1535,10 +1589,21 @@ function createStore(dbPath, overrides = {}) {
     picks.humanColor = setup.humanColor;
     const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);
     const fresh = modules.controller.startNewGame(state, picks, adaptiveStart);
+    // The goal resolves against the whole level-filtered pool (not the
+    // narrowed offer), so the shown family and help text stay the same
+    // however the model answered within the book.
+    const lookup = pool.length > 0 ? pool : allLines;
     const goal =
       setup.lineKey === null || setup.lineKey === undefined
         ? null
-        : buildCoachOpeningGoal(setup.lineKey, offered.length > 0 ? offered : candidates, setup.humanColor);
+        : buildCoachOpeningGoal(setup.lineKey, lookup, setup.humanColor);
+    try {
+      if (typeof setup.lineKey === "string" && setup.lineKey.length > 0) {
+        writeLastCoachLine(setup.lineKey);
+      }
+    } catch {
+      // A forgotten last line only risks a repeat, never a broken game.
+    }
     return {
       ...fresh,
       coachGame: true,
