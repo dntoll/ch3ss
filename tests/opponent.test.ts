@@ -5,6 +5,8 @@ import {
   analyzingProgress,
   engineComputerMove,
   engineLimitsFor,
+  mixedEngineComputerMove,
+  mixedMoveKey,
   refreshEngineHints,
 } from "../src/engine_client.ts";
 import { parseMaiaRating, parseOpponentKind } from "../src/option_parsers.ts";
@@ -768,5 +770,194 @@ describe("feedback row", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+});
+
+// REQ: mixed_opponent
+describe("mixed opponent", () => {
+  function stockfishLines(pv: string[]): FakeEngine {
+    return new FakeEngine(
+      "stockfish",
+      {
+        id: 7,
+        fen: "",
+        best: { from: "e2", to: "e4" },
+        score: { cp: 30, mate: null },
+        depth: 12,
+        pv,
+        moveProbs: [],
+      },
+      { from: "e2", to: "e4" },
+    );
+  }
+
+  function sequenceMaia(moves: ({ from: string; to: string } | null)[]): Engine {
+    let calls = 0;
+    return {
+      kind: "maia",
+      bestMove: async (fen: string) => ({
+        id: 9,
+        fen,
+        move: moves[Math.min(calls++, moves.length - 1)] ?? null,
+      }),
+      analyse: async (fen: string) => ({
+        id: 9,
+        fen,
+        best: null,
+        score: null,
+        depth: null,
+        pv: [],
+        moveProbs: [],
+      }),
+      stop: () => {},
+      dispose: () => {},
+    };
+  }
+
+  it("parses the mixed opponent kind", () => {
+    assert.equal(parseOpponentKind("mixed"), "mixed");
+  });
+
+  it("maps mixed to no single-engine limits", () => {
+    const state = { ...createGame(), aiLevel: 4 as const, maiaRating: 1800 };
+    assert.deepEqual(engineLimitsFor("mixed", state), {});
+  });
+
+  it("combines classic, stockfish and maia candidates and picks uniformly", async () => {
+    const state = { ...vsComputer(), aiLevel: 3 as const, maiaRating: 1500 };
+    // Fresh fakes per call: the Maia sampler is stateful.
+    const deps = () => ({
+      stockfish: stockfishLines(["e2e4 e7e5", "d2d4", "g1f3"]),
+      maia: sequenceMaia([
+        { from: "c2", to: "c4" },
+        { from: "b1", to: "c3" },
+        { from: "g1", to: "f3" },
+      ]),
+    });
+    const classic = (): { fromFile: number; fromRow: number; toFile: number; toRow: number } => ({
+      fromFile: 4,
+      fromRow: 6,
+      toFile: 4,
+      toRow: 5,
+    });
+    assert.deepEqual(await mixedEngineComputerMove(state, deps(), classic, () => 0), {
+      fromFile: 4,
+      fromRow: 6,
+      toFile: 4,
+      toRow: 5,
+    });
+    assert.deepEqual(await mixedEngineComputerMove(state, deps(), classic, () => 0.999), {
+      fromFile: 1,
+      fromRow: 7,
+      toFile: 2,
+      toRow: 5,
+    });
+  });
+
+  it("deduplicates repeated suggestions across engines", async () => {
+    const state = vsComputer();
+    const deps = {
+      stockfish: stockfishLines(["e2e4", "e2e4"]),
+      maia: sequenceMaia([
+        { from: "e2", to: "e4" },
+        { from: "e2", to: "e4" },
+        { from: "e2", to: "e4" },
+      ]),
+    };
+    const classic = (): { fromFile: number; fromRow: number; toFile: number; toRow: number } => ({
+      fromFile: 4,
+      fromRow: 6,
+      toFile: 4,
+      toRow: 4,
+    });
+    assert.deepEqual(await mixedEngineComputerMove(state, deps, classic, () => 0.5), {
+      fromFile: 4,
+      fromRow: 6,
+      toFile: 4,
+      toRow: 4,
+    });
+  });
+
+  it("ignores illegal suggestions and falls back to a random legal move when the pool is empty", async () => {
+    const state = vsComputer();
+    const deps = {
+      stockfish: stockfishLines(["e2e5"]),
+      maia: sequenceMaia([{ from: "e2", to: "e5" }]),
+    };
+    assert.deepEqual(await mixedEngineComputerMove(state, deps, null, () => 0), {
+      fromFile: 0,
+      fromRow: 6,
+      toFile: 0,
+      toRow: 5,
+    });
+  });
+
+  it("keeps playing a random legal move when every engine fails", async () => {
+    const state = vsComputer();
+    const failing = (kind: EngineKind): FakeEngine =>
+      new FakeEngine(
+        kind,
+        { id: 0, fen: "", best: null, score: null, depth: null, pv: [], moveProbs: [] },
+        null,
+        true,
+      );
+    const throwing = (): null => {
+      throw new Error("classic down");
+    };
+    assert.deepEqual(
+      await mixedEngineComputerMove(
+        state,
+        { stockfish: failing("stockfish"), maia: failing("maia") },
+        throwing,
+        () => 0,
+      ),
+      { fromFile: 0, fromRow: 6, toFile: 0, toRow: 5 },
+    );
+  });
+
+  it("ignores a stale stockfish analysis", async () => {
+    const state = vsComputer();
+    const stale: Engine = {
+      kind: "stockfish",
+      bestMove: async (fen: string) => ({ id: 7, fen, move: null }),
+      analyse: async () => ({
+        id: 7,
+        fen: "stale-fen",
+        best: { from: "e2", to: "e4" },
+        score: { cp: 30, mate: null },
+        depth: 12,
+        pv: ["e2e4"],
+        moveProbs: [],
+      }),
+      stop: () => {},
+      dispose: () => {},
+    };
+    const deps = { stockfish: stale, maia: sequenceMaia([{ from: "d2", to: "d4" }]) };
+    assert.deepEqual(await mixedEngineComputerMove(state, deps, null, () => 0), {
+      fromFile: 3,
+      fromRow: 6,
+      toFile: 3,
+      toRow: 4,
+    });
+  });
+
+  it("resolves null when it is not the computer's turn", async () => {
+    const human = { ...vsComputer(), turn: "black" as const };
+    const deps = {
+      stockfish: stockfishLines(["e2e4"]),
+      maia: sequenceMaia([{ from: "e2", to: "e4" }]),
+    };
+    assert.equal(await mixedEngineComputerMove(human, deps, null), null);
+  });
+
+  it("keys promotion variants separately", () => {
+    assert.notEqual(
+      mixedMoveKey({ from: "e7", to: "e8", promotion: "q" }),
+      mixedMoveKey({ from: "e7", to: "e8", promotion: "r" }),
+    );
+    assert.equal(
+      mixedMoveKey({ from: "e7", to: "e8" }),
+      mixedMoveKey({ from: "e7", to: "e8", promotion: undefined }),
+    );
   });
 });

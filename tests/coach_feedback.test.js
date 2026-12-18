@@ -124,6 +124,12 @@ describe("feedback prompt", () => {
     const manual = coach.buildFeedbackPrompt(input({ adaptive: null }));
     assert.ok(manual.includes("Motståndare: klassisk dator"), "manual opponent unchanged");
   });
+
+  // REQ: mixed_opponent
+  it("names the mixed opponent instead of the classic fallback", () => {
+    const prompt = coach.buildFeedbackPrompt(input({ opponent: "mixed" }));
+    assert.ok(prompt.includes("Motståndare: Mixed (alla tre modellerna)"), "mixed fact shown");
+  });
 });
 
 // REQ: opening_names - feedback names only the opening before the

@@ -102,6 +102,9 @@ const OPPONENT_SV = {
   stockfish: "Stockfish",
   maia: "Maia (mänsklig stil)",
   "maia-adaptive": "anpassad Maia",
+  // REQ: mixed_opponent - the coach prompt names the pooled opponent
+  // instead of falling back to the classic name.
+  mixed: "Mixed (alla tre modellerna)",
 };
 
 // Square -> { type, color } from the FEN placement field.

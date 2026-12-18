@@ -300,7 +300,10 @@ function createStockfishPool({ command = "stockfish", args = [], maxProcesses = 
     },
 
     // REQ: stockfish_engine - MultiPV analysis with score and lines.
-    async analyse(fen, { multipv = 1, depth = ANALYSIS_MAX_DEPTH, movetimeMs = ANALYSIS_MOVETIME_MS } = {}, signal) {
+    // REQ: mixed_opponent - mixed replies analyse at the game level's
+    // skill and thinking time instead of full strength; hints keep the
+    // default, so they stay full-strength.
+    async analyse(fen, { multipv = 1, depth = ANALYSIS_MAX_DEPTH, movetimeMs = ANALYSIS_MOVETIME_MS, skill = 20 } = {}, signal) {
       const cappedDepth = Math.max(1, Math.min(ANALYSIS_MAX_DEPTH, depth));
       const cappedMovetime = Math.max(50, Math.min(30000, movetimeMs));
       const cappedMultipv = Math.max(1, Math.min(5, multipv));
@@ -309,7 +312,7 @@ function createStockfishPool({ command = "stockfish", args = [], maxProcesses = 
         try {
           const { bestmove, infos } = await run(proc, {
             fen,
-            skill: 20,
+            skill,
             go: `go depth ${cappedDepth} movetime ${cappedMovetime}`,
             signal,
             timeoutMs: cappedMovetime + SEARCH_TIMEOUT_SLACK_MS,

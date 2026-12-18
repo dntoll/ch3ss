@@ -29,6 +29,7 @@ import {
   evalGraphPoints,
   loadEvalJournal,
   markEnginesUnavailable,
+  mixedEngineComputerMove,
   placeholderHints,
   recordEval,
   refreshEngineHints,
@@ -58,9 +59,11 @@ export type GameMode = "two-player" | "vs-computer";
 // REQ: engine_opponent - which engine answers for the computer side.
 // Classic is the bundled js-chess-engine; the others run behind the
 // Engine interface in Web Workers.
+// REQ: mixed_opponent - the mixed opponent fans out to classic,
+// Stockfish and Maia and picks uniformly among their unique suggestions.
 // REQ: coach_game - the coach answers through the model in training
 // games started from Öva; it is not an engine choice.
-export type OpponentKind = "classic" | "stockfish" | "maia" | "maia-adaptive";
+export type OpponentKind = "classic" | "stockfish" | "maia" | "maia-adaptive" | "mixed";
 
 // REQ: adaptive_opponent - how far above or below an even game the adaptive
 // opponent aims: easier (-200), even (+0), or harder (+200).
@@ -1294,6 +1297,48 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
   // REQ: engine_opponent - worker engines answer asynchronously; a stale
   // answer (the position moved on) is dropped by fen comparison. A failed
   // answer names the outage instead of stalling or playing a wrong move.
+  const settleEngineMove = (pending: GameState, fen: string, move: Move | null): void => {
+    if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
+      return;
+    }
+    const sender = options?.serverSend ?? null;
+    if (move === null) {
+      if (sender === null) {
+        // Local classic fallback keeps the game moving, as before.
+        state = maybeComputerMove(pending, chooseClassic());
+        persist();
+        render();
+        state = { ...state, animation: null };
+        refreshHints();
+      } else {
+        state = markEnginesUnavailable(state);
+        render();
+      }
+      return;
+    }
+    if (sender !== null) {
+      // REQ: server_sessions - the reply is posted as a regular move
+      // so the server history never misses a move.
+      void sender({
+        type: "move",
+        from: algebraic(move.fromFile, move.fromRow),
+        to: algebraic(move.toFile, move.toRow),
+      }).then((adopted) => {
+        if (adopted !== null) adoptServerState(adopted);
+        else state = advanceAfterMove(pending, move.fromFile, move.fromRow, move.toFile, move.toRow);
+        persist();
+        render();
+        state = { ...state, animation: null };
+        refreshHints();
+      });
+      return;
+    }
+    state = advanceAfterMove(pending, move.fromFile, move.fromRow, move.toFile, move.toRow);
+    persist();
+    render();
+    state = { ...state, animation: null };
+    refreshHints();
+  };
   const scheduleEngineMove = (engine: Engine): void => {
     if (computerTimer !== undefined) {
       clearTimeout(computerTimer);
@@ -1306,46 +1351,29 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
       () => {
         computerTimer = undefined;
         void engineComputerMove(pending, engine).then((move) => {
-          if (toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget) !== fen) {
-            return;
-          }
-          const sender = options?.serverSend ?? null;
-          if (move === null) {
-            if (sender === null) {
-              // Local classic fallback keeps the game moving, as before.
-              state = maybeComputerMove(pending, chooseClassic());
-              persist();
-              render();
-              state = { ...state, animation: null };
-              refreshHints();
-            } else {
-              state = markEnginesUnavailable(state);
-              render();
-            }
-            return;
-          }
-          if (sender !== null) {
-            // REQ: server_sessions - the reply is posted as a regular move
-            // so the server history never misses a move.
-            void sender({
-              type: "move",
-              from: algebraic(move.fromFile, move.fromRow),
-              to: algebraic(move.toFile, move.toRow),
-            }).then((adopted) => {
-              if (adopted !== null) adoptServerState(adopted);
-              else state = advanceAfterMove(pending, move.fromFile, move.fromRow, move.toFile, move.toRow);
-              persist();
-              render();
-              state = { ...state, animation: null };
-              refreshHints();
-            });
-            return;
-          }
-          state = advanceAfterMove(pending, move.fromFile, move.fromRow, move.toFile, move.toRow);
-          persist();
-          render();
-          state = { ...state, animation: null };
-          refreshHints();
+          settleEngineMove(pending, fen, move);
+        });
+      },
+      options?.computerDelayMs ?? 400,
+    );
+  };
+  // REQ: mixed_opponent - a local mixed reply pools the worker Stockfish,
+  // the worker Maia and the classic chooser. Missing workers only shrink
+  // the pool; settling reuses the single-engine path.
+  const scheduleMixedMove = (stockfish: Engine | null, maia: Engine | null): void => {
+    if (computerTimer !== undefined) {
+      clearTimeout(computerTimer);
+      computerTimer = undefined;
+    }
+    stockfish?.stop();
+    maia?.stop();
+    const fen = toFen(state.board, state.turn, state.castlingRights, state.enPassantTarget);
+    const pending = state;
+    computerTimer = setTimeout(
+      () => {
+        computerTimer = undefined;
+        void mixedEngineComputerMove(pending, { stockfish, maia }, chooseClassic()).then((move) => {
+          settleEngineMove(pending, fen, move);
         });
       },
       options?.computerDelayMs ?? 400,
@@ -1390,6 +1418,12 @@ export function startGame(container: ElementLike, doc: DocumentLike, options?: S
           },
           options?.computerDelayMs ?? 400,
         );
+        return;
+      }
+      // REQ: mixed_opponent - a local mixed game pools the worker engines
+      // with the classic chooser instead of playing one engine.
+      if (state.opponent === "mixed") {
+        scheduleMixedMove(engineFor("stockfish"), engineFor("maia"));
         return;
       }
       // REQ: adaptive_opponent - a local adaptive game plays on the manual

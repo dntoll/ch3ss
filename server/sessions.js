@@ -249,6 +249,100 @@ function sameMove(a, b) {
   );
 }
 
+// REQ: mixed_opponent - normalize one pooled candidate to from/to squares
+// plus an optional promotion: an EngineMove object or a LAN string. Null
+// when the shape is unusable, so it is ignored instead of stalling.
+function normalizeMixedUci(value) {
+  let uci = value;
+  if (typeof uci === "string") {
+    const token = uci.trim().split(/\s+/)[0] ?? "";
+    if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(token)) return null;
+    const out = { from: token.slice(0, 2), to: token.slice(2, 4) };
+    if (token.length === 5) out.promotion = token[4];
+    return out;
+  }
+  if (uci !== null && typeof uci === "object") {
+    if (uci.move !== null && typeof uci.move === "object") uci = uci.move;
+    if (typeof uci.from !== "string" || typeof uci.to !== "string") return null;
+    if (!/^[a-h][1-8]$/.test(uci.from) || !/^[a-h][1-8]$/.test(uci.to)) return null;
+    const out = { from: uci.from, to: uci.to };
+    if (typeof uci.promotion === "string" && uci.promotion.length > 0) {
+      out.promotion = uci.promotion;
+    }
+    return out;
+  }
+  return null;
+}
+
+// REQ: mixed_opponent - pool the three models: one classic move, up to
+// three Stockfish MultiPV lines at the level's skill and thinking time,
+// and three temperature-sampled Maia moves at the game rating. Failed,
+// illegal and missing answers never reach the pool.
+async function mixedPool(backends, modules, state, fen) {
+  const seen = new Set();
+  const pool = [];
+  const push = (value) => {
+    const uci = normalizeMixedUci(value);
+    if (uci === null) return;
+    const key = `${uci.from}${uci.to}${uci.promotion ?? ""}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    pool.push(uci);
+  };
+  try {
+    const pick = modules.engine.engineChooseMove(
+      state.board,
+      state.turn,
+      state.castlingRights,
+      state.enPassantTarget,
+      state.aiLevel,
+    );
+    push(pick === null ? null : coordsToUci(pick));
+  } catch {
+    // A failed classic suggestion only shrinks the pool.
+  }
+  try {
+    const { skill, movetimeMs } = stockfishModule.levelToPlay(state.aiLevel);
+    const answer = await backends.stockfish.analyse(fen, { skill, movetimeMs, multipv: 3 });
+    for (const line of (answer.lines ?? []).slice(0, 3)) {
+      push(Array.isArray(line.pv) ? (line.pv[0] ?? null) : null);
+    }
+  } catch {
+    // A failed Stockfish analysis only shrinks the pool.
+  }
+  for (let sample = 0; sample < 3; sample += 1) {
+    try {
+      push(await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 }));
+    } catch {
+      // A failed Maia sample only shrinks the pool.
+    }
+  }
+  return pool;
+}
+
+// REQ: mixed_opponent - pick uniformly among the pooled candidates that
+// are legal in the position; null when the pool holds no legal move, so
+// the caller falls back to a random legal move.
+function mixedPick(modules, state, pool) {
+  let legal = [];
+  try {
+    legal = modules.model.allLegalMoves(
+      state.board,
+      state.turn,
+      state.enPassantTarget,
+      state.castlingRights,
+    );
+  } catch {
+    legal = [];
+  }
+  const matching = [];
+  for (const uci of pool) {
+    if (legal.some((move) => sameMove(move, uciToMove(uci)))) matching.push(uci);
+  }
+  if (matching.length === 0) return null;
+  return matching[Math.floor(Math.random() * matching.length) % matching.length];
+}
+
 // REQ: stockfish_engine, maia_engine - every computer reply is computed
 // on the server: classic synchronously, Stockfish through the native UCI
 // pool, Maia through onnxruntime-node. A failed or illegal suggestion
@@ -340,6 +434,10 @@ async function computerReply(modules, backends, state) {
     // The adaptive choice is baked into maiaRating at game start; replies
     // use the Maia engine like a manual Maia game.
     uci = await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 });
+  } else if (state.opponent === "mixed") {
+    // REQ: mixed_opponent - one reply pooled from all three models; the
+    // shared tail verifies it and falls back to a random legal move.
+    uci = mixedPick(modules, state, await mixedPool(backends, modules, state, fen));
   } else {
     fail("INVALID", `unknown opponent ${state.opponent}`);
   }
@@ -441,7 +539,8 @@ function checkSettingsPatch(patch) {
     if (
       patch.opponent !== "classic" &&
       patch.opponent !== "stockfish" &&
-      patch.opponent !== "maia"
+      patch.opponent !== "maia" &&
+      patch.opponent !== "mixed"
     ) {
       fail("INVALID", "unknown opponent");
     }
@@ -499,7 +598,8 @@ function checkNewGame(body) {
       body.opponent !== "classic" &&
       body.opponent !== "stockfish" &&
       body.opponent !== "maia" &&
-      body.opponent !== "maia-adaptive"
+      body.opponent !== "maia-adaptive" &&
+      body.opponent !== "mixed"
     ) {
       fail("INVALID", "unknown opponent");
     }

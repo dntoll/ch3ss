@@ -184,8 +184,9 @@ illegal suggestion falls back to a random legal move so the game never
 stalls. Stockfish and Maia also answer on the server (Skill Level with
 capped thinking time, and Maia at a fixed rating of 600–2600). The
 engine dropdown offers Classic, Stockfish, Maia with a manual rating,
-and adaptive Maia, which picks its level from the player profile (see
-adaptive_opponent). Difficulty is selectable
+adaptive Maia, which picks its level from the player profile (see
+adaptive_opponent), and Mixed, which pools all three models (see
+mixed_opponent). Difficulty is selectable
 from level 1 (beginner) to 5 (expert) and defaults to intermediate.
 In every computer mode the human moves only their own side: the
 opponent's pieces are never selectable, the board stays locked while a
@@ -611,6 +612,26 @@ challenge, and hint toggles persist across reloads.
 Covered by: tests/opponent.test.ts (limits, parsing, engine replies,
 outage handling, persistence), tests/server_engines.test.js (all three
 opponents over HTTP), tests/server_stockfish.test.js, tests/server_maia.test.js.
+
+## mixed_opponent
+
+The Mixed opponent pools one reply from every model: one classic move
+at the game level, up to three Stockfish MultiPV lines analysed at the
+level's Skill Level and thinking time (fast like a play move, not the
+full-strength hint analysis), and three Maia moves sampled with
+temperature 1 at the game rating. Duplicates collapse on from/to plus
+promotion, failed, illegal and missing answers are ignored, and the
+reply is picked uniformly among the legal survivors. When only some
+models answer, the pick is made among the answers that arrived; when
+the pool holds no legal move the reply falls back to a random legal
+move so the game never stalls. Mixed is its own choice in the engine
+dropdown, accepted by new games and settings patches, and the frame-top
+label names both strengths (`Mixed 3/1500`).
+
+Covered by: tests/opponent.test.ts (pooling, dedup, uniform pick,
+fallbacks, parsing, limits), tests/server_mixed.test.js (mixed
+computerMove, new-game and settings acceptance) and tests/view.test.ts
+(the Mixed label).
 
 ## engine_hints
 
