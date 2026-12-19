@@ -408,6 +408,81 @@ export function startClientGame(
     (game as unknown as { readonly coachOpeningGoal?: CoachOpeningGoal | null }).coachOpeningGoal ??
     null;
 
+  // REQ: computer_reply_failsafe - a failed computer reply never locks
+  // the game: the status row shows a clear error, the request retries a
+  // few times, and undo/new game stay usable so no reload is ever needed.
+  // Retries stop as soon as the position moves on (undo, redo, new game
+  // or another move), tracked by the flight counter.
+  const COMPUTER_REPLY_RETRIES = 4;
+  const COMPUTER_REPLY_RETRY_TEXT = "Datorns drag misslyckades – försöker igen …";
+  const COMPUTER_REPLY_FAILED_TEXT =
+    "Datorns drag misslyckades. Ångra draget eller starta ett nytt parti.";
+  let computerFlight = 0;
+  let computerAttempts = 0;
+  let computerError: string | null = null;
+
+  const cancelComputerFlight = (): void => {
+    computerFlight += 1;
+    computerAttempts = 0;
+    computerError = null;
+  };
+
+  interface ComputerSendCallbacks {
+    readonly onSuccess: () => void;
+    readonly onSuperseded: () => void;
+    readonly onExhausted: () => void;
+    readonly resend: () => void;
+  }
+
+  const continueComputerSend = (isCurrent: () => boolean, callbacks: ComputerSendCallbacks): void => {
+    if (!isCurrent()) return;
+    if (game.mode !== "vs-computer" || game.turn === game.humanColor || game.status !== "playing") {
+      computerAttempts = 0;
+      computerError = null;
+      callbacks.onSuperseded();
+      return;
+    }
+    if (computerAttempts >= COMPUTER_REPLY_RETRIES) {
+      computerError = COMPUTER_REPLY_FAILED_TEXT;
+      callbacks.onExhausted();
+      return;
+    }
+    computerAttempts += 1;
+    computerError = COMPUTER_REPLY_RETRY_TEXT;
+    render();
+    if (computerTimer !== undefined) clearTimeout(computerTimer);
+    computerTimer = setTimeout(
+      () => {
+        computerTimer = undefined;
+        if (isCurrent()) callbacks.resend();
+      },
+      options?.computerDelayMs ?? 400,
+    );
+  };
+
+  const sendComputerAction = (
+    action: ServerAction,
+    isCurrent: () => boolean,
+    callbacks: ComputerSendCallbacks,
+  ): void => {
+    void sender(action).then(
+      (answer) => {
+        if (!isCurrent()) return;
+        if (answer !== null && adoptAnswer(answer)) {
+          computerAttempts = 0;
+          computerError = null;
+          callbacks.onSuccess();
+          return;
+        }
+        continueComputerSend(isCurrent, callbacks);
+      },
+      () => {
+        if (!isCurrent()) return;
+        continueComputerSend(isCurrent, callbacks);
+      },
+    );
+  };
+
   // REQ: stockfish_engine, maia_engine - every computer reply is computed
   // on the server, whatever the opponent.
   const scheduleComputerMove = (): void => {
@@ -415,20 +490,32 @@ export function startClientGame(
       clearTimeout(computerTimer);
       computerTimer = undefined;
     }
+    cancelComputerFlight();
     if (game.mode === "vs-computer" && game.turn !== game.humanColor && game.status === "playing") {
       if (isCoachGame()) {
         runCoachTurn();
         return;
       }
+      const flight = computerFlight;
+      const isCurrent = (): boolean => flight === computerFlight;
+      const callbacks: ComputerSendCallbacks = {
+        onSuccess: () => {
+          render();
+          game = { ...game, animation: null };
+          refreshHints();
+        },
+        onSuperseded: () => {
+          render();
+        },
+        onExhausted: () => {
+          render();
+        },
+        resend: () => sendComputerAction({ type: "computerMove" }, isCurrent, callbacks),
+      };
       computerTimer = setTimeout(
         () => {
           computerTimer = undefined;
-          void sender({ type: "computerMove" }).then((answer) => {
-            if (!adoptAnswer(answer)) return;
-            render();
-            game = { ...game, animation: null };
-            refreshHints();
-          });
+          if (isCurrent()) sendComputerAction({ type: "computerMove" }, isCurrent, callbacks);
         },
         options?.computerDelayMs ?? 400,
       );
@@ -445,57 +532,81 @@ export function startClientGame(
   // drops answers that pausing (or a new game) aborted mid-flight.
   const runCoachTurn = (): void => {
     if (coachThinking !== null || coachSilentFlight) return;
+    computerAttempts = 0;
     if (coachPaused) {
       coachSilentFlight = true;
       render();
       const gen = coachGeneration;
-      void sender({ type: "computerMove", silent: true }).then((answer) => {
-        coachSilentFlight = false;
-        if (gen !== coachGeneration) return;
-        if (!adoptAnswer(answer)) {
+      const isCurrent = (): boolean => gen === coachGeneration;
+      const callbacks: ComputerSendCallbacks = {
+        onSuccess: () => {
+          coachSilentFlight = false;
           render();
-          return;
-        }
-        render();
-        game = { ...game, animation: null };
-        refreshHints();
-      });
+          game = { ...game, animation: null };
+          refreshHints();
+        },
+        onSuperseded: () => {
+          coachSilentFlight = false;
+          render();
+        },
+        onExhausted: () => {
+          coachSilentFlight = false;
+          render();
+        },
+        resend: () => sendComputerAction({ type: "computerMove", silent: true }, isCurrent, callbacks),
+      };
+      sendComputerAction({ type: "computerMove", silent: true }, isCurrent, callbacks);
       return;
     }
     coachThinking = "player";
     render();
     const gen = coachGeneration;
-    void sender({ type: "coachComment" }).then((answer) => {
-      if (gen !== coachGeneration) return;
-      if (answer !== null) {
-        if (!adoptAnswer(answer)) {
-          coachThinking = null;
+    void sender({ type: "coachComment" }).then(
+      (answer) => {
+        if (gen !== coachGeneration) return;
+        if (answer !== null) {
+          if (!adoptAnswer(answer)) {
+            coachThinking = null;
+            render();
+            return;
+          }
           render();
-          return;
+          // REQ: coach_speech - the move comment starts reading at once,
+          // without waiting for the coach's reply to land.
+          speakCoachTexts(game.feedbackText);
         }
+        coachThinking = "coach";
         render();
-        // REQ: coach_speech - the move comment starts reading at once,
-        // without waiting for the coach's reply to land.
-        speakCoachTexts(game.feedbackText);
-      }
-      coachThinking = "coach";
-      render();
-      void sender({ type: "computerMove" }).then((reply) => {
+        const isCurrent = (): boolean => gen === coachGeneration;
+        const callbacks: ComputerSendCallbacks = {
+          onSuccess: () => {
+            coachThinking = null;
+            render();
+            game = { ...game, animation: null };
+            // REQ: coach_speech - the coach's reply follows as its own
+            // utterance queued behind the comment, so it never cuts the
+            // comment off; when the comment already ended it starts at once.
+            queueCoachText(game.coachAdvice);
+            refreshHints();
+          },
+          onSuperseded: () => {
+            coachThinking = null;
+            render();
+          },
+          onExhausted: () => {
+            coachThinking = null;
+            render();
+          },
+          resend: () => sendComputerAction({ type: "computerMove" }, isCurrent, callbacks),
+        };
+        sendComputerAction({ type: "computerMove" }, isCurrent, callbacks);
+      },
+      () => {
         if (gen !== coachGeneration) return;
         coachThinking = null;
-        if (!adoptAnswer(reply)) {
-          render();
-          return;
-        }
         render();
-        game = { ...game, animation: null };
-        // REQ: coach_speech - the coach's reply follows as its own
-        // utterance queued behind the comment, so it never cuts the
-        // comment off; when the comment already ended it starts at once.
-        queueCoachText(game.coachAdvice);
-        refreshHints();
-      });
-    });
+      },
+    );
   };
 
   // REQ: coach_feedback - fetch post-move feedback once the opponent
@@ -840,17 +951,21 @@ export function startClientGame(
       // REQ: mobile_board_layout - the row under the board shows only
       // check and the final result; while the game runs it stays empty
       // so it takes no space.
+      // REQ: computer_reply_failsafe - a failed computer reply is the
+      // one exception: the clear error text shows here until the reply
+      // lands or the position moves on.
       const ended = game.status !== "playing";
       renderStatus(
         options.statusElement,
-        ended || game.inCheck
-          ? statusText({
-              outcome: game.status,
-              winner: game.winner,
-              turn: game.turn,
-              inCheck: game.inCheck,
-            })
-          : "",
+        computerError ??
+          (ended || game.inCheck
+            ? statusText({
+                outcome: game.status,
+                winner: game.winner,
+                turn: game.turn,
+                inCheck: game.inCheck,
+              })
+            : ""),
       );
     }
     if (options?.capturedElement) {
@@ -1274,6 +1389,9 @@ export function startClientGame(
           answer = await sender({ type: "undo" });
         }
         if (!adoptAnswer(answer)) return;
+        // REQ: computer_reply_failsafe - a takeback moves past the failed
+        // reply: drop its retries and clear the error.
+        cancelComputerFlight();
         render();
         refreshHints();
       })();

@@ -1512,6 +1512,30 @@ feedback setting, locked board during the paused silent reply and on
 boot with a stored pause), tests/requirements.test.js (the documented name
 resolves).
 
+## computer_reply_failsafe
+
+A computer reply never hard-locks the game so that a reload is the only
+way forward. On the server every direct opponent (classic, Stockfish,
+Maia, adaptive Maia and Mixed) falls back to a random legal move when an
+engine suggestion fails or is illegal, so a failed engine still answers
+with a move while the game is playing. On the client a computer reply
+that fails (a rejected action or a lost answer) shows a clear error in
+the status row and retries the same reply a few times; retries stop as
+soon as the position moves on (undo, redo, a new game or another move).
+While retries run the row reads "Datorns drag misslyckades – försöker
+igen …"; when every retry fails it reads "Datorns drag misslyckades.
+Ångra draget eller starta ett nytt parti." and undo and new game stay
+usable. The status-row error is the one exception to mobile_board_layout
+(the row otherwise stays empty while the game runs); a successful reply
+clears it. A coach-game reply that fails because the model is down stays
+blocked (see coach_game) but shows the same error and retries the same
+way instead of leaving a dead spinner.
+
+Covered by: tests/server_computer_fallback.test.js (a random legal move
+when Stockfish or Maia fail), tests/thin_client.test.ts (the visible
+error, the automatic retry landing the reply, undo still working after
+exhausted retries).
+
 ## coach_speech
 
 A Settings toggle (`Uppläsning av coachen`) reads finished coach texts
