@@ -1,8 +1,9 @@
 // REQ: coach_game - the training game against the coach, started from
 // Öva with one button: LLM-chosen color and opening from the profile,
 // engine/book moves on the player's level with a delay, automatic
-// comments and board hints, undo for learning, no rating impact, and a
-// blocked mode while the LLM is down. The old engine opponent "coach"
+// comments and board hints, undo for learning, no rating impact, safe
+// defaults when the setup answer fails, and a blocked reply while the
+// LLM is down. The old engine opponent "coach"
 // is gone: it is rejected in new games and settings, and stored games
 // with it answer 410 instead of continuing.
 const { describe, it, beforeEach, afterEach } = require("node:test");
@@ -304,7 +305,9 @@ describe("coach game", () => {
     }
   });
 
-  it("blocks starting a coach game while the LLM setup is down", async () => {
+  it("starts a coach game with safe defaults while the LLM setup is down", async () => {
+    // REQ: coach_game - a failed setup answer falls back to a safe
+    // default (white, standard position) instead of blocking the mode.
     const failing = createStore(path.join(dir, "setup-down.db"), {
       engines: stubEngines(),
       openings: openings.buildBook(openings.parseTsv(BOOK_TSV)),
@@ -319,7 +322,14 @@ describe("coach game", () => {
         failing,
         { type: "newGame", mode: "vs-computer", humanColor: "white", aiLevel: 3, maiaRating: 1500, coach: true },
       );
-      assert.equal(res.status, 503);
+      assert.equal(res.status, 200);
+      const state = JSON.parse(res.body).state;
+      assert.equal(state.coachGame, true);
+      assert.equal(state.humanColor, "white");
+      assert.equal(state.coachLineKey, null);
+      assert.equal(state.coachOpeningGoal, null);
+      assert.equal(state.turn, "white");
+      assert.equal(state.past.length, 0);
     } finally {
       failing.close();
     }

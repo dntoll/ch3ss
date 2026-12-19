@@ -1345,7 +1345,7 @@ function createCoach({ provider = null, logPath = null } = {}) {
   // REQ: coach_game - the training game setup: the model picks the
   // human's color, the training opening and the learning focus from the
   // profile, within the adaptive level. Throws when the answer does not
-  // match the JSON contract so the caller can block the mode.
+  // match the JSON contract so the caller can fall back to safe defaults.
   async function setup(input) {
     const started = Date.now();
     const providerName = resolvedProvider.name;
