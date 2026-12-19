@@ -347,6 +347,9 @@ function mixedPick(modules, state, pool) {
 // on the server: classic synchronously, Stockfish through the native UCI
 // pool, Maia through onnxruntime-node. A failed or illegal suggestion
 // falls back to a random legal move so the game never stalls.
+// REQ: computer_reply_failsafe - the fallback covers every direct
+// opponent: an engine that throws leaves uci empty and the shared tail
+// below plays a random legal move instead of failing the action.
 async function computerReply(modules, backends, state) {
   const { controller, engine, model } = modules;
   if (
@@ -427,13 +430,23 @@ async function computerReply(modules, backends, state) {
       uci = null;
     }
   } else if (state.opponent === "stockfish") {
-    const { skill, movetimeMs } = stockfishModule.levelToPlay(state.aiLevel);
-    const played = await backends.stockfish.play(fen, { skill, movetimeMs });
-    uci = played.move;
+    try {
+      const { skill, movetimeMs } = stockfishModule.levelToPlay(state.aiLevel);
+      const played = await backends.stockfish.play(fen, { skill, movetimeMs });
+      uci = played.move;
+    } catch {
+      // A failed Stockfish reply falls through to the random legal move.
+      uci = null;
+    }
   } else if (state.opponent === "maia" || state.opponent === "maia-adaptive") {
     // The adaptive choice is baked into maiaRating at game start; replies
     // use the Maia engine like a manual Maia game.
-    uci = await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 });
+    try {
+      uci = await backends.maia.play(fen, { elo: state.maiaRating, temperature: 1 });
+    } catch {
+      // A failed Maia reply falls through to the random legal move.
+      uci = null;
+    }
   } else if (state.opponent === "mixed") {
     // REQ: mixed_opponent - one reply pooled from all three models; the
     // shared tail verifies it and falls back to a random legal move.

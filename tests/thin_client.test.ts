@@ -1690,6 +1690,128 @@ describe("thin client server fetch", () => {
     }
   });
 
+  // REQ: computer_reply_failsafe - a failed computer reply shows a clear
+  // error and retries automatically: the first attempt fails, the retry
+  // lands the reply, and the game continues without a reload.
+  it("shows an error and retries a failed computer reply without a reload", async () => {
+    await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 1,
+      opponent: "classic",
+      maiaRating: 1500,
+    });
+    const record = await store.get(id);
+    assert.ok(record !== null && record.analysis);
+    const container = makeContainer();
+    const status = makeSquare();
+    let computerMoves = 0;
+    const flaky: ThinSender = async (action) => {
+      if (action.type === "computerMove") {
+        computerMoves += 1;
+        if (computerMoves === 1) return null;
+      }
+      try {
+        const session = await store.applyAction(id, action);
+        return { id, state: session.state, analysis: session.analysis };
+      } catch {
+        return null;
+      }
+    };
+    const stop = startClientGame(container, makeDoc(), {
+      sender: flaky,
+      initial: { id, state: record.state, analysis: record.analysis },
+      fetchAnalysis: async () => null,
+      statusElement: status,
+      computerDelayMs: 10,
+    });
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      const errorStart = Date.now();
+      for (;;) {
+        if (status.textContent !== null && status.textContent !== "") break;
+        if (Date.now() - errorStart > 10000) throw new Error("timed out waiting for the computer error");
+        await tick();
+      }
+      assert.match(status.textContent ?? "", /misslyckades/);
+      const replyStart = Date.now();
+      for (;;) {
+        if (computerMoves >= 2) break;
+        if (Date.now() - replyStart > 30000) throw new Error("timed out waiting for the retried reply");
+        await tick();
+      }
+      await tick();
+      assert.equal(statusOf(status), "");
+      // The game is alive: white can move again without a reload.
+      squareByName(container, "d2").click();
+      squareByName(container, "d3").click();
+      const moveStart = Date.now();
+      for (;;) {
+        if (pieceOn(container, "d3") === "white-pawn") break;
+        if (Date.now() - moveStart > 10000) throw new Error("timed out waiting for the next white move");
+        await tick();
+      }
+    } finally {
+      stop();
+    }
+  });
+
+  // REQ: computer_reply_failsafe - when every retry fails the error stays
+  // visible, but undo still works so the player is never stuck: no reload.
+  it("keeps undo working when the computer reply keeps failing", async () => {
+    await store.applyAction(id, {
+      type: "newGame",
+      mode: "vs-computer",
+      humanColor: "white",
+      aiLevel: 1,
+      opponent: "classic",
+      maiaRating: 1500,
+    });
+    const record = await store.get(id);
+    assert.ok(record !== null && record.analysis);
+    const container = makeContainer();
+    const status = makeSquare();
+    const undo = makeSquare();
+    const down: ThinSender = async (action) => {
+      if (action.type === "computerMove") return null;
+      try {
+        const session = await store.applyAction(id, action);
+        return { id, state: session.state, analysis: session.analysis };
+      } catch {
+        return null;
+      }
+    };
+    const stop = startClientGame(container, makeDoc(), {
+      sender: down,
+      initial: { id, state: record.state, analysis: record.analysis },
+      fetchAnalysis: async () => null,
+      statusElement: status,
+      undoElement: undo,
+      computerDelayMs: 10,
+    });
+    try {
+      squareByName(container, "e2").click();
+      squareByName(container, "e4").click();
+      const errorStart = Date.now();
+      for (;;) {
+        if ((status.textContent ?? "").includes("Ångra")) break;
+        if (Date.now() - errorStart > 30000) throw new Error("timed out waiting for the persistent computer error");
+        await tick();
+      }
+      undo.click();
+      const undoStart = Date.now();
+      for (;;) {
+        if (pieceOn(container, "e2") === "white-pawn") break;
+        if (Date.now() - undoStart > 10000) throw new Error("timed out waiting for undo after the computer error");
+        await tick();
+      }
+    } finally {
+      stop();
+    }
+  });
+
   it("fetches tips through the injected fetch", async () => {
     const seen: string[] = [];
     const fetchFn = (async (input: string) => {
