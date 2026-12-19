@@ -1625,12 +1625,13 @@ function createStore(dbPath, overrides = {}) {
 
   // REQ: coach_game - starting a training game asks the model for the
   // human's color, the training opening and the focus, reading the
-  // player profile and the adaptive level. An LLM failure blocks the
-  // mode instead of starting a game. The game always starts from the
-  // standard position: the picked book line stays a visible goal to
-  // play towards, with a help text for the next opening move. The
-  // offered lines are adapted to the player's level (shorter lines
-  // for beginners).
+  // player profile and the adaptive level. A failed setup answer falls
+  // back to a safe default (white, standard position, no focus) and
+  // still starts a marked coach game instead of blocking the mode.
+  // The game always starts from the standard position: the picked book
+  // line stays a visible goal to play towards, with a help text for
+  // the next opening move. The offered lines are adapted to the
+  // player's level (shorter lines for beginners).
   // REQ: coach_opening_variety - the offered lines are narrowed to one
   // varied line before the model: weakest repetition or a weighted new
   // pick, never the previous game's line. Level filtering still
@@ -1682,9 +1683,11 @@ function createStore(dbPath, overrides = {}) {
     let setup;
     try {
       setup = await coach.setup({ sessionId: id, profile, candidates: offered.length > 0 ? offered : pool });
-    } catch (error) {
-      if (error?.code) throw error;
-      fail("UNAVAILABLE", "coach is unavailable");
+    } catch {
+      // REQ: coach_game - the setup fallback: a model answer that fails
+      // (throw or off-contract) still starts a marked coach game with a
+      // safe default instead of answering 503.
+      setup = { humanColor: "white", lineKey: null, focus: "" };
     }
     picks.humanColor = setup.humanColor;
     const adaptiveStart = resolveAdaptiveStart(picks, profiler, adaptiveStore);

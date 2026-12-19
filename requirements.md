@@ -1416,8 +1416,11 @@ C50 · Italian Game."). The player may take back moves (undo) to try
 again for learning. Coach games are separate training games: the
 player's moves never feed the profile, the opening statistics or the
 adaptive record, so the rating is untouched. Games end by the standard
-rules with no separate lesson report. While the model is down the coach
-mode is blocked (503 on the failing action) until it answers again.
+rules with no separate lesson report. When the model's setup answer
+fails the game still starts as a marked coach game with safe defaults
+(white, standard position, no focus, no opening goal) instead of
+blocking; the coach's later reply stays blocked (503 on the failing
+action) until the model answers again.
 
 The player's move comment loads first and the coach's reply loads
 second: the feedback area shows a small spinner with the text "Coachen
@@ -1434,7 +1437,8 @@ level note, adaptive level baked in, standard position with the book
 opening as a goal, reply with both comments and hint
 layers, Swedish notation and opening mention, two-step coachComment
 without overwriting the first step, training separation from profile
-and adaptive record, undo for learning, blocked reply and setup while
+and adaptive record, undo for learning, safe-default start when the
+setup answer fails and blocked reply while
 the model is down, rejected coach opponent in new games and settings
 patches with 410 for stored legacy coach games, real coach with an
 injected provider),
